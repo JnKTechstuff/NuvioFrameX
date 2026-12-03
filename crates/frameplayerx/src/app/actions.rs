@@ -390,6 +390,7 @@ impl App {
                 }
             }
             Action::RetryHardwareDecoder => self.retry_hardware_decoder(),
+            Action::FreeDecoder => self.free_decoder(),
         }
     }
 

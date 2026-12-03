@@ -283,6 +283,9 @@ pub struct App {
     /// `open_seq` of an open to try the hardware decoder again, which says
     /// so once it plays in hardware.
     hardware_retry_open: Option<u64>,
+    /// `open_seq` of a reopen after Free decoder: says how it went once
+    /// opened, and doesn't offer Free decoder again if it still fell back.
+    freed_decoder_open: Option<u64>,
     subtitle_search: subtitle_search::Service,
     /// When the video being opened was asked for.
     open_started: Instant,
@@ -531,6 +534,7 @@ impl App {
             open_seq: 0,
             reopen_tracks: false,
             hardware_retry_open: None,
+            freed_decoder_open: None,
             subtitle_search,
             open_started: Instant::now(),
             open_hidden: false,

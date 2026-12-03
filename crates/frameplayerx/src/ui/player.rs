@@ -349,6 +349,18 @@ fn title_row(
                 (Some(e), _) => {
                     warning_pill(ui, tr!("player-error-pill"), theme::ERROR, false).tip(&e);
                 }
+                (None, Some(n)) if n.free_decoder && state.freeing_decoder => {
+                    warning_pill(ui, tr!("decoder-pill-freeing"), theme::WARN, false)
+                        .tip(&n.detail);
+                }
+                (None, Some(n)) if n.free_decoder => {
+                    if warning_pill(ui, &n.label, theme::WARN, true)
+                        .tip(&n.detail)
+                        .clicked()
+                    {
+                        actions.push(Action::FreeDecoder);
+                    }
+                }
                 (None, Some(n)) => {
                     if warning_pill(ui, &n.label, theme::WARN, n.retry)
                         .tip(&n.detail)

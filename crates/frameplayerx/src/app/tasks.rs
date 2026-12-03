@@ -121,6 +121,9 @@ pub(super) enum Job {
     DiagnosticsSent(Result<Option<u64>, String>),
     /// Steam was asked to open a web page.
     WebPageOpened(Result<(), String>),
+    /// Steam's browser helpers holding the hardware decoder were ended, or
+    /// why they couldn't be.
+    DecoderFreed(Result<usize, String>),
     SubtitleSearch(Box<subtitle_search::Job>),
     /// A subtitle file read for a particular playback and selection.
     Subtitles {
@@ -626,6 +629,7 @@ impl App {
                 log::warn!("opening a web page: {e}");
                 self.ui.toast(tr!("error-open-page", error = e));
             }
+            Job::DecoderFreed(r) => self.decoder_freed(r),
         }
     }
 
@@ -839,14 +843,25 @@ impl App {
         }
         self.ui.opening = None;
         let retried = self.hardware_retry_open.take() == Some(seq);
+        let from_free = self.freed_decoder_open.take() == Some(seq);
         match r {
             // Its source was locked while it opened.
             Ok(o) if self.locked_source_of(&o.playback.request).is_some() => {
                 o.playback.close(&self.services.library);
             }
-            Ok(o) => {
+            Ok(mut o) => {
                 if retried && o.playback.player.stats().hardware {
                     self.ui.toast(tr!("toast-decoder-started"));
+                }
+                if from_free {
+                    o.playback.after_free_decoder = true;
+                    if o.playback.player.stats().hardware {
+                        self.ui.toast(tr!("toast-decoder-freed-playing"));
+                    } else {
+                        o.playback
+                            .suppress_free_decoder(self.settings.hardware_decoding);
+                        self.ui.toast(tr!("toast-decoder-not-freed"));
+                    }
                 }
                 if let Some(old) = self.playback.take() {
                     self.close_video(old);
@@ -1072,6 +1087,48 @@ impl App {
         }
     }
 
+    /// Ends Steam's browser helpers holding the hardware decoder off the
+    /// frame loop, then reopens the video in hardware.
+    pub(super) fn free_decoder(&mut self) {
+        if self.ui.freeing_decoder {
+            return;
+        }
+        self.ui.freeing_decoder = true;
+        self.repaint_all();
+        self.jobs.spawn("free-decoder", || {
+            Job::DecoderFreed(fp_media::free_steam_browser_decoder().map_err(|e| e.to_string()))
+        });
+    }
+
+    fn decoder_freed(&mut self, result: Result<usize, String>) {
+        self.ui.freeing_decoder = false;
+        self.repaint_all();
+        match result {
+            Ok(_) => {
+                if self
+                    .playback
+                    .as_ref()
+                    .is_some_and(|p| !p.player.stats().hardware)
+                {
+                    let before = self.open_seq;
+                    self.reopen();
+                    if self.open_seq != before {
+                        self.freed_decoder_open = Some(self.open_seq);
+                    }
+                } else if self.ui.opening.is_none() {
+                    self.ui.toast(tr!("toast-decoder-freed"));
+                }
+            }
+            Err(e) => {
+                log::warn!("freeing the hardware decoder: {e}");
+                if let Some(p) = &mut self.playback {
+                    p.suppress_free_decoder(self.settings.hardware_decoding);
+                }
+                self.ui.toast(tr!("toast-decoder-not-freed"));
+            }
+        }
+    }
+
     /// Opens the video playing again from where it is.
     pub(super) fn reopen(&mut self) {
         let Some(p) = &self.playback else {
@@ -1221,6 +1278,7 @@ impl App {
         // hidden too.
         self.open_hidden = !self.ui_visible
             && (self.playback.is_some() || (self.open_hidden && self.ui.opening.is_some()));
+        self.freed_decoder_open = None;
         // Close the current video first: it holds a hardware decoder session,
         // and with Steam holding others the new video could not get one, fell
         // back to software and stuttered ("Hardware decoder busy"). It

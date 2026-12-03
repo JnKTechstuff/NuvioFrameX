@@ -1548,12 +1548,22 @@ decoder-notice-failed = The hardware decoder failed to start, though nothing els
 # $holders is a list of programs, like Steam, Steam's browser.
 decoder-notice-held = Hardware decoder held by { $holders }, so { $stream } stutters in software. If it stays that way, restart the headset and open the video again
 decoder-notice-recording = Steam's recording or streaming leaves the hardware decoder too little room, so { $stream } stutters in software. Choose Recording Off in Steam Settings › Game Recording, then open the video again
+# The tip on the Free decoder button when Steam's browser holds the hardware decoder.
+decoder-notice-browser = Steam's browser holds the hardware decoder, so { $stream } stutters in software. Select Free decoder to restart that helper and reopen in hardware
 decoder-notice-too-big = This { $stream } ({ $size }) is too big for the hardware decoder, even with nothing else open, so it stutters in software
 decoder-holder-steam-browser = Steam's browser
 # The warning pill on the control bar: a few words. Its tip has the notice.
 decoder-pill-none = No hardware decoding
 decoder-pill-off = Hardware decoding off
 decoder-pill-busy = Decoder busy
+# A button on the control bar when Steam's browser holds the hardware decoder. Short.
+decoder-pill-free = Free decoder
+# Shown on that button while the hardware decoder is being freed. Short.
+decoder-pill-freeing = Freeing decoder…
+# Toasts after pressing Free decoder.
+toast-decoder-freed-playing = Hardware decoder freed: playing in hardware
+toast-decoder-freed = Hardware decoder freed
+toast-decoder-not-freed = Couldn't free the hardware decoder. Restart the headset and open the video again
 decoder-pill-too-big = Too big for hardware
 decoder-pill-refused = Decoder refused it
 decoder-pill-failed = Decoder didn't start

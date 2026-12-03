@@ -491,6 +491,9 @@ pub enum Action {
     /// Opens the video playing again from where it is, to try the hardware
     /// decoder once more after it failed to start.
     RetryHardwareDecoder,
+    /// Ends Steam's browser helpers holding the hardware decoder and reopens
+    /// the video.
+    FreeDecoder,
     Quit,
     /// Quit and start again, to run an installed update.
     Restart,
@@ -1120,6 +1123,8 @@ pub struct UiState {
     )>,
     pub open_error: Option<String>,
     pub opening: Option<String>,
+    /// Free decoder was pressed and Steam's browser helpers are being ended.
+    pub freeing_decoder: bool,
     /// A jump over a damaged stretch of video has held the picture long
     /// enough to notice.
     pub skipping_damaged: bool,
@@ -1218,6 +1223,7 @@ impl Default for UiState {
             download_counts: None,
             open_error: None,
             opening: None,
+            freeing_decoder: false,
             skipping_damaged: false,
             skip: None,
             toast: None,

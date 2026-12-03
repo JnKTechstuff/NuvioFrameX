@@ -688,10 +688,12 @@ impl Sim {
                 self.run_frames(3)?;
             }
             // The notice for software decoding falling behind, as a 10-bit
-            // VP9 video gets it, or with `slow-decode failed` as an HEVC one
-            // gets it when the hardware decoder didn't start.
+            // VP9 video gets it; with `slow-decode failed` as an HEVC one
+            // gets it when the hardware decoder didn't start, and with
+            // `slow-decode browser` when Free decoder would make room.
             Some("slow-decode") => {
                 let failed = parts.get(1) == Some(&"failed");
+                let browser = parts.get(1) == Some(&"browser");
                 if let Some(p) = &mut self.app.playback {
                     let v = p.player.info().video_stream().cloned();
                     if let Some(mut v) = v {
@@ -700,18 +702,22 @@ impl Sim {
                             v.bit_depth = 8;
                             v.pixel_format = "yuv420p".into();
                         } else {
-                            v.codec = "vp9".into();
+                            v.codec = if browser { "hevc" } else { "vp9" }.into();
                             v.bit_depth = 10;
                             v.pixel_format = "yuv420p10le".into();
                         }
+                        let error = if failed {
+                            Some("unsupported: V4L2 STREAMON capture: Cannot allocate memory")
+                        } else {
+                            browser.then_some("hardware decoder busy: no room")
+                        };
                         p.notice = Some(crate::playback::slow_decode_notice(
                             &v,
                             true,
-                            failed.then_some(
-                                "unsupported: V4L2 STREAMON capture: Cannot allocate memory",
-                            ),
+                            error,
                             &fp_media::SessionHolders {
                                 nobody_else: failed,
+                                browser_blocks: browser,
                                 ..Default::default()
                             },
                         ));
