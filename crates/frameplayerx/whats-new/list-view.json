@@ -1,0 +1,9 @@
+{
+  "kind": "feat",
+  "en": "Libraries, servers, DeoVR and HereSphere feeds, Watch history and Playlists can show a list instead of a grid: press ☰ beside the count for a row per title with its whole name, and ⊞ for the pictures again.",
+  "de": "Bibliotheken, Server, DeoVR- und HereSphere-Feeds, der Wiedergabeverlauf und Playlists lassen sich als Liste statt als Raster anzeigen: Wählen Sie ☰ neben der Anzahl für eine Zeile pro Titel mit vollem Namen und ⊞ für wieder die Bilder.",
+  "es": "Las bibliotecas, los servidores, los feeds de DeoVR y HereSphere, el historial y las listas de reproducción pueden mostrarse como lista en vez de cuadrícula: pulsa ☰ junto al recuento para ver una fila por título con su nombre completo, y ⊞ para volver a las imágenes.",
+  "fr": "Les bibliothèques, serveurs, flux DeoVR et HereSphere, l’historique et les playlists peuvent s’afficher en liste plutôt qu’en grille : appuyez sur ☰ à côté du nombre pour une ligne par titre avec son nom complet, et sur ⊞ pour revenir aux images.",
+  "ja": "ライブラリ、サーバー、DeoVR・HereSphereフィード、視聴履歴、プレイリストをグリッドの代わりにリストで表示できるようになりました。件数の横の☰を押すとタイトルごとに1行で名前全体が表示され、⊞で画像に戻ります。",
+  "zh-CN": "媒体库、服务器、DeoVR 和 HereSphere 订阅、观看历史和播放列表现在可以用列表代替网格显示：按数量旁的 ☰ 可每个标题一行并显示完整名称，按 ⊞ 返回图片。"
+}

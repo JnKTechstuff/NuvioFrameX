@@ -15,11 +15,18 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
         return;
     }
     ui.add_space(12.0);
-    ui.label(
-        RichText::new(tr!("nav-playlists"))
-            .font(theme::font(Weight::Bold, 30.0))
-            .color(theme::TEXT),
-    );
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(tr!("nav-playlists"))
+                .font(theme::font(Weight::Bold, 30.0))
+                .color(theme::TEXT),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            // Clear of a scroll bar along the edge.
+            ui.add_space(10.0);
+            page::view_toggle(ui, &mut v.settings.list_view);
+        });
+    });
     ui.add_space(10.0);
     new_playlist(ui, v, &[]);
     ui.add_space(14.0);
@@ -52,11 +59,12 @@ fn playlists(v: &mut View) -> Vec<Playlist> {
 fn cards(ui: &mut egui::Ui, v: &mut View, place: &str, lists: &[Playlist]) -> Option<PlaylistId> {
     let mut picked = None;
     page::scroll(ui, place, |ui| {
-        page::grid(ui, lists.len(), page::LANDSCAPE.x, |ui, i| {
+        let list = v.settings.list_view;
+        page::tiles(ui, list, lists.len(), page::LANDSCAPE.x, |ui, i| {
             let p = &lists[i];
             let thumb = p.first.as_ref().and_then(MediaRecord::picture);
             let facts = tr!("count-videos", count = p.item_count);
-            let c = page::card(
+            let c = page::tile(
                 ui,
                 v.thumbs,
                 &Card {
@@ -68,6 +76,7 @@ fn cards(ui: &mut egui::Ui, v: &mut View, place: &str, lists: &[Playlist]) -> Op
                     play: false,
                     ..Card::default()
                 },
+                list,
             );
             if c.open {
                 picked = Some(p.id);

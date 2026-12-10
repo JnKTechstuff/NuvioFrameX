@@ -1202,12 +1202,13 @@ fn format_badge(format: Option<fp_core::format::VideoFormat>) -> Option<String> 
     (!flat).then(|| widgets::format_short(&f))
 }
 
-/// An item's card, a poster or 16:9 art.
+/// An item's card, a poster or 16:9 art, or with `list` a row of a list.
 fn item_card(
     ui: &mut egui::Ui,
     v: &mut View,
     item: &CatalogItem,
     portrait: bool,
+    list: bool,
 ) -> page::CardResponse {
     let thumb = if portrait {
         item.poster.clone()
@@ -1222,7 +1223,7 @@ fn item_card(
         CatalogKind::Person => icons::USER,
         _ => icons::FILM_STRIP,
     };
-    page::card(
+    page::tile(
         ui,
         v.thumbs,
         &Card {
@@ -1243,6 +1244,7 @@ fn item_card(
             play: item.kind.playable(),
             ..Card::default()
         },
+        list,
     )
 }
 
@@ -1271,7 +1273,7 @@ fn item_row(
     let mut go = None;
     page::carousel(ui, title, None, items.len(), |ui, i| {
         let portrait = !landscape && items[i].kind.portrait();
-        let c = item_card(ui, v, &items[i], portrait);
+        let c = item_card(ui, v, &items[i], portrait, false);
         go = go.take().or_else(|| card_go(c, items, i));
     });
     go
@@ -1398,7 +1400,11 @@ fn grid(
                 [tr!("sort-largest-first"), tr!("sort-smallest-first")],
             )
         };
-        page::count_label(ui, &tr!("count-items", count = g.total));
+        page::count_and_view(
+            ui,
+            &tr!("count-items", count = g.total),
+            &mut v.settings.list_view,
+        );
     });
     match page::active_filters(ui, &g.labels()) {
         Some(page::FilterEdit::Remove(i)) => {
@@ -1447,8 +1453,9 @@ fn grid(
     } else {
         page::LANDSCAPE.x
     };
-    page::grid(ui, items.len(), width, |ui, i| {
-        let c = item_card(ui, v, &items[i], portrait);
+    let list = v.settings.list_view;
+    page::tiles(ui, list, items.len(), width, |ui, i| {
+        let c = item_card(ui, v, &items[i], portrait, list);
         go = go.take().or_else(|| card_go(c, items, i));
     });
     if items.len() < g.total && page::load_more(ui, loading) {

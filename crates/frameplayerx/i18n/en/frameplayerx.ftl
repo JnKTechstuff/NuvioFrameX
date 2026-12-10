@@ -937,6 +937,10 @@ jf-no-libraries = No video libraries
 jf-no-libraries-desc = This account sees no film, TV or video libraries on the server.
 # A search field's hint.
 jf-search = Search
+# A tooltip on the button showing a page's videos or playlists as a list.
+view-list = Show as a list, a row per title with its whole name
+# A tooltip on the button showing a page's videos or playlists as a grid of pictures.
+view-grid = Show as a grid of pictures
 # Short: a chip.
 filter-unwatched = Unwatched
 # Short: a chip.

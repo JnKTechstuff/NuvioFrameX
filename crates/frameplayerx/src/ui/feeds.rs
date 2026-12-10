@@ -742,7 +742,7 @@ pub fn page(
             }
             sort => changed |= page::direction(ui, &mut f.descending, direction_tips(sort)),
         }
-        page::count_label(ui, &count);
+        page::count_and_view(ui, &count, &mut v.settings.list_view);
     });
     match page::active_filters(ui, &f.filters.labels()) {
         Some(page::FilterEdit::Remove(i)) => {
@@ -1080,12 +1080,13 @@ fn scene_grid(
             };
             page::empty_state(ui, icons::VIRTUAL_REALITY, title, body, |_| {});
         }
-        page::grid(ui, list.len(), page::LANDSCAPE.x, |ui, i| {
+        let rows = v.settings.list_view;
+        page::tiles(ui, rows, list.len(), page::LANDSCAPE.x, |ui, i| {
             let s = &list[i];
             let title = widgets::display_title(&s.title);
             let facts = card_facts(s);
             let badge = s.format.map(|f| widgets::format_short(&f));
-            let c = page::card(
+            let c = page::tile(
                 ui,
                 v.thumbs,
                 &Card {
@@ -1099,6 +1100,7 @@ fn scene_grid(
                     more: true,
                     ..Card::default()
                 },
+                rows,
             );
             if c.visible && !s.detailed {
                 picked.on_screen.push(s.url.clone());

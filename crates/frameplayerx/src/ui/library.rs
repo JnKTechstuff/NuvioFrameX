@@ -388,13 +388,14 @@ pub(super) fn facts(r: &MediaRecord, default: VideoFormat) -> String {
     f.join("  ·  ")
 }
 
-/// A video's card: play on click, details from its "…".
-fn record_card(ui: &mut egui::Ui, v: &mut View, r: &MediaRecord) -> page::CardResponse {
+/// A video's card, or with `list` its row: play on click, details from its
+/// "…".
+fn record_card(ui: &mut egui::Ui, v: &mut View, r: &MediaRecord, list: bool) -> page::CardResponse {
     let thumb = r.picture();
     let title = widgets::display_title(&r.title);
     let facts = facts(r, v.settings.default_format);
     let badge = widgets::format_short(&shown_format(r, v.settings.default_format).format);
-    page::card(
+    page::tile(
         ui,
         v.thumbs,
         &Card {
@@ -410,13 +411,15 @@ fn record_card(ui: &mut egui::Ui, v: &mut View, r: &MediaRecord) -> page::CardRe
             more: true,
             ..Card::default()
         },
+        list,
     )
 }
 
-/// Cards for `records` laid out in rows.
+/// Cards for `records` laid out in rows, or a list of them.
 fn record_grid(ui: &mut egui::Ui, v: &mut View, records: &[MediaRecord]) {
-    page::grid(ui, records.len(), page::LANDSCAPE.x, |ui, i| {
-        let c = record_card(ui, v, &records[i]);
+    let list = v.settings.list_view;
+    page::tiles(ui, list, records.len(), page::LANDSCAPE.x, |ui, i| {
+        let c = record_card(ui, v, &records[i], list);
         if c.open {
             v.actions.push(open_record(&records[i]));
         }
@@ -429,7 +432,7 @@ fn record_grid(ui: &mut egui::Ui, v: &mut View, records: &[MediaRecord]) {
 /// A titled sideways row of cards.
 fn record_row(ui: &mut egui::Ui, v: &mut View, title: &str, records: &[MediaRecord]) {
     page::carousel(ui, title, Some(records.len()), records.len(), |ui, i| {
-        let c = record_card(ui, v, &records[i]);
+        let c = record_card(ui, v, &records[i], false);
         if c.open {
             v.actions.push(open_record(&records[i]));
         }
@@ -625,7 +628,11 @@ pub fn grid_page(
             }
             changed = true;
         }
-        page::count_label(ui, &tr!("count-videos", count = g.total));
+        page::count_and_view(
+            ui,
+            &tr!("count-videos", count = g.total),
+            &mut v.settings.list_view,
+        );
     });
     ui.add_space(12.0);
     if changed {
