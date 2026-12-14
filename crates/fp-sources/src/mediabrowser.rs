@@ -17,6 +17,7 @@ use crate::media_identity::{
     MediaIdentity, MediaKind, display_title, external_id, release_basename,
 };
 use crate::sidecar::Sidecars;
+use crate::sign_in::SignIn;
 use crate::transcode::{self, Streamed, TranscodeTarget};
 use crate::urlutil::{encode_form_value, redact};
 use crate::watch::{WatchEvent, WatchKind, WatchSession};
@@ -622,6 +623,7 @@ pub struct MediaBrowserSource {
     folders_library: bool,
     max_height: Option<u32>,
     auth: Mutex<Option<AuthState>>,
+    sign_in: SignIn,
     parents: Mutex<HashMap<String, String>>,
     /// The server's tags and when they were read.
     tags: Mutex<Option<(Instant, Vec<String>)>>,
@@ -765,6 +767,7 @@ impl MediaBrowserSource {
             folders_library: config.folders_library,
             max_height: config.max_height,
             auth: Mutex::new(auth),
+            sign_in: SignIn::default(),
             parents: Mutex::new(HashMap::new()),
             tags: Mutex::new(None),
             versions: Mutex::new(HashMap::new()),
@@ -878,20 +881,24 @@ impl MediaBrowserSource {
         }))
         .map_err(|e| Error::invalid(&auth_url, e.to_string()))?;
 
-        let reply = unauthed_client
-            .request(
-                "POST",
-                &auth_url,
-                &[
-                    ("Authorization", &auth_header),
-                    ("X-Emby-Authorization", &auth_header),
-                    ("Accept", "application/json"),
-                    ("Content-Type", "application/json"),
-                ],
-                Some(&body),
-                JSON_LIMIT,
-            )?
-            .error_for_status(&auth_url)?;
+        let reply = unauthed_client.request(
+            "POST",
+            &auth_url,
+            &[
+                ("Authorization", &auth_header),
+                ("X-Emby-Authorization", &auth_header),
+                ("Accept", "application/json"),
+                ("Content-Type", "application/json"),
+            ],
+            Some(&body),
+            JSON_LIMIT,
+        )?;
+        if matches!(reply.status, 401 | 403) {
+            self.sign_in.stop();
+            return Err(Error::SignInRefused(redact(&self.base_url)));
+        }
+        let reply = reply.error_for_status(&auth_url)?;
+        self.sign_in.accepted();
 
         let v: Value = serde_json::from_slice(&reply.body)
             .map_err(|e| Error::invalid(&auth_url, format!("invalid JSON: {e}")))?;
@@ -931,18 +938,21 @@ impl MediaBrowserSource {
 
     /// Returns an authenticated HTTP client and current user ID, authenticating lazily if needed.
     fn client(&self) -> Result<(HttpClient, String)> {
-        {
-            let auth = lock(&self.auth);
-            if let Some(state) = auth.as_ref() {
-                return Ok((state.client.clone(), state.user_id.clone()));
-            }
+        let signed_in = || {
+            lock(&self.auth)
+                .as_ref()
+                .map(|state| (state.client.clone(), state.user_id.clone()))
+        };
+        if let Some(client) = signed_in() {
+            return Ok(client);
+        }
+        let _turn = self.sign_in.begin(&redact(&self.base_url))?;
+        // Another thread may have had the turn before.
+        if let Some(client) = signed_in() {
+            return Ok(client);
         }
         self.authenticate()?;
-        let auth = lock(&self.auth);
-        let state = auth
-            .as_ref()
-            .ok_or_else(|| Error::Auth(redact(&self.base_url)))?;
-        Ok((state.client.clone(), state.user_id.clone()))
+        signed_in().ok_or_else(|| Error::Auth(redact(&self.base_url)))
     }
 
     /// Sends an authenticated API request with automatic single retry on 401.
@@ -989,7 +999,7 @@ impl MediaBrowserSource {
             if self.credentials.is_none() {
                 return Err(Error::SignedOut(redact(&self.base_url)));
             }
-            self.authenticate()?;
+            self.sign_in.expired();
             let (client, _) = self.client()?;
             let reply = send(&client)?;
             return reply.error_for_status(&url);
@@ -1284,6 +1294,7 @@ impl Source for MediaBrowserSource {
     fn list(&self, location: Option<&str>) -> Result<Vec<Entry>> {
         match location {
             None => {
+                self.sign_in.ask_again();
                 let (_, user_id) = self.client()?;
                 let path = format!("/Users/{user_id}/Views");
                 let v = self.api_get_json(&path)?;

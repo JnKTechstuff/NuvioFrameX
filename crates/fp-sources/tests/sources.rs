@@ -159,7 +159,17 @@ fn webdav_propfind_and_read() {
     // Wrong password.
     let bad = server.base.replace("http://", "dav://nas:nope@") + "/dav/vr/";
     let src = build(&SourceConfig::WebDav(http_config(bad, None))).unwrap();
-    assert!(matches!(src.list(None), Err(Error::Auth(_))));
+    let before = server.requests().len();
+    std::thread::scope(|s| {
+        for _ in 0..6 {
+            s.spawn(|| assert!(src.open(&mkv.location).is_err()));
+        }
+    });
+    assert_eq!(server.requests().len(), before + 1, "tried once");
+    for _ in 0..2 {
+        assert!(matches!(src.list(None), Err(Error::SignInRefused(_))));
+    }
+    assert_eq!(server.requests().len(), before + 3, "and when opened");
 }
 
 // ---------------------------------------------------------------- DLNA
@@ -452,7 +462,7 @@ fn deovr_feed_login() {
         None,
     )))
     .unwrap();
-    assert!(matches!(src.list(None), Err(Error::Auth(_))));
+    assert!(matches!(src.list(None), Err(Error::SignInRefused(_))));
 }
 
 #[test]

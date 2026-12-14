@@ -132,6 +132,9 @@ impl Source for HttpDirSource {
     }
 
     fn list(&self, location: Option<&str>) -> Result<Vec<Entry>> {
+        if location.is_none() {
+            self.client.ask_again();
+        }
         let url = with_trailing_slash(&self.current_url(location.unwrap_or(&self.root))?);
         let html = self.client.get_text(&url)?;
         let mut entries = parse_autoindex(&html, &url)?;

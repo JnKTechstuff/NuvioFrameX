@@ -118,6 +118,10 @@ pub struct ViewSettings {
     /// the choice existed: those keep their own if they had the key on.
     #[serde(default)]
     pub key_own: Option<bool>,
+    /// Shows the second layer of a video's own mask (see
+    /// [`crate::VideoFormat::alpha_packed`]), a part of the body kept apart
+    /// so that it can be hidden. Most masks have none.
+    pub mask_second: bool,
 }
 
 impl Default for ViewSettings {
@@ -164,6 +168,7 @@ impl Default for ViewSettings {
             key_smoothness: 0.08,
             key_spill: 0.1,
             key_own: Some(false),
+            mask_second: true,
         }
     }
 }
@@ -268,6 +273,11 @@ impl ViewSettings {
             key_smoothness: l(self.key_smoothness, other.key_smoothness),
             key_spill: l(self.key_spill, other.key_spill),
             key_own: if t < 0.5 { self.key_own } else { other.key_own },
+            mask_second: if t < 0.5 {
+                self.mask_second
+            } else {
+                other.mask_second
+            },
         }
     }
 

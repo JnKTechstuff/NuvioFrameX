@@ -269,6 +269,23 @@ pub(crate) fn wrap(deg: f32) -> f32 {
     (deg + 180.0).rem_euclid(360.0) - 180.0
 }
 
+fn gripping(h: &Hand) -> bool {
+    h.squeeze > GRIP
+}
+
+/// Pulls the trigger of each hand holding a button set to
+/// [`ButtonAction::Click`], so the button clicks, drags and tilts as the
+/// trigger does.
+pub fn pull_triggers(hands: &mut [Hand; 2], bindings: &Bindings) {
+    for (i, h) in hands.iter_mut().enumerate() {
+        let map = bindings.hand(i);
+        let clicks = |b: Button| b.pressed(h) && map.action(b, gripping(h)) == ButtonAction::Click;
+        if Button::ALL.into_iter().any(clicks) {
+            h.trigger = 1.0;
+        }
+    }
+}
+
 impl Controls {
     pub fn update(
         &mut self,
@@ -279,7 +296,6 @@ impl Controls {
     ) -> Vec<Cmd> {
         let mut out = Vec::new();
         let prev = self.prev;
-        let gripping = |h: &Hand| h.squeeze > GRIP;
 
         // With the laser showing, a grip squeezed off the panels takes hold of
         // a flat screen, as of a panel, and moves it straight; with the
@@ -360,11 +376,7 @@ impl Controls {
                 if !b.pressed(hand) || b.pressed(&prev[i]) {
                     continue;
                 }
-                let action = match map.grip.button(b) {
-                    a if gripping(hand) && a != ButtonAction::Nothing => a,
-                    _ => map.button(b),
-                };
-                if let Some(cmd) = button_cmd(action, playing) {
+                if let Some(cmd) = button_cmd(map.action(b, gripping(hand)), playing) {
                     out.push(cmd);
                 }
             }
@@ -484,7 +496,7 @@ impl Controls {
 fn button_cmd(action: ButtonAction, playing: bool) -> Option<Cmd> {
     use ButtonAction as B;
     let cmd = match action {
-        B::Nothing => return None,
+        B::Nothing | B::Click => return None,
         B::Back => Cmd::Back,
         B::Library => Cmd::Menu,
         B::Passthrough => Cmd::TogglePassthrough,
@@ -581,6 +593,34 @@ mod tests {
             vec![Cmd::TogglePassthrough],
             "passthrough works in the library too"
         );
+    }
+
+    #[test]
+    fn a_button_set_to_click_is_the_trigger() {
+        let mut b = Bindings::default();
+        let triggers = |h: &[Hand; 2], b: &Bindings| {
+            let mut h = *h;
+            pull_triggers(&mut h, b);
+            h.map(|h| h.trigger)
+        };
+        let mut h = hands();
+        h[RIGHT].shoulder = true;
+        assert_eq!(triggers(&h, &b), [0.0, 0.0], "a minute forward at first");
+
+        b.right.shoulder = ButtonAction::Click;
+        assert_eq!(triggers(&h, &b), [0.0, 1.0], "its own hand's alone");
+        assert_eq!(
+            Controls::default().update(&h, Quat::IDENTITY, ctx(true), &b),
+            vec![],
+            "and nothing else"
+        );
+        h[RIGHT].squeeze = 1.0;
+        assert_eq!(triggers(&h, &b), [0.0, 1.0], "tilting with the grip held");
+        b.right.grip.shoulder = ButtonAction::Bookmark;
+        assert_eq!(triggers(&h, &b), [0.0, 0.0], "its grip action instead");
+        h[RIGHT].shoulder = false;
+        h[RIGHT].trigger = 0.4;
+        assert_eq!(triggers(&h, &b), [0.0, 0.4], "the trigger still works");
     }
 
     #[test]

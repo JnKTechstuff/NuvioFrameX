@@ -15,6 +15,9 @@ pub const RIGHT: usize = 1;
 pub enum ButtonAction {
     #[default]
     Nothing,
+    /// What the trigger does, for as long as the button is held (see
+    /// [`crate::controls::pull_triggers`]).
+    Click,
     PlayPause,
     Back,
     Library,
@@ -38,7 +41,8 @@ pub enum ButtonAction {
 }
 
 impl ButtonAction {
-    pub const ALL: [ButtonAction; 21] = [
+    pub const ALL: [ButtonAction; 22] = [
+        ButtonAction::Click,
         ButtonAction::PlayPause,
         ButtonAction::Back,
         ButtonAction::Library,
@@ -65,6 +69,7 @@ impl ButtonAction {
     pub fn label(self) -> &'static str {
         match self {
             ButtonAction::Nothing => tr!("action-nothing"),
+            ButtonAction::Click => tr!("action-click"),
             ButtonAction::PlayPause => tr!("action-play-pause"),
             ButtonAction::Back => tr!("action-back"),
             ButtonAction::Library => tr!("action-browse"),
@@ -283,6 +288,15 @@ impl GripButtons {
 }
 
 impl HandBindings {
+    /// What `b` does pressed now: its grip action with the grip held, or
+    /// its own when it has none.
+    pub fn action(&self, b: Button, gripping: bool) -> ButtonAction {
+        match self.grip.button(b) {
+            a if gripping && a != ButtonAction::Nothing => a,
+            _ => self.button(b),
+        }
+    }
+
     pub fn button(&self, b: Button) -> ButtonAction {
         match b {
             Button::South => self.south,

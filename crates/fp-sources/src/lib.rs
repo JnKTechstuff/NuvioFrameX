@@ -43,6 +43,7 @@ pub mod opensubtitles;
 pub mod plex;
 pub mod sftp;
 pub mod sidecar;
+mod sign_in;
 pub mod smb;
 #[cfg(test)]
 #[path = "../tests/common/mod.rs"]
@@ -58,7 +59,8 @@ mod xml;
 pub use cache::{CacheOptions, CacheStats};
 pub use catalog::{
     Catalog, CatalogCapabilities, CatalogFacets, CatalogFilter, CatalogHome, CatalogItem,
-    CatalogKind, CatalogPage, CatalogQuery, CatalogSort, CatalogVersion,
+    CatalogKind, CatalogPage, CatalogQuery, CatalogSort, CatalogVersion, CatalogVideoType,
+    CatalogWidth,
 };
 pub use config::{
     CardRef, Credentials, DlnaConfig, FeedConfig, HttpConfig, LibraryConfig, LocalConfig,

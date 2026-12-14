@@ -298,6 +298,33 @@ mod tests {
         assert_eq!(r.text, "fast");
     }
 
+    /// Points the hand at a place in the text field, `x` points along.
+    fn aim_in_field(r: &mut Rig, x: f32) {
+        let dir = r.field.world_point(egui::pos2(x, 18.0)).normalize();
+        r.hands[1].aim = Some((Vec3::ZERO, Quat::from_rotation_arc(Vec3::NEG_Z, dir)));
+    }
+
+    #[test]
+    fn a_click_in_the_text_puts_the_cursor_there() {
+        let mut r = Rig::new();
+        r.text = "hello world".into();
+        r.step();
+        aim_in_field(&mut r, 45.0);
+        r.step();
+        // The pull tips the controller as it goes.
+        for tip in 0..12 {
+            r.hands[1].trigger = 1.0;
+            aim_in_field(&mut r, 45.0 + tip as f32);
+            r.step();
+        }
+        r.hands[1].trigger = 0.0;
+        r.step();
+        r.aim_at("x");
+        r.hands[1].trigger = 1.0;
+        r.step();
+        assert_eq!(r.text, "hellxo world");
+    }
+
     #[test]
     fn rapid_double_clicks_and_modifiers_work_on_press() {
         let mut r = Rig::new();

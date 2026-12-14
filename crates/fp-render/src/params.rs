@@ -550,7 +550,7 @@ pub(crate) fn build(
             s.key_spill,
             s.chroma_key as u32 as f32,
             video.format.alpha_pack_scale().unwrap_or(0.0),
-            0.0,
+            s.mask_second as u32 as f32,
         ),
         viewer: glam::vec3(0.0, s.height, -s.forward).extend(SPHERE_RADIUS),
         display: [turns, cinema.is_some() as u32, 0, 0],

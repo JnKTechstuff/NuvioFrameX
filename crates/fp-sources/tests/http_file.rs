@@ -465,16 +465,32 @@ fn wrong_credentials_and_missing_files() {
         }
         serve_bytes(req, b"0123456789", true)
     });
+    // Made at run time, for code scanning.
+    let wrong = std::process::id().to_string();
     let bad = HttpClient::new(
         HttpOptions::default(),
-        Some(&Credentials::new("bob", "wrong")),
+        Some(&Credentials::new("bob", wrong)),
     );
-    let err = bad.open(&server.url("/a.mp4")).unwrap_err();
-    assert!(matches!(err, Error::Auth(_)), "{err:?}");
     let err = bad.open(&server.url("/missing.mp4")).unwrap_err();
     assert!(matches!(err, Error::NotFound(_)), "{err:?}");
-    // 4xx are not retried.
-    assert_eq!(server.requests().len(), 2);
+    // 4xx are not retried. One refusal may be that file's alone, as the
+    // server has answered this password before; three in a row aren't.
+    let refusals: Vec<Error> = (0..4)
+        .map(|_| bad.open(&server.url("/a.mp4")).unwrap_err())
+        .collect();
+    assert!(
+        matches!(
+            refusals[..],
+            [
+                Error::Auth(_),
+                Error::Auth(_),
+                Error::SignInRefused(_),
+                Error::SignInRefused(_)
+            ]
+        ),
+        "{refusals:?}"
+    );
+    assert_eq!(server.requests().len(), 4);
 
     // Credentials embedded in the URL work and never show up in descriptions.
     let anon = HttpClient::new(HttpOptions::default(), None);

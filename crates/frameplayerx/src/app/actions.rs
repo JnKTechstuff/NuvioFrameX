@@ -594,10 +594,11 @@ impl App {
         let preset = self.settings.presets.get(i)?.clone();
         let p = self.playback.as_mut()?;
         let flat = preset.format.unwrap_or(p.format).projection == Projection::Flat;
-        let key = (p.settings.key(), p.settings.key_own);
+        let key = |s: &fp_core::view::ViewSettings| (s.key(), s.key_own, s.mask_second);
+        let before = key(&p.settings);
         p.settings = preset.view_for(&p.settings, flat);
         p.settings_dirty = true;
-        if (p.settings.key(), p.settings.key_own) != key {
+        if key(&p.settings) != before {
             p.key_changed();
             if p.settings.own_key() {
                 p.colour_picked();

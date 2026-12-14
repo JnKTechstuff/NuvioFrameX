@@ -46,7 +46,7 @@ struct Params {
     bg_color: vec4<f32>,
     // Chroma key: x, y the key colour's Cb, Cr; z similarity; w smoothness
     key: vec4<f32>,
-    // x spill, y on, z alpha-packed mask scale (0 off)
+    // x spill, y on, z alpha-packed mask scale (0 off), w its second layer on
     key2: vec4<f32>,
     // xyz: the viewer's offset (height, forward) in the room frame, metres,
     // for spherical video; w: radius of the sphere it is drawn on when offset
@@ -536,7 +536,15 @@ fn shade(in: VsOut, comfort: bool, glow: bool) -> vec4<f32> {
         let slot = f32(eye ^ params.mode.z);
         let k = params.key2.z;
         let m = fract(vec2<f32>((1.0 - slot) * 0.5 + (uv.x - 0.5) * k * 0.5, (uv.y - 0.5) * k));
-        alpha *= clamp((sample_yuv(stored_uv(m)).r - 0.08) / 0.84, 0.0, 1.0);
+        let mask = sample_yuv(stored_uv(m));
+        var kept = mask.r;
+        // The second layer is blue. Counting only what is clearly more than
+        // green leaves the soft edges of a red or grey mask as they are, and
+        // closes the seam between the layers, where both are half as strong.
+        if (params.key2.w > 0.5) {
+            kept += clamp((mask.b - mask.g - 0.2) / 0.6, 0.0, 1.0);
+        }
+        alpha *= clamp((kept - 0.08) / 0.84, 0.0, 1.0);
     }
 
     // Sharpen: unsharp mask on luma.

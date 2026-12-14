@@ -538,6 +538,9 @@ adjust-keyframe = Keyframe
 adjust-mask-needs-sbs = Only side-by-side videos can carry a mask: set the format to a side-by-side one.
 adjust-mask-desc = For videos with a built-in see-through mask. On by itself for _alpha files.
 adjust-mask = Use the video's mask
+# A few passthrough videos keep a part of the body in a second layer of their mask, so it can be hidden.
+adjust-mask-second = Show the mask's second layer
+adjust-mask-second-desc = A few videos keep a part of the body in a layer of its own. Off hides that part.
 adjust-own-key = Own settings for this video
 adjust-own-key-on = Saved with this video. Turn off to use the global settings.
 adjust-own-key-off = Using the global settings. Change anything below to adjust this video.
@@ -732,6 +735,9 @@ source-address = Address
 source-sign-in-with = Sign in with
 source-sign-in-with-desc = Jellyfin's Quick Connect pairs using a 6-digit code on another device.
 source-password = Password
+# On a password field's eye, which shows what was typed.
+password-show = Show
+password-hide = Hide
 source-key-file = Key file
 source-key-file-desc = A private key on the headset to sign in with, OpenSSH or PuTTY (.ppk), tried before the password. Keys in ~/.ssh and Downloads are listed below.
 source-key-passphrase = Key passphrase
@@ -967,6 +973,8 @@ filter-find-genre = Find a genre
 # A filter section: by the decade a film came out.
 filter-released = Released
 filter-studios = Studios
+# The kind of video file: 3D, DVD, Blu-ray, ISO.
+filter-video-type = Video type
 jf-no-filters = This library has no genres, studios or tags to filter by.
 # Short: a chip and a fact, the video was watched.
 jf-watched = Watched
@@ -1069,6 +1077,7 @@ delete-not-allowed = the server doesn't allow it
 toast-deleted = Deleted { $title }
 # What a controller button does: nothing.
 action-nothing = Nothing
+action-click = Click
 action-play-pause = Play / pause
 action-back = Back
 action-browse = Browse
@@ -1542,6 +1551,8 @@ error-io = I/O error: { $error }
 error-http-status = HTTP { $status } from { $url }
 error-http = request to { $url } failed: { $error }
 error-auth = authentication failed for { $server }
+# It isn't tried again, as servers lock an account after a few wrong passwords.
+error-sign-in-refused = { $server } refused the sign-in. FramePlayerX won't try it again by itself, as that could lock the account: correct it under Sources, or open the source to try once more.
 error-signed-out = { $server } has signed this headset out: edit the source under Sources and sign in again
 error-not-found = not found: { $what }
 error-not-inserted = the microSD card or USB drive it is on is not inserted

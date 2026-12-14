@@ -396,7 +396,9 @@ show plain media folders* is on.
 Poster grids are searched, sorted (title, date added, release date,
 rating, length, last watched, shuffle) and filtered by the server:
 unwatched, in progress, favorites, and **Filters** for genres, decades,
-resolution, studios and tags. Series open by season and episode, each
+resolution, video type, studios and tags. Video type has 3D, and on
+Jellyfin also DVD, Blu-ray and ISO, where 3D narrows the others: 3D and
+Blu-ray together are the 3D Blu-rays. Series open by season and episode, each
 episode opened on its own followed in [Up next](#up-next-and-playlists) by
 the next, with [Skip intro, Skip recap and Skip credits](#skipping-intros-recaps-and-credits)
 where the server marks them. A video's
@@ -432,7 +434,8 @@ while you watch.
   folder** on, a **Folders** library too, with the folders exactly as they
   are on the server's disks; *Continue watching* and recent additions; a
   search of the server; sorted and shuffled grids with unwatched and
-  in-progress filters, and genre, studio and decade filters. Shows open by season and episode, each episode
+  in-progress filters, and genre, studio, decade and resolution filters.
+  Shows open by season and episode, each episode
   opened on its own followed in [Up next](#up-next-and-playlists) by the
   next, with [Skip intro and Skip credits](#skipping-intros-recaps-and-credits)
   where Plex marks them; details include artwork, chapters and the
@@ -533,6 +536,11 @@ with **Remove source** at the top, which turns red as *Remove it?* and
 removes the source when pressed again within 4 seconds, forgetting all its
 videos, watched or not. Its type stays; a Jellyfin server signed in with Quick Connect keeps that sign-in
 unless you clear it.
+
+If a server refuses a source's user name, password or key, FramePlayerX
+says so and stops trying them, as servers lock an account after a few wrong
+passwords. Correct them here, or open the source to try once more, such as
+after unlocking the account on the server.
 
 When a server's address, IP address or root folder changes, edit the
 source rather than adding it again: history, resume points, playlists and
@@ -1516,7 +1524,9 @@ Controller: point at a button, pull the trigger and pick an action.
 controller's grip held, and changes it there; one left at **Same as press**
 does what it does without the grip. **Reset to defaults** puts this layout
 back. For example, to zoom with the right thumbstick, set the right
-controller's thumbstick **↑↓ Up / down** (or **Grip + ↑↓**) to Zoom. The
+controller's thumbstick **↑↓ Up / down** (or **Grip + ↑↓**) to Zoom, or to
+click with a bumper, set it to **Click**: it then does all the trigger
+does, dragging included, and the trigger still works. The
 trigger, a grip on a panel or flat screen, grip + trigger, the thumbstick
 while you hold something, both grips, menu paging and slider steps are
 fixed.
@@ -1571,7 +1581,9 @@ once; nudging the mouse brings the mouse dot back.
 
 ### Typing
 
-Text fields bring up a keyboard below the panel you type in; **#+=**
+Text fields bring up a keyboard below the panel you type in, and a click in
+the text puts the cursor there. The eye in a password field shows what you
+typed; a password saved earlier is never shown, only replaced. **#+=**
 switches it to symbols (`! # $ % ( ) [ ] { }` and the rest) and **abc**
 back. While a Bluetooth or USB keyboard is connected, the floating keyboard
 stays hidden behind a **Show keyboard** button, which brings it up for that
@@ -1624,6 +1636,11 @@ For a file whose name doesn't say so (renamed, or named by a server), press
 **Room** on the control bar, or turn on **Use the video's mask** in the
 Passthrough tab; either is remembered for that file. Only side-by-side
 videos can carry a mask.
+
+A few newer videos have a mask in two layers, a part of the body kept apart
+in the second so that it can be hidden. Both show; turn off **Show the
+mask's second layer** in the Passthrough tab to hide that part, which is
+remembered for the video. On other videos the switch changes nothing.
 
 ### Green and blue screens (chroma key)
 

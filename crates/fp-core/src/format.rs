@@ -115,7 +115,8 @@ pub struct VideoFormat {
     pub eyes_swapped: bool,
     /// A passthrough video carrying its own see-through mask (`_ALPHA`):
     /// each eye's mask, scaled to [`ALPHA_PACK_SCALE`], sits in the red
-    /// channel outside the fisheye circles of a side-by-side frame.
+    /// channel outside the fisheye circles of a side-by-side frame. Some
+    /// hold a second layer in the blue one (SLR's layered passthrough).
     #[serde(default)]
     pub alpha_packed: bool,
     /// Whether the viewer says the video is interlaced, to deinterlace it;

@@ -410,6 +410,7 @@ impl App {
         for hand in input.hands.iter_mut().filter(|h| h.tracked) {
             hand.squeeze = 0.0;
         }
+        crate::controls::pull_triggers(&mut input.hands, &self.settings.controls);
         let mut km_events = Vec::new();
         if let Some(reader) = &mut self.evdev {
             km_events = reader.poll(!input.unfocused);
