@@ -1793,8 +1793,8 @@ impl Playback {
         }
     }
 
-    /// Saves this video's chroma key (the Passthrough tab) without the
-    /// other, unsaved adjustments: the tab promises it is kept with the
+    /// Saves this video's chroma key and mask (the Passthrough tab) without
+    /// the other, unsaved adjustments: the tab promises it is kept with the
     /// video, and toggling it every time was the result of waiting for Save.
     pub fn save_key(&mut self, library: &Library, force: bool) {
         if !self.key_pending || (!force && self.key_saved_at.elapsed().as_secs_f64() < 0.5) {
@@ -1808,6 +1808,7 @@ impl Playback {
         let mut saved = self.saved_settings;
         saved.set_key(&self.settings);
         saved.key_own = self.settings.key_own;
+        saved.mask_second = self.settings.mask_second;
         match library.set_view_settings(id, Some(&kept_with_video(saved, self.format))) {
             Ok(()) => {
                 self.saved_settings = saved;

@@ -2249,6 +2249,15 @@ fn chroma_tab(
                 ..format
             })));
         }
+        if format.alpha_pack_scale().is_some()
+            && r.switch(
+                tr!("adjust-mask-second"),
+                Some(tr!("adjust-mask-second-desc")),
+                &mut s.mask_second,
+            )
+        {
+            actions.push(Action::SaveKey);
+        }
         let mut own = s.own_key();
         if r.switch(
             tr!("adjust-own-key"),

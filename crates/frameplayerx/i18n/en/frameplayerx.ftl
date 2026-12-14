@@ -538,6 +538,9 @@ adjust-keyframe = Keyframe
 adjust-mask-needs-sbs = Only side-by-side videos can carry a mask: set the format to a side-by-side one.
 adjust-mask-desc = For videos with a built-in see-through mask. On by itself for _alpha files.
 adjust-mask = Use the video's mask
+# A few passthrough videos keep a part of the body in a second layer of their mask, so it can be hidden.
+adjust-mask-second = Show the mask's second layer
+adjust-mask-second-desc = A few videos keep a part of the body in a layer of its own. Off hides that part.
 adjust-own-key = Own settings for this video
 adjust-own-key-on = Saved with this video. Turn off to use the global settings.
 adjust-own-key-off = Using the global settings. Change anything below to adjust this video.

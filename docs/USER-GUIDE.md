@@ -1637,6 +1637,11 @@ For a file whose name doesn't say so (renamed, or named by a server), press
 Passthrough tab; either is remembered for that file. Only side-by-side
 videos can carry a mask.
 
+A few newer videos have a mask in two layers, a part of the body kept apart
+in the second so that it can be hidden. Both show; turn off **Show the
+mask's second layer** in the Passthrough tab to hide that part, which is
+remembered for the video. On other videos the switch changes nothing.
+
 ### Green and blue screens (chroma key)
 
 Videos filmed against a green or blue screen can show your room instead of

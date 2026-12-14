@@ -190,6 +190,81 @@ fn alpha_packed_mask_cuts_out_each_eye() {
 }
 
 #[test]
+fn a_masks_second_layer_shows_until_it_is_hidden() {
+    let Some((mut r, mut e)) = setup() else {
+        return;
+    };
+    // As above, with each eye's mask in thirds: nothing, red, blue.
+    let masked = |layers: [[u8; 3]; 3]| {
+        frame(1024, 512, move |u, v| {
+            if v < 0.2 || v > 0.8 {
+                // The eye's own u: the left half's mask is centred on the
+                // top middle, the right half's on the corner.
+                let from = |centre: f32| (u - centre) / 0.2 + 0.5;
+                let eye = [from(0.5), from(0.0), from(1.0)]
+                    .into_iter()
+                    .find(|x| (0.0..1.0).contains(x));
+                eye.map_or([0, 0, 0], |x| layers[((x - 0.2) * 5.0) as usize % 3])
+            } else {
+                [20, 20, 230]
+            }
+        })
+    };
+    let mut p = params(
+        Projection::fisheye(180.0),
+        StereoLayout::SideBySide,
+        ViewSettings::default(),
+    );
+    p.format.alpha_packed = true;
+    p.background = [0.0; 4];
+    let (none, red, blue) = ([0, 0, 0], [255, 0, 0], [0, 0, 255]);
+    let mut shown = |layers, second| {
+        p.settings.mask_second = second;
+        render(&mut r, &mut e, Some(&masked(layers)), &p, &[])
+    };
+    let share = |img: &[u8]| {
+        let solid = (0..SIZE * SIZE).filter(|i| img[(i * 4 + 3) as usize] > 245);
+        solid.count() as f32 / (SIZE * SIZE) as f32
+    };
+    // Both layers show as one mask of the same shape does, seam and all.
+    let (whole, layered) = (
+        shown([none, red, red], true),
+        shown([none, red, blue], true),
+    );
+    for (i, (w, l)) in whole.iter().zip(&layered).enumerate() {
+        let off = w
+            .iter()
+            .zip(l)
+            .filter(|(a, b)| a.abs_diff(**b) > 12)
+            .count();
+        assert!(share(w) > 0.3, "eye {i}: the mask is in view");
+        assert!(
+            off as f32 / (w.len() as f32) < 0.004,
+            "eye {i}: {off} differ"
+        );
+    }
+    // Hidden, the blue part is gone, as it was before.
+    let hidden = shown([none, red, blue], false);
+    let first = shown([none, red, none], true);
+    for i in 0..2 {
+        assert!(share(&hidden[i]) < share(&layered[i]) * 0.7, "eye {i}");
+        assert!(
+            (share(&hidden[i]) - share(&first[i])).abs() < 0.01,
+            "eye {i}"
+        );
+    }
+    // A mask of one layer looks the same either way, soft edges too.
+    for layer in [red, [255, 255, 255], [128, 0, 0], [128, 128, 128]] {
+        let one = [none, layer, none];
+        let (on, off) = (shown(one, true), shown(one, false));
+        for i in 0..2 {
+            let most = on[i].iter().zip(&off[i]).map(|(a, b)| a.abs_diff(*b)).max();
+            assert!(most < Some(3), "eye {i}, {layer:?}: {most:?}");
+        }
+    }
+}
+
+#[test]
 fn fisheye_centres_move_each_image_on_its_own() {
     let Some((mut r, mut e)) = setup() else {
         return;
