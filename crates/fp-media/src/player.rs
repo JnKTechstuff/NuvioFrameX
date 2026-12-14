@@ -2449,6 +2449,34 @@ mod tests {
     }
 
     #[test]
+    fn wmv_and_mpg_files_skip_and_play_to_the_end() {
+        for name in ["wmv2_wmav2.wmv", "mpeg1_mp2.mpg"] {
+            let p = open(
+                name,
+                PlayerConfig {
+                    start_paused: true,
+                    ..cfg()
+                },
+            );
+            assert!(p.audio_stream().is_some(), "{name}");
+            run(&p, 2.0, |_, f| f.is_some());
+            // An MPG has no index, so it lands on the next keyframe, as a
+            // transport stream does.
+            p.seek(0.6, true);
+            let mut landed = false;
+            run(&p, 2.0, |p, f| {
+                landed = f.is_some_and(|f| (0.5..0.9).contains(&f.pts))
+                    && p.state() != PlayerState::Buffering;
+                landed
+            });
+            assert!(landed, "{name} at {}", p.position());
+            p.play();
+            run(&p, 3.0, |p, _| p.state() == PlayerState::Ended);
+            assert_eq!(p.state(), PlayerState::Ended, "{name}");
+        }
+    }
+
+    #[test]
     fn embedded_subtitles_follow_position() {
         let p = open(
             "hevc10_tb.mkv",
