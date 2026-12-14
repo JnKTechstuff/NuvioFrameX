@@ -393,7 +393,12 @@ pub(super) fn facts(r: &MediaRecord, default: VideoFormat) -> String {
 fn record_card(ui: &mut egui::Ui, v: &mut View, r: &MediaRecord, list: bool) -> page::CardResponse {
     let thumb = r.picture();
     let title = widgets::display_title(&r.title);
-    let facts = facts(r, v.settings.default_format);
+    let facts = if list {
+        // A row says its badge, the format, beside the facts.
+        r.duration.map(fmt_time).unwrap_or_default()
+    } else {
+        facts(r, v.settings.default_format)
+    };
     let badge = widgets::format_short(&shown_format(r, v.settings.default_format).format);
     page::tile(
         ui,
