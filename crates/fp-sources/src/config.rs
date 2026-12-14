@@ -314,6 +314,10 @@ pub struct MediaBrowserConfig {
     /// servers, slower on others, so it's off unless chosen.
     #[serde(default)]
     pub parallel_downloads: bool,
+    /// Show a library of every library's folders, as they are on the
+    /// server's disks, on the server's page.
+    #[serde(default)]
+    pub folders_library: bool,
     /// Highest video height to select among media sources.
     #[serde(default)]
     pub max_height: Option<u32>,
@@ -350,6 +354,10 @@ pub struct PlexConfig {
     /// servers, slower on others, so it's off unless chosen.
     #[serde(default)]
     pub parallel_downloads: bool,
+    /// Show a library of every library's folders, as they are on the
+    /// server's disks, on the server's page.
+    #[serde(default)]
+    pub folders_library: bool,
     #[serde(default)]
     pub max_height: Option<u32>,
     #[serde(default)]
@@ -683,6 +691,7 @@ mod tests {
                 credentials: Some(Credentials::new("alice", "hunter2")),
                 insecure_tls: false,
                 parallel_downloads: false,
+                folders_library: false,
                 max_height: Some(2880),
                 access_token: None,
                 user_id: None,

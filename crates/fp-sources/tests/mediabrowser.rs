@@ -18,6 +18,7 @@ fn mediabrowser_config(url: String, creds: Option<Credentials>) -> MediaBrowserC
         credentials: creds,
         insecure_tls: false,
         parallel_downloads: false,
+        folders_library: false,
         max_height: None,
         access_token: None,
         user_id: None,
@@ -500,6 +501,59 @@ fn a_version_location_streams_that_version() {
         streams.iter().all(|u| u.contains("MediaSourceId=ms_4k")),
         "{streams:?}"
     );
+}
+
+#[test]
+fn browse_by_folder_adds_a_folders_library_unless_the_server_has_one() {
+    let home = |on: bool, own: bool| {
+        let server = TestServer::start(move |req: &Req| {
+            let own = if own {
+                r#"{"Id":"own","Name":"Dossiers","Type":"UserView","CollectionType":"folders"},"#
+            } else {
+                ""
+            };
+            let body = match req.path() {
+                "/System/Info/Public" => r#"{"ProductName":"Emby Server"}"#.to_string(),
+                "/Users/AuthenticateByName" => {
+                    r#"{"AccessToken":"t","User":{"Id":"u"}}"#.to_string()
+                }
+                "/Users/u/Views" => format!(
+                    r#"{{"Items":[{own}
+                        {{"Id":"films","Name":"Movies","Type":"CollectionFolder","CollectionType":"movies"}},
+                        {{"Id":"songs","Name":"Music","Type":"CollectionFolder","CollectionType":"music"}},
+                        {{"Id":"sets","Name":"Collections","Type":"CollectionFolder","CollectionType":"boxsets"}}]}}"#
+                ),
+                "/Users/u/Items" if req.url.contains("ParentId=films") => {
+                    r#"{"Items":[{"Id":"f","Name":"By year","Type":"Folder"}],"TotalRecordCount":1}"#.to_string()
+                }
+                _ => r#"{"Items":[]}"#.to_string(),
+            };
+            resp(200, body, &[("Content-Type", "application/json")])
+        });
+        let mut config =
+            mediabrowser_config(server.url(""), Some(Credentials::new("alice", "secret123")));
+        config.folders_library = on;
+        let src = build(&SourceConfig::MediaBrowser(config)).unwrap();
+        let home = src.as_catalog().unwrap().home().unwrap();
+        (server, src, home.libraries)
+    };
+    let names = |l: &[fp_sources::CatalogItem]| -> Vec<String> {
+        l.iter().map(|l| l.name.clone()).collect()
+    };
+    let (_server, _, libraries) = home(false, false);
+    assert_eq!(names(&libraries), ["Movies", "Collections"]);
+    let (_server, _, libraries) = home(true, true);
+    assert_eq!(names(&libraries), ["Dossiers", "Movies", "Collections"]);
+
+    let (_server, src, libraries) = home(true, false);
+    assert_eq!(names(&libraries), ["Movies", "Collections", ""], "last");
+    let folders = &libraries[2];
+    assert!(folders.is_folder_view());
+    let inside = src.list(Some(&folders.location)).unwrap();
+    let listed: Vec<_> = inside.iter().map(|e| (e.name.as_str(), e.kind)).collect();
+    assert_eq!(listed, [("Movies", EntryKind::Directory)]);
+    let top = src.list(Some(&inside[0].location)).unwrap();
+    assert_eq!(top[0].name, "By year");
 }
 
 #[test]

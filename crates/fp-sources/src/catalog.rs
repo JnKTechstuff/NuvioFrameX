@@ -172,6 +172,19 @@ impl CatalogItem {
         self.kind == CatalogKind::Library && self.collection_type.as_deref() == Some("folders")
     }
 
+    /// The same for a server without one of its own: every library as its
+    /// folders, listed at `location`. It has no name, for the app to give it
+    /// one in the interface's language.
+    pub(crate) fn folders_library(location: String) -> CatalogItem {
+        CatalogItem {
+            id: "folders".into(),
+            kind: CatalogKind::Library,
+            collection_type: Some("folders".into()),
+            location,
+            ..Default::default()
+        }
+    }
+
     /// Fraction watched when partly watched.
     pub fn progress(&self) -> Option<f32> {
         let d = self.runtime.filter(|d| *d > 0.0)?;

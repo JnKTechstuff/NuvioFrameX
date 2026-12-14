@@ -18,6 +18,7 @@ fn mb_config(url: &str) -> MediaBrowserConfig {
         credentials: None,
         insecure_tls: false,
         parallel_downloads: false,
+        folders_library: false,
         max_height: None,
         access_token: Some("current-token".into()),
         user_id: Some("alice".into()),

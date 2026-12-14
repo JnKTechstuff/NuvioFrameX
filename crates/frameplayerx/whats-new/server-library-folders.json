@@ -1,0 +1,9 @@
+{
+  "kind": "feat",
+  "en": "Browse a Jellyfin, Emby or Plex server by its folders: edit the server in Sources and turn on Browse by folder. Its page then has a Folders library with everything on it, a folder at a time.",
+  "de": "Durchsuchen Sie einen Jellyfin-, Emby- oder Plex-Server nach Ordnern: Bearbeiten Sie den Server unter Quellen und schalten Sie „Nach Ordnern durchsuchen“ ein. Seine Seite hat dann eine Bibliothek „Ordner“ mit seinem ganzen Inhalt, Ordner für Ordner.",
+  "es": "Explora un servidor Jellyfin, Emby o Plex por sus carpetas: edita el servidor en Fuentes y activa Explorar por carpetas. Su página tendrá entonces una biblioteca Carpetas con todo su contenido, carpeta a carpeta.",
+  "fr": "Parcourez un serveur Jellyfin, Emby ou Plex par dossiers : modifiez le serveur dans Sources et activez Parcourir par dossiers. Sa page a alors une bibliothèque Dossiers avec tout son contenu, dossier par dossier.",
+  "ja": "Jellyfin、Emby、Plexのサーバーをフォルダーごとに見られるようになりました。「ソース」でサーバーを編集して「フォルダーごとに見る」をオンにすると、サーバーのページに「フォルダー」ライブラリが加わり、すべての映像をフォルダーごとに開けます。",
+  "zh-CN": "现在可以按文件夹浏览 Jellyfin、Emby 或 Plex 服务器：在“来源”中编辑该服务器并打开“按文件夹浏览”，其页面上就会出现“文件夹”媒体库，可逐个文件夹查看全部内容。"
+}
