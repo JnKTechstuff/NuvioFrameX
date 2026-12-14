@@ -76,14 +76,31 @@ pub struct StreamInfo {
 }
 
 /// The stream is coded as fields: its field order says so, or its H.264
-/// parameter sets allow field pictures (PAFF, MBAFF). FFmpeg reads an H.264
-/// field order from the first picture alone, and none from a field picture.
+/// parameter sets or VC-1 sequence header allow field pictures. FFmpeg reads
+/// an H.264 field order from the first picture alone, and none from a field
+/// picture or from VC-1.
 pub(crate) fn interlaced(par: &ff::AVCodecParameters) -> bool {
+    let extradata = crate::mvc::extradata(par);
     !matches!(
         par.field_order,
         ff::AV_FIELD_UNKNOWN | ff::AV_FIELD_PROGRESSIVE
-    ) || (par.codec_id == ff::AV_CODEC_ID_H264
-        && crate::mvc::field_coded(crate::mvc::extradata(par)))
+    ) || match par.codec_id {
+        ff::AV_CODEC_ID_H264 => crate::mvc::field_coded(extradata),
+        ff::AV_CODEC_ID_VC1 => vc1_field_coded(extradata),
+        _ => false,
+    }
+}
+
+/// Whether the sequence header in a VC-1 stream's extradata sets INTERLACE.
+fn vc1_field_coded(extradata: &[u8]) -> bool {
+    // The flag's place after the header's start code (00 00 01 0F): every
+    // field before it has a fixed size, 41 bits in all.
+    const INTERLACE: usize = 8 + 41;
+    crate::nal::units(extradata, 0)
+        .find(|u| u.first() == Some(&0x0f))
+        .map(crate::mvc::bits::unescape)
+        .and_then(|u| u.get(INTERLACE / 8).copied())
+        .is_some_and(|b| b << (INTERLACE % 8) & 0x80 != 0)
 }
 
 impl StreamInfo {
@@ -560,6 +577,18 @@ pub(crate) mod tests {
 
     fn info_of(src: Arc<MemorySource>, name: &str) -> MediaInfo {
         read_info(&Input::open(src, name, Arc::new(AtomicBool::new(false))).expect("open"))
+    }
+
+    #[test]
+    fn vc1_coded_as_fields_is_found_by_its_sequence_header() {
+        // Windows Media files' 480i and 720p extradata: a byte, the sequence
+        // header and the start of the next header.
+        const FIELDS: &[u8] = b"\x07\0\0\x01\x0f\xd3\xfe\x16\x70\xef\xc8\x80\0\0\x01\x0e";
+        const FRAMES: &[u8] = b"\x27\0\0\x01\x0f\xdb\xfe\x27\xf1\x67\x88\x80\0\0\x01\x0e";
+        assert!(vc1_field_coded(FIELDS));
+        assert!(!vc1_field_coded(FRAMES));
+        assert!(!vc1_field_coded(&FIELDS[..8]));
+        assert!(!vc1_field_coded(&[]));
     }
 
     #[test]

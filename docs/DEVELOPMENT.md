@@ -477,9 +477,10 @@ which no file tried has.
 when FFmpeg's field order says so or, for H.264, when a sequence parameter
 set allows field pictures (`frame_mbs_only_flag` 0, `mvc::field_coded`):
 FFmpeg reads an H.264 field order from the first picture alone, and none
-from field pictures (PAFF camcorder clips). Such H.264 never goes to the
-hardware decoder: FFmpeg's V4L2 wrapper is refused every packet of 1080i,
-and the native path gives up after seconds. `fp-media/src/deinterlace.rs`
+from field pictures (PAFF camcorder clips). It gives VC-1 none at all, so
+its sequence header's INTERLACE flag is read too. Interlaced H.264 never
+goes to the hardware decoder: FFmpeg's V4L2 wrapper is refused every packet
+of 1080i, and the native path gives up after seconds. `fp-media/src/deinterlace.rs`
 runs a software decoder's frames through libavfilter's bwdif
 (`mode=send_field`), the one filter the FFmpeg build enables: the frames
 the decoder marks interlaced for a stream found by its headers

@@ -239,6 +239,7 @@ impl Input {
                 ff::avformat_find_stream_info(fmt, std::ptr::null_mut()),
                 "find stream info",
             )?;
+            input.find_wmv_length()?;
             // MPEG-TS streams appear while probing.
             input.pair_views(src);
             input.origin = input.timeline_start();
@@ -304,6 +305,50 @@ impl Input {
             .reduce(f64::min)
             .filter(|t| *t > 0.0)
             .unwrap_or(0.0)
+    }
+
+    /// Finds a Windows Media file's length from its last packets when its
+    /// header doesn't say: a recording never finished, or a download cut
+    /// short, whose header is about the whole file. FFmpeg then gives none,
+    /// or a guess from the bit rate.
+    fn find_wmv_length(&mut self) -> Result<()> {
+        // SAFETY: fmt is open, with a demuxer and our IO context.
+        let (fmt, wmv, seekable) = unsafe {
+            let fmt = &*self.fmt;
+            let name = CStr::from_ptr((*fmt.iformat).name);
+            (fmt, name == c"asf", (*fmt.pb).seekable != 0)
+        };
+        let known =
+            fmt.duration > 0 && fmt.duration_estimation_method != ff::AVFMT_DURATION_FROM_BITRATE;
+        if !wmv || !seekable || known {
+            return Ok(());
+        }
+        // Past the end of any file, so the seek lands on its last keyframe.
+        const FAR: f64 = 1e9;
+        let mut end: f64 = 0.0;
+        if self.seek_file(FAR).is_ok() {
+            let mut pkt = Packet::new();
+            while matches!(self.demux(pkt.as_ptr()), Ok(true)) {
+                // SAFETY: a packet just read, of a stream of this input.
+                let (p, tb) = unsafe {
+                    let p = &*pkt.as_ptr();
+                    (
+                        p,
+                        crate::q2d((*self.streams()[pkt.stream_index()]).time_base),
+                    )
+                };
+                if p.pts != ff::AV_NOPTS_VALUE {
+                    end = end.max((p.pts + p.duration.max(0)) as f64 * tb);
+                }
+                pkt.unref();
+            }
+        }
+        let length = end - self.timeline_start();
+        if length > 0.0 {
+            // SAFETY: as above; FFmpeg leaves the field to its callers.
+            unsafe { (*self.fmt).duration = (length * ff::AV_TIME_BASE as f64) as i64 };
+        }
+        self.seek_file(0.0)
     }
 
     /// Pairs Blu-ray's base view (PID 0x1011) with its second view (0x1012)
