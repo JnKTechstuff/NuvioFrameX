@@ -439,7 +439,14 @@ impl CatalogView {
             p.error = None;
         }
         match (&mut p.body, loaded) {
-            (Body::Home { home, .. }, Loaded::Home(h)) => *home = Some(h),
+            (Body::Home { home, .. }, Loaded::Home(mut h)) => {
+                for l in h.libraries.iter_mut().filter(|l| l.name.is_empty()) {
+                    if l.is_folder_view() {
+                        l.name = tr!("local-folders").to_string();
+                    }
+                }
+                *home = Some(h);
+            }
             (Body::Search { asked, results, .. }, Loaded::Search { text, results: r }) => {
                 *asked = text;
                 *results = r;

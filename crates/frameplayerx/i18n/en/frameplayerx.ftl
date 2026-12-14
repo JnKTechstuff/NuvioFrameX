@@ -747,6 +747,12 @@ source-self-signed-desc = For HTTPS servers on your own network.
 source-parallel-downloads = Parallel downloads
 # Under Parallel downloads in a server's form: the switch is for playback.
 source-parallel-downloads-play-desc = While a video plays, downloads several parts of it at once over separate connections, like a download manager. This helps if the server limits the speed of each connection. If it doesn't, it may gain nothing, and a server on hard drives can get slower. Downloading a video to the headset always does this.
+# A switch on a media server's form, with the description below it.
+source-folders-library = Browse by folder
+# Folders is the name of the library it adds, as in local-folders.
+source-folders-library-desc = Adds Folders to the server's libraries: everything in them as the folders on the server, a folder at a time.
+# The same on a Jellyfin or Emby server's form. "Dashboard › Libraries › Display" is where Jellyfin has the setting.
+source-folders-library-jellyfin-desc = Adds Folders to the server's libraries: everything in them as the folders on the server, a folder at a time. On Jellyfin, this has no effect if the server's own folder view is on (Dashboard › Libraries › Display), as Folders already shows.
 # A switch on a folder source's form, with the number beside it and the description below.
 source-play-all-limit = Limit videos from subfolders
 source-play-all-limit-desc = The most videos taken from subfolders, by Play all or by Queue all with Include subfolders. Off, it takes them all, and Cancel stops it.
@@ -1219,7 +1225,7 @@ local-scan-now = Scan now
 local-scan-now-tip = Look for new and removed videos
 # Short: a chip, the library's videos.
 local-videos = Videos
-# Short: a chip, the library's folders.
+# Short: a chip, the library's folders. Also the name of a media server's library of all its folders.
 local-folders = Folders
 local-scanning = Looking for videos
 local-scanning-desc = They appear here as they are found.

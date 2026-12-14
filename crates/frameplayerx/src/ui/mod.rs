@@ -871,6 +871,8 @@ pub struct SourceForm {
     pub key_locked: Option<(String, Option<bool>)>,
     pub insecure_tls: bool,
     pub parallel_downloads: bool,
+    /// A media server's page has a Folders library.
+    pub folders_library: bool,
     /// The user and group IDs an NFS source sends; blank for this device's.
     pub nfs_uid: String,
     pub nfs_gid: String,
@@ -922,6 +924,7 @@ impl Default for SourceForm {
             key_locked: None,
             insecure_tls: false,
             parallel_downloads: false,
+            folders_library: false,
             nfs_uid: String::new(),
             nfs_gid: String::new(),
             limit_play_all: true,

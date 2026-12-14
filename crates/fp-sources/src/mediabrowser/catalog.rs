@@ -7,13 +7,15 @@
 //! request per page.
 
 use super::{
-    MediaBrowserSource, detect_from_name, encode_location, ticks_to_seconds, video_3d_format,
+    FOLDERS_LIBRARY, MediaBrowserSource, detect_from_name, encode_location, ticks_to_seconds,
+    video_3d_format,
 };
 use crate::Source;
 use crate::error::{Error, Result};
 use crate::json::{array, boolean, get, num, text};
 use crate::timeutil::parse_iso8601;
 use crate::urlutil::encode_form_value;
+use fp_core::source::Entry;
 use fp_core::sync::lock;
 use serde_json::Value;
 
@@ -586,6 +588,17 @@ impl MediaBrowserSource {
         Ok(self.stable_items(video_libraries(parse_list(&v, &self.base_url))))
     }
 
+    /// Our own Folders library: each library, listed as its folders. The
+    /// collections are in no folder.
+    pub(super) fn library_folders(&self) -> Result<Vec<Entry>> {
+        Ok(self
+            .libraries()?
+            .iter()
+            .filter(|l| !l.is_folder_view() && l.collection_type.as_deref() != Some("boxsets"))
+            .map(MbItem::to_entry)
+            .collect())
+    }
+
     /// One page of a listing; a page of a shuffle (`query.ids`) in the
     /// shuffle's order.
     pub fn items(&self, query: &MbQuery) -> Result<MbPage> {
@@ -779,7 +792,7 @@ impl MediaBrowserSource {
     /// The front page: libraries, then rows that are left out when the
     /// server cannot give them.
     pub fn home(&self) -> Result<MbHome> {
-        let libraries = self.libraries()?;
+        let mut libraries = self.libraries()?;
         let soft = |r: Result<Vec<MbItem>>, what: &str| {
             r.unwrap_or_else(|e| {
                 log::debug!("{what} on {}: {e}", self.name);
@@ -794,6 +807,11 @@ impl MediaBrowserSource {
             .map(|l| (l.clone(), soft(self.latest(&l.id, 16), "latest")))
             .filter(|(_, items)| !items.is_empty())
             .collect();
+        if self.folders_library && !libraries.iter().any(MbItem::is_folder_view) {
+            let key = format!("view={FOLDERS_LIBRARY}");
+            let location = crate::location::encode(&self.id, "mb", &key);
+            libraries.push(MbItem::folders_library(location));
+        }
         Ok(MbHome {
             libraries,
             resume,

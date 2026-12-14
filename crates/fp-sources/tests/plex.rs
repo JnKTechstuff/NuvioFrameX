@@ -3,6 +3,7 @@
 mod common;
 
 use common::{Req, Resp, TestServer, resp, serve_bytes};
+use fp_core::source::EntryKind;
 use fp_sources::plex::{PlexSource, owner};
 use fp_sources::{
     Catalog, CatalogKind, CatalogQuery, CatalogSort, PlexConfig, Source, SourceConfig, SourceKind,
@@ -103,6 +104,7 @@ fn config(server: &TestServer) -> PlexConfig {
         auth: None,
         insecure_tls: false,
         parallel_downloads: false,
+        folders_library: false,
         max_height: None,
         local_only: false,
         allow_relay: true,
@@ -1219,6 +1221,59 @@ fn the_home_page_survives_a_library_that_fails() {
     assert_eq!(home.libraries.len(), 3);
     let rows: Vec<_> = home.latest.iter().map(|(l, _)| l.name.as_str()).collect();
     assert_eq!(rows, ["Movies"], "as on Jellyfin: no failed or empty rows");
+}
+
+#[test]
+fn a_library_is_listed_as_the_folders_on_the_servers_disks() {
+    // As a real server answers: a folder has only a key and a title, and 200
+    // at most come at a time.
+    let server = TestServer::start(|r| {
+        if r.path() != "/library/sections/1/folder" {
+            return reply(r);
+        }
+        let url = url::Url::parse(&format!("http://test{}", r.url)).unwrap();
+        let q: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+        let number = |k: &str| q.get(k).and_then(|s| s.parse::<usize>().ok());
+        let folder = |n: usize| json!({"key":format!("/library/sections/1/folder?parent={n}"),"title":format!("Folder {n}")});
+        let all: Vec<Value> = match number("parent") {
+            None => (1..=250).map(folder).collect(),
+            Some(7) => vec![
+                folder(300),
+                json!({"ratingKey":"10","type":"movie","title":"Alpha","duration":100_000,"viewOffset":25_000,
+                    "Media":[{"id":1,"Part":[{"id":1,"size":7623,"file":"/media/By year/Alpha_180_LR.mp4"}]}]}),
+                json!({"ratingKey":"11","type":"movie","title":"Beta","viewCount":1}),
+                json!({"ratingKey":"12","type":"photo","title":"A photo"}),
+            ],
+            Some(_) => Vec::new(),
+        };
+        let start = number("X-Plex-Container-Start").unwrap_or(0);
+        let page: Vec<_> = all.iter().skip(start).take(200).collect();
+        json_reply(
+            &json!({"MediaContainer":{"offset":start,"totalSize":all.len(),"Metadata":page}}),
+        )
+    });
+    let mut by_folder = config(&server);
+    by_folder.folders_library = true;
+    let source = PlexSource::new(&by_folder).unwrap();
+    let libraries = source.home().unwrap().libraries;
+    assert_eq!(libraries.len(), 2, "after the server's own");
+    assert!(libraries[1].is_folder_view() && libraries[1].name.is_empty());
+    let tops = source.list(Some(&libraries[1].location)).unwrap();
+    assert_eq!(tops.len(), 1);
+    assert_eq!(tops[0].name, "Movies");
+    let folders = source.list(Some(&tops[0].location)).unwrap();
+    assert_eq!(folders.len(), 250, "over two pages");
+    assert!(folders.iter().all(|e| e.kind == EntryKind::Directory));
+    let inside = source.list(Some(&folders[6].location)).unwrap();
+    let names: Vec<_> = inside.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, ["Folder 300", "Alpha", "Beta"], "no photos");
+    let alpha = &inside[1];
+    assert_eq!((alpha.size, alpha.progress), (Some(7623), Some(0.25)));
+    assert!(alpha.format.is_some(), "from the file's name");
+    assert!(inside[2].played && !alpha.played);
+    // A video is the one its library lists, wherever it was found.
+    assert_eq!(alpha.location, "plex://source/plex-one/machine-1/item/10");
+    assert!(source.list(Some(&inside[0].location)).unwrap().is_empty());
 }
 
 #[test]

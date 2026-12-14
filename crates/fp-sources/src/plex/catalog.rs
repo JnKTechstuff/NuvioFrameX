@@ -10,6 +10,7 @@ use crate::error::{Error, Result};
 use crate::json::{array, boolean, num, text, uint};
 use crate::urlutil::encode_form_value;
 use fp_core::format::detect_from_name;
+use fp_core::source::Entry;
 use fp_core::sync::lock;
 use serde_json::Value;
 use std::collections::HashSet;
@@ -299,6 +300,74 @@ impl PlexSource {
         Ok(page.items)
     }
 
+    /// The Folders library: each library, listed as its folders.
+    pub(super) fn library_folders(&self) -> Result<Vec<Entry>> {
+        Ok(self
+            .libraries()?
+            .into_iter()
+            .filter_map(|l| {
+                let section = l.id.strip_prefix("section:")?;
+                let location = self.location("folder", section, None);
+                Some(crate::dir_entry(l.name, location, None))
+            })
+            .collect())
+    }
+
+    /// A folder of a library as it is on the server's disks: `id` is the
+    /// library's, then for a folder under its top ":" and Plex's number for
+    /// that.
+    pub(super) fn folder(&self, id: &str) -> Result<Vec<Entry>> {
+        let (section, parent) = match id.split_once(':') {
+            Some((section, parent)) => (section, Some(parent)),
+            None => (id, None),
+        };
+        let mut path = format!(
+            "/library/sections/{}/folder?X-Plex-Container-Size={PAGE_LIMIT}",
+            encode_form_value(section)
+        );
+        if let Some(parent) = parent {
+            path += &format!("&parent={}", encode_form_value(parent));
+        }
+        let mut entries = Vec::new();
+        let mut start = 0;
+        loop {
+            let v = self.json(&format!("{path}&X-Plex-Container-Start={start}"))?;
+            let c = container(&v);
+            let raw = array(c, "Metadata");
+            entries.extend(raw.iter().filter_map(|v| self.folder_entry(section, v)));
+            start += raw.len();
+            let total = num(c, "totalSize").map_or(start, |n| n.max(0.0) as usize);
+            if total > LISTING_LIMIT {
+                return Err(Error::Unsupported("Plex listing is too large".into()));
+            }
+            if raw.is_empty() || start >= total {
+                return Ok(entries);
+            }
+        }
+    }
+
+    /// A folder has only a name and the address that lists it.
+    fn folder_entry(&self, section: &str, v: &Value) -> Option<Entry> {
+        if text(v, "ratingKey").is_none() {
+            let key = text(v, "key")?;
+            let (_, query) = key.split_once('?')?;
+            let (_, parent) =
+                url::form_urlencoded::parse(query.as_bytes()).find(|(name, _)| name == "parent")?;
+            let id = format!("{section}:{parent}");
+            return Some(crate::dir_entry(
+                text(v, "title")?,
+                self.location("folder", &id, None),
+                None,
+            ));
+        }
+        let item = self.catalog_item(v)?;
+        let mut e = item.to_entry();
+        e.size = item.versions.first().and_then(|v| v.size);
+        e.progress = Some(item.progress().unwrap_or(0.0));
+        e.played = item.played;
+        Some(e)
+    }
+
     fn query_path(&self, query: &CatalogQuery) -> Result<String> {
         if query.filter == CatalogFilter::Favorites
             || query.min_width.is_some()
@@ -436,7 +505,7 @@ impl Catalog for PlexSource {
     }
 
     fn home(&self) -> Result<CatalogHome> {
-        let libraries = self.libraries()?;
+        let mut libraries = self.libraries()?;
         let resume = self
             .json(&format!("{CONTINUE_WATCHING}?X-Plex-Container-Size=20"))
             .map(|v| {
@@ -460,6 +529,10 @@ impl Catalog for PlexSource {
                 Ok(_) => {}
                 Err(e) => log::debug!("latest in {} on {}: {e}", library.name, self.name),
             }
+        }
+        if lock(&self.config).folders_library {
+            let location = self.location("folders", "all", None);
+            libraries.push(CatalogItem::folders_library(location));
         }
         Ok(CatalogHome {
             libraries,

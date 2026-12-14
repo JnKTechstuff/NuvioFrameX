@@ -771,6 +771,21 @@ fn form_play_all_limit(form: &SourceForm) -> Result<Option<usize>, String> {
         .map_err(|_| tr!("source-play-all-limit-invalid").into())
 }
 
+/// The switch for a media server's Folders library. Jellyfin can show one of
+/// its own, which is then the only one.
+pub(super) fn folders_library_row(r: &mut widgets::Rows, f: &mut SourceForm) {
+    let desc = if f.kind == SourceKind::MediaBrowser {
+        tr!("source-folders-library-jellyfin-desc")
+    } else {
+        tr!("source-folders-library-desc")
+    };
+    r.switch(
+        tr!("source-folders-library"),
+        Some(desc),
+        &mut f.folders_library,
+    );
+}
+
 fn play_all_limit_row(rows: &mut widgets::Rows<'_>, form: &mut SourceForm) {
     rows.row(
         tr!("source-play-all-limit"),
@@ -1070,6 +1085,9 @@ fn server_form(
                     Some(tr!("source-parallel-downloads-play-desc")),
                     &mut f.parallel_downloads,
                 );
+                if f.kind == SourceKind::MediaBrowser {
+                    folders_library_row(r, f);
+                }
             }
         }
         if supports_play_all_limit(f.kind) {
@@ -1315,6 +1333,7 @@ pub fn edit_form(cfg: &SourceConfig) -> SourceForm {
             f.address = c.url.clone();
             f.insecure_tls = c.insecure_tls;
             f.parallel_downloads = c.parallel_downloads;
+            f.folders_library = c.folders_library;
             f.plex.manual = c.auth.is_none();
             f.plex.token = c.access_token.clone();
             f.plex.connection = super::plex::ConnectionMode::from_config(c);
@@ -1351,6 +1370,7 @@ pub fn edit_form(cfg: &SourceConfig) -> SourceForm {
             f.address = c.url.clone();
             f.insecure_tls = c.insecure_tls;
             f.parallel_downloads = c.parallel_downloads;
+            f.folders_library = c.folders_library;
             // Signed in with Quick Connect: kept until cleared.
             if c.credentials.is_none() {
                 f.use_quick_connect = true;
@@ -1678,6 +1698,7 @@ pub fn build_config(f: &SourceForm, id: String) -> Result<SourceConfig, String> 
                 credentials,
                 insecure_tls: f.insecure_tls,
                 parallel_downloads: f.parallel_downloads,
+                folders_library: f.folders_library,
                 max_height: None,
                 access_token,
                 user_id,
@@ -1768,6 +1789,7 @@ mod tests {
             )),
             insecure_tls: false,
             parallel_downloads: false,
+            folders_library: false,
             max_height: None,
             local_only: false,
             allow_relay: true,
@@ -2019,6 +2041,7 @@ mod tests {
                 credentials: None,
                 insecure_tls: false,
                 parallel_downloads: false,
+                folders_library: false,
                 max_height: None,
                 access_token: Some("tok".into()),
                 user_id: Some("u".into()),

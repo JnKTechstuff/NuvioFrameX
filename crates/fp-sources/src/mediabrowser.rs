@@ -606,6 +606,10 @@ fn jellyfin_segments(v: &Value) -> Vec<Segment> {
     segments
 }
 
+/// What our own Folders library has for an ID; a server's are numbers or
+/// GUIDs.
+const FOLDERS_LIBRARY: &str = "folders";
+
 /// A Jellyfin or Emby media server browsed via the MediaBrowser REST API.
 pub struct MediaBrowserSource {
     id: String,
@@ -614,6 +618,8 @@ pub struct MediaBrowserSource {
     credentials: Option<Credentials>,
     insecure_tls: bool,
     parallel_downloads: bool,
+    /// Show a Folders library of our own, unless the server has one.
+    folders_library: bool,
     max_height: Option<u32>,
     auth: Mutex<Option<AuthState>>,
     parents: Mutex<HashMap<String, String>>,
@@ -756,6 +762,7 @@ impl MediaBrowserSource {
             credentials: config.credentials.clone(),
             insecure_tls: config.insecure_tls,
             parallel_downloads: config.parallel_downloads,
+            folders_library: config.folders_library,
             max_height: config.max_height,
             auth: Mutex::new(auth),
             parents: Mutex::new(HashMap::new()),
@@ -1290,6 +1297,9 @@ impl Source for MediaBrowserSource {
                 let resolved = self.resolved_location(loc)?;
                 let loc = resolved.as_str();
                 let id = item_id(loc)?;
+                if id == FOLDERS_LIBRARY {
+                    return self.library_folders();
+                }
                 let (_, user_id) = self.client()?;
                 let mut start_index: usize = 0;
                 let mut all_entries = Vec::new();
@@ -1787,6 +1797,7 @@ pub fn quick_connect_initiate_url(url: &str, insecure_tls: bool) -> Result<Quick
         credentials: None,
         insecure_tls,
         parallel_downloads: false,
+        folders_library: false,
         max_height: None,
         access_token: None,
         user_id: None,
@@ -1808,6 +1819,7 @@ pub fn quick_connect_poll_url(
         credentials: None,
         insecure_tls,
         parallel_downloads: false,
+        folders_library: false,
         max_height: None,
         access_token: None,
         user_id: None,
@@ -1845,6 +1857,7 @@ mod tests {
             credentials: None,
             insecure_tls: false,
             parallel_downloads: false,
+            folders_library: false,
             max_height: None,
             access_token: Some("secret-token".into()),
             user_id: Some("u".into()),
@@ -1903,6 +1916,7 @@ mod tests {
             credentials: None,
             insecure_tls: false,
             parallel_downloads: false,
+            folders_library: false,
             max_height: None,
             access_token: Some("token".into()),
             user_id: Some("u".into()),
@@ -1981,6 +1995,7 @@ mod tests {
             credentials: None,
             insecure_tls: false,
             parallel_downloads: true,
+            folders_library: false,
             max_height: None,
             access_token: Some("source-token".into()),
             user_id: Some("u".into()),
@@ -2608,6 +2623,7 @@ mod tests {
             credentials: None,
             insecure_tls: false,
             parallel_downloads: false,
+            folders_library: false,
             max_height: None,
             access_token: None,
             user_id: None,
@@ -2800,6 +2816,7 @@ mod tests {
             access_token: Some("tok".into()),
             insecure_tls: false,
             parallel_downloads: false,
+            folders_library: false,
             max_height: None,
         })
         .unwrap();

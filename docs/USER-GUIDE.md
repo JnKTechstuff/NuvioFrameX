@@ -382,12 +382,16 @@ search shows it: a row each of movies, shows, collections and other
 videos, best matches first (episodes are found through their show), a
 *People* row of the cast and crew whose names match (tap one to see what
 they are in), and a *Tagged* row of what carries a tag with your words in
-it. On Jellyfin only, a *Folders* library opens in the folder browser
-other network sources get: the libraries' folders as they are on the
-server's disks, a folder at a time, searched, sorted and played as any
-folder is (libraries of music or photos are left out). Jellyfin shows it
-once *Display a folder view to show plain media folders* is turned on in
-its dashboard, under *Libraries › Display*. Emby has no *Folders* library.
+it.
+
+To browse by folder, turn on **Browse by folder** where you edit the
+source. Its page then has a **Folders** library too, with everything in the
+other libraries as the folders on the server's disks, a folder at a time,
+searched, sorted and played as any network folder is. They are folders as
+the server sees them: one holding a single video may show as just that
+video, and a show opens by season. Jellyfin has a *Folders* library of its
+own, which shows here as well when its dashboard's *Display a folder view to
+show plain media folders* is on.
 
 Poster grids are searched, sorted (title, date added, release date,
 rating, length, last watched, shuffle) and filtered by the server:
@@ -424,10 +428,11 @@ while you watch.
   headset waits for approval, then shows your servers: choose an owned or
   shared server, wait for its connection test, then **Save**. If the code
   expires, get another and try again; **Cancel** stops waiting.
-- **Browsing:** movie, TV and personal-video libraries; *Continue
-  watching* and recent additions; a search of the server; sorted and
-  shuffled grids with unwatched and in-progress filters, and genre, studio
-  and decade filters. Shows open by season and episode, each episode
+- **Browsing:** movie, TV and personal-video libraries; with **Browse by
+  folder** on, a **Folders** library too, with the folders exactly as they
+  are on the server's disks; *Continue watching* and recent additions; a
+  search of the server; sorted and shuffled grids with unwatched and
+  in-progress filters, and genre, studio and decade filters. Shows open by season and episode, each episode
   opened on its own followed in [Up next](#up-next-and-playlists) by the
   next, with [Skip intro and Skip credits](#skipping-intros-recaps-and-credits)
   where Plex marks them; details include artwork, chapters and the
