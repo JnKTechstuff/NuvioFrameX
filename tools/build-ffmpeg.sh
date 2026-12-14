@@ -25,8 +25,9 @@ src="$root/third_party/src"
 mkdir -p "$src"
 
 # The upstream release tarballs (ffmpeg.org, VideoLAN), which Ubuntu's
-# archive serves unchanged, zlib's from zlib.net, FreeType's from its
-# SourceForge releases, else Savannah's, and the others' GitHub releases.
+# archive serves unchanged, zlib's from its GitHub releases, else zlib.net,
+# FreeType's from its SourceForge releases, else Savannah's, and the
+# others' GitHub releases.
 # Nothing is extracted, cached or downloaded, unless it matches.
 FFMPEG_SHA256=733984395e0dbbe5c046abda2dc49a5544e7e0e1e2366bba849222ae9e3a03b1
 DAV1D_SHA256=732010aa5ef461fa93355ed2c6c5fedb48ddc4b74e697eaabe8907eaeb943011
@@ -55,7 +56,8 @@ fetch() { # url dest sha256 [url...]: the first that downloads and matches
 }
 fetch "https://archive.ubuntu.com/ubuntu/pool/universe/f/ffmpeg/ffmpeg_${FFMPEG_VER}.orig.tar.xz" "$src/ffmpeg-$FFMPEG_VER.tar.xz" "$FFMPEG_SHA256"
 fetch "https://archive.ubuntu.com/ubuntu/pool/main/d/dav1d/dav1d_${DAV1D_VER}.orig.tar.xz" "$src/dav1d-$DAV1D_VER.tar.xz" "$DAV1D_SHA256"
-fetch "https://zlib.net/fossils/zlib-${ZLIB_VER}.tar.gz" "$src/zlib-$ZLIB_VER.tar.gz" "$ZLIB_SHA256"
+fetch "https://github.com/madler/zlib/releases/download/v$ZLIB_VER/zlib-$ZLIB_VER.tar.gz" "$src/zlib-$ZLIB_VER.tar.gz" "$ZLIB_SHA256" \
+  "https://zlib.net/fossils/zlib-$ZLIB_VER.tar.gz"
 fetch "https://downloads.sourceforge.net/project/freetype/freetype2/$FREETYPE_VER/freetype-$FREETYPE_VER.tar.xz" "$src/freetype-$FREETYPE_VER.tar.xz" "$FREETYPE_SHA256" \
   "https://download.savannah.gnu.org/releases/freetype/freetype-$FREETYPE_VER.tar.xz"
 fetch "https://github.com/fribidi/fribidi/releases/download/v$FRIBIDI_VER/fribidi-$FRIBIDI_VER.tar.xz" "$src/fribidi-$FRIBIDI_VER.tar.xz" "$FRIBIDI_SHA256"
