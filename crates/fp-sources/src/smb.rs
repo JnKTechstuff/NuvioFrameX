@@ -305,6 +305,10 @@ impl Source for SmbSource {
     }
 
     fn list(&self, location: Option<&str>) -> Result<Vec<Entry>> {
+        #[cfg(feature = "smb")]
+        if location.is_none() {
+            self.sessions.sign_in.ask_again();
+        }
         let loc = SmbLocation::parse(&self.current_url(location.unwrap_or(&self.root))?)?;
         self.check_same_share(&loc)?;
         if loc.is_server() {
@@ -465,6 +469,7 @@ mod imp {
     use crate::cache::{CacheOptions, CachedSource, RangeFetch};
     use crate::config::SmbConfig;
     use crate::error::{Error, Result};
+    use crate::sign_in::SignIn;
     use fp_core::source::{ByteSource, NetCounters};
     use fp_core::sync::lock;
     use smb2::{ClientConfig, ErrorKind, FileReader, SmbClient, Tree};
@@ -480,6 +485,15 @@ mod imp {
     /// Waits for `work` on the runtime every source shares; its threads
     /// carry each connection's socket between calls.
     fn run<T>(what: &str, work: impl Future<Output = smb2::Result<T>>) -> Result<T> {
+        run_or(what, work, |e| map_err(e, what))
+    }
+
+    /// [`run`], with `error` saying what a failure means.
+    fn run_or<T>(
+        what: &str,
+        work: impl Future<Output = smb2::Result<T>>,
+        error: impl FnOnce(smb2::Error) -> Error,
+    ) -> Result<T> {
         static RUNTIME: OnceLock<std::result::Result<tokio::runtime::Runtime, String>> =
             OnceLock::new();
         let runtime = RUNTIME.get_or_init(|| {
@@ -491,7 +505,7 @@ mod imp {
                 .map_err(|e| e.to_string())
         });
         match runtime {
-            Ok(rt) => rt.block_on(work).map_err(|e| map_err(e, what)),
+            Ok(rt) => rt.block_on(work).map_err(error),
             Err(e) => Err(Error::Smb(format!("{what}: cannot start SMB: {e}"))),
         }
     }
@@ -537,6 +551,7 @@ mod imp {
     pub(super) struct Sessions {
         config: SmbConfig,
         root: String,
+        pub(super) sign_in: SignIn,
         current: Mutex<Option<Arc<Mutex<Session>>>>,
     }
 
@@ -545,6 +560,7 @@ mod imp {
             Sessions {
                 config: config.clone(),
                 root: root.to_string(),
+                sign_in: SignIn::default(),
                 current: Mutex::new(None),
             }
         }
@@ -564,19 +580,25 @@ mod imp {
                 format!("{host}:{port}")
             };
             log::info!("connecting to {}", self.root);
-            let client = run(
-                &self.root,
-                SmbClient::connect(ClientConfig {
-                    addr,
-                    timeout: TIMEOUT,
-                    username,
-                    password,
-                    // Video doesn't compress.
-                    compression: false,
-                    response_timeout: Some(TIMEOUT),
-                    ..ClientConfig::default()
-                }),
-            )?;
+            let _turn = self.sign_in.begin(&self.root)?;
+            let connecting = SmbClient::connect(ClientConfig {
+                addr,
+                timeout: TIMEOUT,
+                username,
+                password,
+                // Video doesn't compress.
+                compression: false,
+                response_timeout: Some(TIMEOUT),
+                ..ClientConfig::default()
+            });
+            let client = run_or(&self.root, connecting, |e| {
+                if self.config.credentials.is_some() && e.kind() == ErrorKind::AuthRequired {
+                    self.sign_in.stop();
+                    return Error::SignInRefused(self.root.clone());
+                }
+                map_err(e, &self.root)
+            })?;
+            self.sign_in.accepted();
             let session = Arc::new(Mutex::new(Session {
                 client,
                 trees: HashMap::new(),

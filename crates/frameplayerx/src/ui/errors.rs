@@ -15,6 +15,7 @@ pub fn source(e: &fp_sources::Error) -> String {
         }
         E::Http { url, message } => tr!("error-http", url = url.as_str(), error = message.as_str()),
         E::Auth(server) => tr!("error-auth", server = server.as_str()),
+        E::SignInRefused(server) => tr!("error-sign-in-refused", server = server.as_str()),
         E::SignedOut(server) => tr!("error-signed-out", server = server.as_str()),
         E::NotFound(what) => tr!("error-not-found", what = what.as_str()),
         E::NotInserted => tr!("error-not-inserted").to_string(),

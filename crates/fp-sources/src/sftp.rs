@@ -383,6 +383,10 @@ impl Source for SftpSource {
     }
 
     fn list(&self, location: Option<&str>) -> Result<Vec<Entry>> {
+        #[cfg(feature = "sftp")]
+        if location.is_none() {
+            self.sessions.sign_in.ask_again();
+        }
         let segments = self.segments(location)?;
         let mut out = Vec::new();
         for item in self.list_dir(&segments)? {
@@ -509,6 +513,7 @@ mod imp {
     use crate::cache::{CacheOptions, CachedSource, RangeFetch};
     use crate::config::SftpConfig;
     use crate::error::{Error, Result};
+    use crate::sign_in::SignIn;
     use fp_core::source::{ByteSource, NetCounters};
     use fp_core::sync::lock;
     use russh::client::{self, Handle};
@@ -629,6 +634,7 @@ mod imp {
     pub(super) struct Sessions {
         config: Arc<Mutex<SftpConfig>>,
         changed: Arc<AtomicBool>,
+        pub(super) sign_in: SignIn,
         current: Mutex<Option<Arc<Session>>>,
     }
 
@@ -637,6 +643,7 @@ mod imp {
             Sessions {
                 config,
                 changed,
+                sign_in: SignIn::default(),
                 current: Mutex::new(None),
             }
         }
@@ -647,7 +654,18 @@ mod imp {
             if let Some(s) = &*current {
                 return Ok(s.clone());
             }
-            let session = Arc::new(run(self.connect())?);
+            let url = {
+                let config = lock(&self.config);
+                sftp_url(&config.host, config.port, &config.path)
+            };
+            let _turn = self.sign_in.begin(&url)?;
+            let session = run(self.connect());
+            match &session {
+                Ok(_) => self.sign_in.accepted(),
+                Err(Error::SignInRefused(_)) => self.sign_in.stop(),
+                Err(_) => {}
+            }
+            let session = Arc::new(session?);
             *current = Some(session.clone());
             Ok(session)
         }
@@ -767,7 +785,7 @@ mod imp {
                     .success();
             }
             if !signed_in {
-                return Err(Error::Auth(url));
+                return Err(Error::SignInRefused(url));
             }
             let channel = ssh.channel_open_session().await.map_err(ssh_err)?;
             channel
@@ -1298,6 +1316,7 @@ mod server_tests {
     use std::io::{Read, Seek, SeekFrom};
     use std::path::{Path, PathBuf};
     use std::result::Result;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
     fn random<const N: usize>() -> [u8; N] {
@@ -1321,6 +1340,8 @@ mod server_tests {
         user: String,
         password: String,
         key: Option<PublicKey>,
+        /// Passwords tried.
+        tries: Arc<AtomicUsize>,
     }
 
     struct Ssh {
@@ -1333,6 +1354,7 @@ mod server_tests {
         type Error = russh::Error;
 
         async fn auth_password(&mut self, user: &str, password: &str) -> Result<Auth, Self::Error> {
+            self.accepts.tries.fetch_add(1, Ordering::Relaxed);
             Ok(
                 if user == self.accepts.user && password == self.accepts.password {
                     Auth::Accept
@@ -1642,6 +1664,7 @@ mod server_tests {
             user: "viewer".into(),
             password: password.into(),
             key,
+            tries: Arc::default(),
         }
     }
 
@@ -1723,11 +1746,27 @@ mod server_tests {
     }
 
     #[test]
-    fn a_wrong_password_is_refused() {
+    fn a_wrong_password_is_tried_once_each_time_the_source_is_opened() {
         let (dir, _) = home();
-        let server = serve(dir.path(), accepts(&new_password(), None));
+        let accepts = accepts(&new_password(), None);
+        let tries = accepts.tries.clone();
+        let server = serve(dir.path(), accepts);
         let source = SftpSource::new(&config(&server, "", "viewer", &new_password())).unwrap();
-        assert!(matches!(source.list(None), Err(Error::Auth(_))));
+        let refused = |r: crate::Result<Vec<Entry>>| {
+            assert!(matches!(r, Err(Error::SignInRefused(_))), "{r:?}");
+        };
+        let clip = source.location(&["Clip_180_LR.mp4".to_string()], false);
+        let shows = source.location(&["Shows".to_string()], true);
+        std::thread::scope(|s| {
+            for _ in 0..4 {
+                s.spawn(|| refused(source.list(Some(&shows))));
+                s.spawn(|| assert!(source.open(&clip).is_err()));
+            }
+        });
+        assert_eq!(tries.load(Ordering::Relaxed), 1);
+        refused(source.list(None));
+        refused(source.list(Some(&shows)));
+        assert_eq!(tries.load(Ordering::Relaxed), 2);
     }
 
     /// `key` as an unencrypted PuTTY v3 file, MAC included.
@@ -1817,7 +1856,7 @@ mod server_tests {
         )
         .unwrap();
         let source = SftpSource::new(&key_config(&server, &other)).unwrap();
-        assert!(matches!(source.list(None), Err(Error::Auth(_))));
+        assert!(matches!(source.list(None), Err(Error::SignInRefused(_))));
     }
 
     #[test]

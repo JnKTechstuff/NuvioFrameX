@@ -1124,6 +1124,7 @@ error-io = E/A-Fehler: { $error }
 error-http-status = HTTP { $status } von { $url }
 error-http = Anfrage an { $url } fehlgeschlagen: { $error }
 error-auth = Anmeldung bei { $server } fehlgeschlagen
+error-sign-in-refused = { $server } hat die Anmeldung abgelehnt. FramePlayerX versucht es nicht von selbst erneut, da das Konto sonst gesperrt werden könnte: Korrigieren Sie sie unter Quellen, oder öffnen Sie die Quelle für einen weiteren Versuch.
 error-signed-out = { $server } hat dieses Headset abgemeldet: Bearbeiten Sie die Quelle unter Quellen und melden Sie sich erneut an
 error-not-found = nicht gefunden: { $what }
 error-not-inserted = Die microSD-Karte oder das USB-Laufwerk, auf dem es liegt, ist nicht eingesteckt

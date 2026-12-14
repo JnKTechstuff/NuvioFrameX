@@ -534,6 +534,11 @@ removes the source when pressed again within 4 seconds, forgetting all its
 videos, watched or not. Its type stays; a Jellyfin server signed in with Quick Connect keeps that sign-in
 unless you clear it.
 
+If a server refuses a source's user name, password or key, FramePlayerX
+says so and stops trying them, as servers lock an account after a few wrong
+passwords. Correct them here, or open the source to try once more, such as
+after unlocking the account on the server.
+
 When a server's address, IP address or root folder changes, edit the
 source rather than adding it again: history, resume points, playlists and
 adjustments follow it, while removing the source forgets them all.

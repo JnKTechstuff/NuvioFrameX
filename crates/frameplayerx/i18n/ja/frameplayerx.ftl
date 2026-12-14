@@ -1061,6 +1061,7 @@ error-io = 入出力エラー：{ $error }
 error-http-status = { $url } から HTTP { $status }
 error-http = { $url } へのリクエストに失敗しました：{ $error }
 error-auth = { $server } の認証に失敗しました
+error-sign-in-refused = { $server } にサインインを拒否されました。アカウントがロックされないよう、自動では再試行しません。「ソース」で修正するか、ソースを開いてもう一度だけ試してください。
 error-signed-out = { $server } がこのヘッドセットをサインアウトしました：ソースでこのソースを編集し、もう一度サインインしてください
 error-not-found = 見つかりません：{ $what }
 error-not-inserted = それがある microSD カードか USB ドライブが挿さっていません

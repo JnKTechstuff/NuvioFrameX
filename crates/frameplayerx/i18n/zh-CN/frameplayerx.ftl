@@ -1061,6 +1061,7 @@ error-io = I/O 错误：{ $error }
 error-http-status = 来自 { $url } 的 HTTP { $status }
 error-http = 请求 { $url } 失败：{ $error }
 error-auth = { $server } 身份验证失败
+error-sign-in-refused = { $server } 拒绝了登录。为避免账户被锁定，FramePlayerX 不会自动重试：请在“来源”中更正，或打开该来源再试一次。
 error-signed-out = { $server } 已将此头显退出登录：请在“来源”中编辑该来源并重新登录
 error-not-found = 未找到：{ $what }
 error-not-inserted = 它所在的 microSD 卡或 USB 驱动器未插入

@@ -43,6 +43,7 @@ pub mod opensubtitles;
 pub mod plex;
 pub mod sftp;
 pub mod sidecar;
+mod sign_in;
 pub mod smb;
 #[cfg(test)]
 #[path = "../tests/common/mod.rs"]

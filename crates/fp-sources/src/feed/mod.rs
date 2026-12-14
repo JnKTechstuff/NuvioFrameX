@@ -733,6 +733,9 @@ impl Source for FeedSource {
     }
 
     fn list(&self, location: Option<&str>) -> Result<Vec<Entry>> {
+        if location.is_none() {
+            self.client.ask_again();
+        }
         let resolved = location
             .map(|location| self.resolved_location(location))
             .transpose()?;

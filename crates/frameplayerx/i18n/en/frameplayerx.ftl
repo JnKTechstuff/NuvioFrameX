@@ -1546,6 +1546,8 @@ error-io = I/O error: { $error }
 error-http-status = HTTP { $status } from { $url }
 error-http = request to { $url } failed: { $error }
 error-auth = authentication failed for { $server }
+# It isn't tried again, as servers lock an account after a few wrong passwords.
+error-sign-in-refused = { $server } refused the sign-in. FramePlayerX won't try it again by itself, as that could lock the account: correct it under Sources, or open the source to try once more.
 error-signed-out = { $server } has signed this headset out: edit the source under Sources and sign in again
 error-not-found = not found: { $what }
 error-not-inserted = the microSD card or USB drive it is on is not inserted

@@ -1127,6 +1127,7 @@ error-io = Erreur d’E/S : { $error }
 error-http-status = HTTP { $status } de { $url }
 error-http = la requête vers { $url } a échoué : { $error }
 error-auth = échec de l’authentification auprès de { $server }
+error-sign-in-refused = { $server } a refusé la connexion. FramePlayerX ne réessaiera pas de lui-même, car le compte pourrait être bloqué : corrigez-la dans Sources, ou ouvrez la source pour essayer une fois de plus.
 error-signed-out = { $server } a déconnecté ce casque : modifiez la source dans Sources et reconnectez-vous
 error-not-found = introuvable : { $what }
 error-not-inserted = la carte microSD ou la clé USB où il se trouve n’est pas insérée

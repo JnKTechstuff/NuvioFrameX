@@ -792,6 +792,7 @@ impl MediaBrowserSource {
     /// The front page: libraries, then rows that are left out when the
     /// server cannot give them.
     pub fn home(&self) -> Result<MbHome> {
+        self.sign_in.ask_again();
         let mut libraries = self.libraries()?;
         let soft = |r: Result<Vec<MbItem>>, what: &str| {
             r.unwrap_or_else(|e| {

@@ -1143,6 +1143,7 @@ error-io = Error de E/S: { $error }
 error-http-status = HTTP { $status } de { $url }
 error-http = falló la petición a { $url }: { $error }
 error-auth = falló la autenticación en { $server }
+error-sign-in-refused = { $server } ha rechazado el inicio de sesión. FramePlayerX no volverá a intentarlo por su cuenta, porque la cuenta podría bloquearse: corrígelo en Fuentes, o abre la fuente para intentarlo una vez más.
 error-signed-out = { $server } ha cerrado la sesión de este visor: edita la fuente en Fuentes y vuelve a iniciar sesión
 error-not-found = no encontrado: { $what }
 error-not-inserted = la tarjeta microSD o la unidad USB donde está no está insertada

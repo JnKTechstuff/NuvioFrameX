@@ -19,14 +19,16 @@ use crate::cache::{CacheOptions, CacheStats, CachedSource, RangeBody, RangeFetch
 use crate::config::Credentials;
 use crate::error::{Error, Result};
 use crate::media_identity::REGION;
+use crate::sign_in::SignIn;
 use crate::urlutil::{basic_auth_value, redact, same_origin, split_credentials};
 use fp_core::ByteSource;
 use fp_core::sync::lock;
 use std::io::{self, Read};
 use std::net::SocketAddr;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use ureq::ResponseExt;
 use ureq::http;
 use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
 use ureq::unversioned::transport::{Buffers, ConnectionDetails, Connector, NextTimeout, Transport};
@@ -448,6 +450,8 @@ pub struct HttpClient {
     /// Named credentials are not delegated to the HTTP library's redirect
     /// handling: an arbitrary custom token header might otherwise follow.
     headers: Vec<(String, String)>,
+    /// How `auth` fares, when it is a user name and password.
+    sign_in: Option<Arc<SignIn>>,
     opts: HttpOptions,
 }
 
@@ -470,7 +474,16 @@ impl HttpClient {
             auth: credentials.map(basic_auth_value),
             scope: None,
             headers: Vec::new(),
+            sign_in: credentials.map(|_| Arc::default()),
             opts,
+        }
+    }
+
+    /// The viewer opens the source: a password the server refused may be
+    /// tried once more.
+    pub(crate) fn ask_again(&self) {
+        if let Some(sign_in) = &self.sign_in {
+            sign_in.ask_again();
         }
     }
 
@@ -501,6 +514,7 @@ impl HttpClient {
             auth: Some(auth_header.into()),
             scope: Some(scope.to_string()),
             headers: Vec::new(),
+            sign_in: None,
             opts,
         }
     }
@@ -518,6 +532,7 @@ impl HttpClient {
             auth: None,
             scope: Some(scope.to_string()),
             headers,
+            sign_in: None,
             opts,
         }
     }
@@ -619,15 +634,17 @@ impl HttpClient {
         redirects: u8,
     ) -> std::result::Result<Response, Failure> {
         let (clean_url, url_creds) = split_credentials(url)?;
-        let auth = self
-            .auth
-            .clone()
-            .filter(|_| {
-                self.scope
-                    .as_deref()
-                    .is_none_or(|s| same_origin(s, &clean_url))
-            })
-            .or_else(|| url_creds.as_ref().map(basic_auth_value));
+        let auth = self.auth.clone().filter(|_| {
+            self.scope
+                .as_deref()
+                .is_none_or(|s| same_origin(s, &clean_url))
+        });
+        let sign_in = self.sign_in.as_deref().filter(|_| auth.is_some());
+        let turn = match sign_in {
+            Some(s) => s.begin(&redact(&clean_url)).map_err(Failure::Fatal)?,
+            None => None,
+        };
+        let auth = auth.or_else(|| url_creds.as_ref().map(basic_auth_value));
         let mut builder = http::Request::builder().method(method).uri(&clean_url);
         for (k, v) in headers {
             builder = builder.header(*k, *v);
@@ -692,6 +709,17 @@ impl HttpClient {
                 Failure::Fatal(err)
             }
         })?;
+        // An answer from elsewhere, after a redirect, never saw the password.
+        if let Some(s) =
+            sign_in.filter(|_| same_origin(&clean_url, &response.get_uri().to_string()))
+        {
+            if response.status().as_u16() != 401 {
+                s.accepted();
+            } else if s.refused() {
+                return Err(Failure::Fatal(Error::SignInRefused(redact(&clean_url))));
+            }
+        }
+        drop(turn);
         if !self.headers.is_empty()
             && matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308)
         {
@@ -961,13 +989,11 @@ impl HttpClient {
     /// Opens `url` to read it whole, in order, for a download: pieces
     /// fetched well ahead over several connections, whatever the source's
     /// parallel downloads switch says (that is for playback).
-    pub(crate) fn open_bulk(&self, url: &str) -> Result<std::sync::Arc<dyn ByteSource>> {
+    pub(crate) fn open_bulk(&self, url: &str) -> Result<Arc<dyn ByteSource>> {
         let piece = crate::bulk::PIECE;
         let (fetcher, first) = probe(self, url, piece)?;
         let first = whole_start(&fetcher, &first, piece).then_some(first);
-        Ok(std::sync::Arc::new(crate::bulk::BulkSource::new(
-            fetcher, first,
-        )))
+        Ok(Arc::new(crate::bulk::BulkSource::new(fetcher, first)))
     }
 
     /// Reads a bounded metadata response without retrying or renewing an
@@ -1010,11 +1036,11 @@ impl HttpClient {
         &self,
         url: &str,
         deadline: Instant,
-    ) -> Result<Option<std::sync::Arc<dyn ByteSource>>> {
+    ) -> Result<Option<Arc<dyn ByteSource>>> {
         let Some(first) = self.original_range(url, deadline, 0, REGION)? else {
             return Ok(None);
         };
-        Ok(Some(std::sync::Arc::new(OriginalHttpFile {
+        Ok(Some(Arc::new(OriginalHttpFile {
             client: self.clone(),
             url: url.to_owned(),
             deadline,
@@ -1686,7 +1712,7 @@ impl ByteSource for HttpFile {
         self.supports_ranges()
     }
 
-    fn net(&self) -> Option<std::sync::Arc<fp_core::NetCounters>> {
+    fn net(&self) -> Option<Arc<fp_core::NetCounters>> {
         self.src.net()
     }
 
@@ -1719,7 +1745,6 @@ mod tests {
     use crate::media_identity::movie_hash;
     use crate::test_server::{TestServer, serve_bytes};
     use std::collections::VecDeque;
-    use std::sync::Arc;
     use std::time::Instant;
 
     #[test]

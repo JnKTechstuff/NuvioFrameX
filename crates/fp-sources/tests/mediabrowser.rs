@@ -6,7 +6,7 @@ use common::{Req, TestServer, pattern, resp, serve_bytes};
 use fp_core::format::{Projection, StereoLayout};
 use fp_core::source::{Entry, EntryKind};
 use fp_sources::{
-    Credentials, MediaBrowserConfig, SourceConfig, SourceKind, WatchEvent, WatchKind, build,
+    Credentials, Error, MediaBrowserConfig, SourceConfig, SourceKind, WatchEvent, WatchKind, build,
 };
 use std::sync::Arc;
 
@@ -381,7 +381,7 @@ fn revoked_quick_connect_sign_in_says_sign_in_again() {
     let src = build(&SourceConfig::MediaBrowser(config)).unwrap();
     for _ in 0..2 {
         let err = src.list(None).unwrap_err();
-        assert!(matches!(err, fp_sources::Error::SignedOut(_)), "{err}");
+        assert!(matches!(err, Error::SignedOut(_)), "{err}");
         assert!(err.to_string().contains("sign in again"), "{err}");
     }
 }
@@ -501,6 +501,34 @@ fn a_version_location_streams_that_version() {
         streams.iter().all(|u| u.contains("MediaSourceId=ms_4k")),
         "{streams:?}"
     );
+}
+
+#[test]
+fn a_wrong_password_is_tried_once_each_time_the_server_is_opened() {
+    let server = TestServer::start(|req| match req.path() {
+        "/Users/AuthenticateByName" => resp(401, "", &[]),
+        _ => resp(404, "", &[]),
+    });
+    // Made at run time, for code scanning.
+    let password = std::process::id().to_string();
+    let config = mediabrowser_config(server.url(""), Some(Credentials::new("a", password)));
+    let src = build(&SourceConfig::MediaBrowser(config)).unwrap();
+    let refused = |r: fp_sources::Result<Vec<Entry>>| {
+        assert!(matches!(r, Err(Error::SignInRefused(_))), "{r:?}");
+    };
+    let folder = format!("mb:{}#folder=f1", server.url(""));
+    std::thread::scope(|s| {
+        for _ in 0..8 {
+            s.spawn(|| refused(src.list(Some(&folder))));
+        }
+    });
+    let tries = || server.requests().len();
+    assert_eq!(tries(), 1);
+    refused(src.list(None));
+    refused(src.list(Some(&folder)));
+    assert_eq!(tries(), 2);
+    assert!(src.as_catalog().unwrap().home().is_err());
+    assert_eq!(tries(), 3);
 }
 
 #[test]
