@@ -9,7 +9,7 @@
 //! [`NfsSource::new`] then fails with [`Error::NfsUnavailable`].
 //!
 //! A source is one export, or a folder inside one, mounted directly
-//! (`nfs://host/volume1/videos`), or a whole server (`nfs://host/`), whose
+//! (`nfs://host/volume1/videos`), or a whole server (`nfs://host`), whose
 //! root lists its exports. Requests carry AUTH_SYS credentials: the user and
 //! group IDs from the configuration, or this process's. Linux servers only
 //! accept requests from a privileged source port unless the export has the
