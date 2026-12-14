@@ -1,0 +1,9 @@
+{
+  "kind": "fix",
+  "en": "In a Jellyfin server's Folders library, folders that hold photos as well as videos now show, as do music videos, and sorting by Largest or Smallest works.",
+  "de": "In der Ordner-Bibliothek eines Jellyfin-Servers erscheinen jetzt auch Ordner, die neben Videos Fotos enthalten, sowie Musikvideos, und das Sortieren nach Größte oder Kleinste funktioniert.",
+  "es": "En la biblioteca Carpetas de un servidor Jellyfin ya aparecen las carpetas que tienen fotos además de vídeos y los vídeos musicales, y ya funciona ordenar por más grandes o más pequeños.",
+  "fr": "Dans la bibliothèque Dossiers d’un serveur Jellyfin, les dossiers contenant des photos en plus des vidéos apparaissent désormais, tout comme les clips musicaux, et le tri par taille fonctionne.",
+  "ja": "Jellyfinサーバーの「フォルダー」ライブラリで、映像のほかに写真も入っているフォルダーとミュージックビデオが表示されるようになり、サイズ順の並べ替えも機能するようになりました。",
+  "zh-CN": "在 Jellyfin 服务器的“文件夹”媒体库中，既有视频又有照片的文件夹以及音乐视频现在会显示，按大小排序也可以正常使用了。"
+}

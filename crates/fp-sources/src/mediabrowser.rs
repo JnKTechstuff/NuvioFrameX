@@ -332,7 +332,9 @@ pub(crate) fn item_to_entry(v: &Value, base_url: &str) -> Option<Entry> {
     match item_type.as_str() {
         // A music or photo library, as the Folders library lists them all.
         "CollectionFolder" if !catalog::holds_video(text(v, "CollectionType").as_deref()) => None,
-        "CollectionFolder" | "Folder" | "Series" | "Season" | "BoxSet" => {
+        // A home videos folder with a photo in it is a photo album, its
+        // videos inside.
+        "CollectionFolder" | "Folder" | "Series" | "Season" | "BoxSet" | "PhotoAlbum" => {
             let mut e = dir_entry(&name, encode_location(base_url, "folder", &id), None);
             e.thumbnail_url = Some(primary_image(base_url, &id, v));
             e.modified = text(v, "DateCreated").and_then(|d| crate::timeutil::parse_iso8601(&d));
@@ -344,10 +346,15 @@ pub(crate) fn item_to_entry(v: &Value, base_url: &str) -> Option<Entry> {
             e.modified = text(v, "DateCreated").and_then(|d| crate::timeutil::parse_iso8601(&d));
             Some(e)
         }
-        "Movie" | "Video" | "Episode" => {
+        "Movie" | "Video" | "Episode" | "MusicVideo" => {
             let location = encode_location(base_url, "item", &id);
             let mut e = Entry::new(&name, location, EntryKind::Video);
             e.duration = num(v, "RunTimeTicks").map(ticks_to_seconds);
+            e.size = array(v, "MediaSources")
+                .first()
+                .and_then(|m| num(m, "Size"))
+                .filter(|s| *s > 0.0)
+                .map(|s| s as u64);
             // The 16:9 art Jellyfin's own rows show, as the library keeps it
             // wherever the video was started from.
             e.thumbnail_url =
@@ -2232,6 +2239,31 @@ mod tests {
         assert_eq!(
             marks,
             [(Some(0.5), false), (Some(0.0), true), (None, false)]
+        );
+    }
+
+    #[test]
+    fn a_folder_lists_sizes_music_videos_and_albums_of_photos_with_videos() {
+        let v = json!({
+            "Items": [
+                {"Id": "a", "Name": "Party", "Type": "PhotoAlbum"},
+                {"Id": "b", "Name": "Photo", "Type": "Photo"},
+                {"Id": "c", "Name": "Song", "Type": "MusicVideo",
+                 "MediaSources": [{"Id": "c", "Size": 7623}, {"Id": "d", "Size": 9}]},
+                {"Id": "e", "Name": "Film", "Type": "Movie", "MediaSources": [{"Id": "e"}]}
+            ]
+        });
+        let listed: Vec<_> = parse_items(&v, "http://server:8096")
+            .into_iter()
+            .map(|e| (e.name, e.kind, e.size))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("Party".to_string(), EntryKind::Directory, None),
+                ("Song".to_string(), EntryKind::Video, Some(7623)),
+                ("Film".to_string(), EntryKind::Video, None),
+            ]
         );
     }
 
