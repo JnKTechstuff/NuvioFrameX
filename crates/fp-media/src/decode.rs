@@ -1917,6 +1917,64 @@ mod tests {
         assert_eq!(v[0].width, 320);
     }
 
+    /// How many packets of `name`'s sound decode, and the decoder's name.
+    fn decode_sound(name: &str) -> (String, usize) {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/data")
+            .join(name);
+        let mut input = Input::open(
+            Arc::new(FileSource::open(&path).unwrap()),
+            name,
+            Arc::new(AtomicBool::new(false)),
+        )
+        .unwrap();
+        let ai = input.best_stream(ff::AVMEDIA_TYPE_AUDIO).unwrap();
+        let mut dec = Decoder::open(&input, ai, HwDecode::Auto).unwrap();
+        let (mut pkt, mut frame, mut frames) = (Packet::new(), Frame::new(), 0);
+        while input.read(pkt.as_ptr()).unwrap() {
+            if pkt.stream_index() == ai {
+                dec.send(pkt.as_ptr()).unwrap();
+                while dec.receive(&mut frame).unwrap() == Some(true) {
+                    frames += 1;
+                }
+            }
+            pkt.unref();
+        }
+        (dec.name.clone(), frames)
+    }
+
+    #[test]
+    fn decodes_wmv_and_mpg_files() {
+        for (name, video, sound) in [
+            ("wmv2_wmav2.wmv", "wmv2", "wmav2"),
+            ("mpeg1_mp2.mpg", "mpeg1video", "mp2"),
+        ] {
+            let (decoder, frames) = decode_all(name, 25);
+            assert_eq!((decoder.as_str(), frames.len()), (video, 25), "{name}");
+            assert_eq!((frames[0].width, frames[0].height), (128, 64), "{name}");
+            let (decoder, frames) = decode_sound(name);
+            assert_eq!(decoder, sound, "{name}");
+            assert!(frames > 15, "{name}: {frames} frames of sound");
+        }
+    }
+
+    /// No clip here uses these: FFmpeg can encode few of them.
+    #[test]
+    fn has_every_windows_media_decoder() {
+        for id in [
+            ff::AV_CODEC_ID_WMV1,
+            ff::AV_CODEC_ID_WMV3,
+            ff::AV_CODEC_ID_VC1,
+            ff::AV_CODEC_ID_WMAV1,
+            ff::AV_CODEC_ID_WMAPRO,
+            ff::AV_CODEC_ID_WMALOSSLESS,
+            ff::AV_CODEC_ID_WMAVOICE,
+        ] {
+            // SAFETY: looks an ID up in FFmpeg's static list of decoders.
+            assert!(!unsafe { ff::avcodec_find_decoder(id) }.is_null(), "{id}");
+        }
+    }
+
     #[test]
     fn annexb_refusal_returns_error_without_falling_back() {
         let path =

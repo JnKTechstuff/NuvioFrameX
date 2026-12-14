@@ -893,9 +893,9 @@ eyes stop lining up towards the edges, use the sliders:
 
 Codecs: H.264, HEVC (8/10-bit, HDR10, HLG and Dolby Vision tone-mapped,
 and MV-HEVC 3D), AV1, VP9, VP8,
-VC-1, MPEG-4, MPEG-2, ProRes. Audio: AAC, AC-3/E-AC-3, Opus, Vorbis, FLAC,
-MP3, DTS, TrueHD, PCM (Blu-ray and DVD LPCM too), and spatial (ambisonic)
-audio that follows your head. Subtitles: SRT, ASS/SSA (with their styles),
+VC-1, WMV, MPEG-4, MPEG-2, MPEG-1, ProRes. Audio: AAC, AC-3/E-AC-3, Opus,
+Vorbis, FLAC, MP3, DTS, TrueHD, WMA, PCM (Blu-ray and DVD LPCM too), and
+spatial (ambisonic) audio that follows your head. Subtitles: SRT, ASS/SSA (with their styles),
 WebVTT, Blu-ray SUP, and embedded text or picture subtitles. Which of these the Frame decodes in
 hardware is under [Hardware decoding](#hardware-decoding).
 

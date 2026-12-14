@@ -827,6 +827,10 @@ mod tests {
                 ts.extend_from_slice(&pkt);
             }
         }
+        // An empty packet: under 2 KB FFmpeg doesn't know a transport stream.
+        let mut empty = [0xffu8; 188];
+        empty[..4].copy_from_slice(&[0x47, 0x1f, 0xff, 0x10]);
+        ts.extend_from_slice(&empty);
         ts
     }
 

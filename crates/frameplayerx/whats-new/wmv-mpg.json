@@ -1,0 +1,9 @@
+{
+  "kind": "feat",
+  "en": "Windows Media (.wmv) and MPEG (.mpg and .mpeg) videos now play. They were listed before but wouldn't open.",
+  "de": "Windows-Media-Videos (.wmv) und MPEG-Videos (.mpg und .mpeg) werden jetzt abgespielt. Bisher wurden sie aufgelistet, ließen sich aber nicht öffnen.",
+  "es": "Ya se reproducen los vídeos de Windows Media (.wmv) y MPEG (.mpg y .mpeg). Antes aparecían en la lista, pero no se abrían.",
+  "fr": "Les vidéos Windows Media (.wmv) et MPEG (.mpg et .mpeg) sont désormais lues. Elles apparaissaient déjà dans les listes, mais ne s’ouvraient pas.",
+  "ja": "Windows Media（.wmv）とMPEG（.mpg、.mpeg）の動画を再生できるようになりました。これまでは一覧に表示されても開けませんでした。",
+  "zh-CN": "现在可以播放 Windows Media（.wmv）和 MPEG（.mpg 和 .mpeg）视频。以前它们会出现在列表中，但无法打开。"
+}
