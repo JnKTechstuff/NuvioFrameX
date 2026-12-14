@@ -11,7 +11,9 @@
 //! The renderer drives presentation by calling [`Player::current_frame`] once
 //! per display frame; that call also resolves buffering and end of stream.
 
-use crate::audio::{self, ambisonic, output, resample::Resampler, stretch::Stretch};
+use crate::audio::{
+    self, ambisonic, output, resample::Resampler, stretch::Stretch, timing::Timing,
+};
 use crate::clock::Clock;
 use crate::decode::{Decoder, Frame, HwDecode, Packet};
 use crate::frame::{FrameConverter, VideoFrame};
@@ -1936,8 +1938,8 @@ fn audio_thread(
     let mut resampler =
         Resampler::new(current.filter(|i| ambisonic_streams.contains(i)).map(|_| 4));
     let mut stretch = Stretch::new(2, audio::RATE);
+    let mut timing = Timing::default();
     let mut frame = Frame::new();
-    let mut buf: Vec<f32> = Vec::new();
     let mut was_paused = false;
     // The timing the sound plays with so far, seconds: a change is put in
     // exactly, while the drift check below lets up to 60 ms pass.
@@ -2000,6 +2002,7 @@ fn audio_thread(
             dec.flush();
             resampler.reset();
             stretch.reset();
+            timing.reset();
             sink.flush();
             applied = 0.0;
         }
@@ -2011,76 +2014,77 @@ fn audio_thread(
             log::debug!("audio decode: {e}");
             continue;
         }
-        while let Ok(Some(true)) = dec.receive(&mut frame) {
-            let Some(pts) = dec.frame_time(&frame) else {
-                continue;
-            };
-            buf.clear();
-            if let Err(e) = resampler.convert(&frame, &mut buf) {
+        'packet: while let Ok(Some(true)) = dec.receive(&mut frame) {
+            let mut samples = Vec::new();
+            if let Err(e) = resampler.convert(&frame, &mut samples) {
                 log::warn!("{e}");
                 continue;
             }
+            let time = dec.frame_time(&frame);
+            let secs = frame.sound_secs();
             // SAFETY: valid frame.
             unsafe { ff::av_frame_unref(frame.as_ptr()) };
-            let mut out = if resampler.out_channels == 4 {
-                let head = *lock(&sh.head);
-                ambisonic::render_stereo(&buf, head)
-            } else {
-                std::mem::take(&mut buf)
-            };
-            let volume = *lock(&sh.volume);
-            if (volume - 1.0).abs() > 1e-3 {
-                out.iter_mut().for_each(|s| *s *= volume);
-            }
-            let speed = *lock(&sh.speed);
-            if (stretch.speed() - speed).abs() > 1e-6 {
-                stretch.set_speed(speed);
-            }
-            let out = stretch.process(&out);
-            if out.is_empty() {
-                continue;
-            }
-            let mut out = &out[..];
-            let mut pts = pts;
-            let wanted = f64::from(sh.audio_delay_ms.load(Ordering::Relaxed)) / 1000.0;
-            let shift = timing_shift(wanted, applied, speed);
-            if shift > 0 {
-                let _ = sink.write(&vec![0.0; shift as usize * 2]);
-                applied += shift as f64 / audio::RATE as f64 * speed;
-            } else if shift < 0 {
-                let dropped = (shift.unsigned_abs() as usize).min(out.len() / 2);
-                out = &out[dropped * 2..];
-                let secs = dropped as f64 / audio::RATE as f64 * speed;
-                pts += secs;
-                applied -= secs;
+            for (pts, samples) in timing.add(time, secs, samples) {
+                let mut out = if resampler.out_channels == 4 {
+                    let head = *lock(&sh.head);
+                    ambisonic::render_stereo(&samples, head)
+                } else {
+                    samples
+                };
+                let volume = *lock(&sh.volume);
+                if (volume - 1.0).abs() > 1e-3 {
+                    out.iter_mut().for_each(|s| *s *= volume);
+                }
+                let speed = *lock(&sh.speed);
+                if (stretch.speed() - speed).abs() > 1e-6 {
+                    stretch.set_speed(speed);
+                }
+                let out = stretch.process(&out);
                 if out.is_empty() {
                     continue;
                 }
-            }
-            // Sync against the video clock: when will this chunk be heard,
-            // and what media time will the clock show then?
-            let heard_at = sh.clock.now() + sink.delay() * speed;
-            let diff = pts + applied - heard_at;
-            let samples: &[f32] = if diff < -0.06 {
-                let skip = ((-diff / speed) * audio::RATE as f64) as usize * 2;
-                if skip >= out.len() {
-                    continue;
+                let mut out = &out[..];
+                let mut pts = pts;
+                let wanted = f64::from(sh.audio_delay_ms.load(Ordering::Relaxed)) / 1000.0;
+                let shift = timing_shift(wanted, applied, speed);
+                if shift > 0 {
+                    let _ = sink.write(&vec![0.0; shift as usize * 2]);
+                    applied += shift as f64 / audio::RATE as f64 * speed;
+                } else if shift < 0 {
+                    let dropped = (shift.unsigned_abs() as usize).min(out.len() / 2);
+                    out = &out[dropped * 2..];
+                    let secs = dropped as f64 / audio::RATE as f64 * speed;
+                    pts += secs;
+                    applied -= secs;
+                    if out.is_empty() {
+                        continue;
+                    }
+                }
+                // Sync against the video clock: when will this chunk be heard,
+                // and what media time will the clock show then?
+                let heard_at = sh.clock.now() + sink.delay() * speed;
+                let diff = pts + applied - heard_at;
+                let samples: &[f32] = if diff < -0.06 {
+                    let skip = ((-diff / speed) * audio::RATE as f64) as usize * 2;
+                    if skip >= out.len() {
+                        continue;
+                    } else {
+                        &out[skip..]
+                    }
                 } else {
-                    &out[skip..]
+                    if diff > 0.06 {
+                        let pad = ((diff / speed).min(0.5) * audio::RATE as f64) as usize * 2;
+                        let _ = sink.write(&vec![0.0; pad]);
+                    }
+                    out
+                };
+                if let Err(e) = sink.write(samples) {
+                    log::warn!("{e}");
+                    sink = output::open(&output::Backend::Null, 2);
                 }
-            } else {
-                if diff > 0.06 {
-                    let pad = ((diff / speed).min(0.5) * audio::RATE as f64) as usize * 2;
-                    let _ = sink.write(&vec![0.0; pad]);
+                if sh.quit.load(Ordering::Acquire) || sh.serial() != serial || sh.ctl().paused {
+                    break 'packet;
                 }
-                out
-            };
-            if let Err(e) = sink.write(samples) {
-                log::warn!("{e}");
-                sink = output::open(&output::Backend::Null, 2);
-            }
-            if sh.quit.load(Ordering::Acquire) || sh.serial() != serial || sh.ctl().paused {
-                break;
             }
         }
     }
@@ -2089,7 +2093,7 @@ fn audio_thread(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fp_core::source::FileSource;
+    use fp_core::source::{FileSource, MemorySource};
     use std::time::Instant;
 
     /// Opens a test clip showing its first subtitle stream.
@@ -2474,6 +2478,38 @@ mod tests {
             run(&p, 3.0, |p, _| p.state() == PlayerState::Ended);
             assert_eq!(p.state(), PlayerState::Ended, "{name}");
         }
+    }
+
+    #[test]
+    fn a_wmv_cut_short_lasts_as_long_as_what_it_holds() {
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/wmv2_wmav2.wmv");
+        let mut wmv = std::fs::read(path).unwrap();
+        wmv.truncate(wmv.len() / 2);
+        let p = Player::open(
+            Arc::new(MemorySource(wmv)),
+            "cut.wmv",
+            PlayerConfig {
+                start_paused: true,
+                ..cfg()
+            },
+            |_| Tracks::default(),
+        )
+        .unwrap();
+        let whole = open("wmv2_wmav2.wmv", cfg()).duration();
+        let length = p.duration();
+        assert!(
+            length > 0.2 * whole && length < 0.8 * whole,
+            "{length} of {whole}"
+        );
+        let t = first_frame(&p);
+        assert!(t < 0.1, "first frame at {t}");
+        p.seek(length * 0.6, true);
+        run(&p, 2.0, |p, f| {
+            f.is_some_and(|f| f.pts > 0.2) && p.state() != PlayerState::Buffering
+        });
+        let t = p.current_frame().expect("a frame").pts;
+        assert!((t - length * 0.6).abs() < 0.1, "landed at {t}");
     }
 
     #[test]

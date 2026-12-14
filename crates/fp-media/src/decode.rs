@@ -129,6 +129,13 @@ impl Frame {
         // SAFETY: allocation, as in `new`.
         std::mem::replace(&mut self.0, unsafe { ff::av_frame_alloc() })
     }
+
+    /// How long a frame of sound lasts, seconds.
+    pub(crate) fn sound_secs(&self) -> f64 {
+        // SAFETY: the frame we own, decoded or blank.
+        let f = unsafe { &*self.0 };
+        f64::from(f.nb_samples) / f64::from(f.sample_rate.max(1))
+    }
 }
 
 impl Default for Frame {
