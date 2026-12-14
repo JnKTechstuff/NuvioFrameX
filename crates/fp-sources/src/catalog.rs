@@ -282,6 +282,26 @@ pub enum CatalogFilter {
     Favorites,
 }
 
+/// The videos a listing keeps by their width.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CatalogWidth {
+    /// Narrower than HD's 1280 pixels.
+    Sd,
+    /// At least this many pixels.
+    AtLeast(u32),
+}
+
+/// A kind of video file a listing can keep.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CatalogVideoType {
+    ThreeD,
+    /// A DVD's or Blu-ray's folders.
+    Dvd,
+    BluRay,
+    /// A disc image.
+    Iso,
+}
+
 /// A server-side listing: search, sort, filter and paging.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CatalogQuery {
@@ -310,8 +330,10 @@ pub struct CatalogQuery {
     pub years: Vec<i32>,
     /// Only items from one of these studios.
     pub studios: Vec<String>,
-    /// Only videos at least this many pixels wide.
-    pub min_width: Option<u32>,
+    /// Only videos this wide.
+    pub width: Option<CatalogWidth>,
+    /// Only videos of these types: any of the disc ones, and 3D.
+    pub video_types: Vec<CatalogVideoType>,
     /// Only items this person is in, by id (one: Jellyfin and Emby separate
     /// several differently).
     pub person: Option<String>,
@@ -336,7 +358,8 @@ impl Default for CatalogQuery {
             genres: Vec::new(),
             years: Vec::new(),
             studios: Vec::new(),
-            min_width: None,
+            width: None,
+            video_types: Vec::new(),
             person: None,
             ids: Vec::new(),
         }
@@ -402,7 +425,7 @@ impl CatalogQuery {
 }
 
 /// What a listing can be filtered by: the genres, years, studios and tags
-/// its items have.
+/// its items have, and their types.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CatalogFacets {
     pub genres: Vec<String>,
@@ -410,6 +433,9 @@ pub struct CatalogFacets {
     pub years: Vec<i32>,
     pub studios: Vec<String>,
     pub tags: Vec<String>,
+    /// The types of video the server can tell apart, whether the listing
+    /// has any or not.
+    pub video_types: Vec<CatalogVideoType>,
 }
 
 /// One page of a listing.
@@ -438,7 +464,8 @@ pub struct CatalogHome {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CatalogCapabilities {
     pub favorites: bool,
-    pub width_filter: bool,
+    /// The widths a listing can be kept at least to.
+    pub widths: &'static [u32],
     pub people: bool,
     pub tags: bool,
 }
@@ -447,7 +474,7 @@ impl Default for CatalogCapabilities {
     fn default() -> Self {
         Self {
             favorites: true,
-            width_filter: true,
+            widths: &[1280, 3840, 5760, 7680],
             people: true,
             tags: true,
         }

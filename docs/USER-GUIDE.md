@@ -396,7 +396,9 @@ show plain media folders* is on.
 Poster grids are searched, sorted (title, date added, release date,
 rating, length, last watched, shuffle) and filtered by the server:
 unwatched, in progress, favorites, and **Filters** for genres, decades,
-resolution, studios and tags. Series open by season and episode, each
+resolution, video type, studios and tags. Video type has 3D, and on
+Jellyfin also DVD, Blu-ray and ISO, where 3D narrows the others: 3D and
+Blu-ray together are the 3D Blu-rays. Series open by season and episode, each
 episode opened on its own followed in [Up next](#up-next-and-playlists) by
 the next, with [Skip intro, Skip recap and Skip credits](#skipping-intros-recaps-and-credits)
 where the server marks them. A video's
@@ -432,7 +434,8 @@ while you watch.
   folder** on, a **Folders** library too, with the folders exactly as they
   are on the server's disks; *Continue watching* and recent additions; a
   search of the server; sorted and shuffled grids with unwatched and
-  in-progress filters, and genre, studio and decade filters. Shows open by season and episode, each episode
+  in-progress filters, and genre, studio, decade and resolution filters.
+  Shows open by season and episode, each episode
   opened on its own followed in [Up next](#up-next-and-playlists) by the
   next, with [Skip intro and Skip credits](#skipping-intros-recaps-and-credits)
   where Plex marks them; details include artwork, chapters and the

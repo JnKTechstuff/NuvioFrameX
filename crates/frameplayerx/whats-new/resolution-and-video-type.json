@@ -1,0 +1,9 @@
+{
+  "kind": "feat",
+  "en": "More filters for server libraries: SD under Resolution, and a Video type section with 3D, plus DVD, Blu-ray and ISO on Jellyfin. Plex libraries can now be filtered by resolution too.",
+  "de": "Mehr Filter für Serverbibliotheken: SD unter Auflösung sowie ein Abschnitt „Videotyp“ mit 3D und auf Jellyfin auch DVD, Blu-ray und ISO. Plex-Bibliotheken lassen sich jetzt ebenfalls nach Auflösung filtern.",
+  "es": "Más filtros para las bibliotecas de los servidores: SD en Resolución y una sección Tipo de vídeo con 3D, además de DVD, Blu-ray e ISO en Jellyfin. Las bibliotecas de Plex también se pueden filtrar por resolución.",
+  "fr": "Davantage de filtres pour les bibliothèques des serveurs : SD sous Résolution, et une section Type de vidéo avec 3D, ainsi que DVD, Blu-ray et ISO sur Jellyfin. Les bibliothèques Plex peuvent aussi être filtrées par résolution.",
+  "ja": "サーバーのライブラリの絞り込みが増えました。「解像度」にSDが加わり、「映像の種類」で3Dを、JellyfinではさらにDVD、Blu-ray、ISOを選べます。Plexのライブラリも解像度で絞り込めるようになりました。",
+  "zh-CN": "服务器媒体库新增筛选条件：“分辨率”中增加了 SD，并新增“视频类型”，可选 3D，在 Jellyfin 上还可选 DVD、Blu-ray 和 ISO。Plex 媒体库现在也可以按分辨率筛选。"
+}

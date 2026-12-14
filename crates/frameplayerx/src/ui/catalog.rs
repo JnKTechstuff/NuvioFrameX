@@ -12,7 +12,7 @@ use crate::playback::OpenRequest;
 use egui::{Align2, Color32, RichText, Sense, Vec2};
 use fp_sources::{
     Catalog, CatalogCapabilities, CatalogFacets, CatalogFilter, CatalogHome, CatalogItem,
-    CatalogKind, CatalogPage, CatalogQuery, CatalogSort,
+    CatalogKind, CatalogPage, CatalogQuery, CatalogSort, CatalogVideoType, CatalogWidth,
 };
 use std::time::{Duration, Instant};
 
@@ -20,8 +20,14 @@ use std::time::{Duration, Instant};
 const SEARCH_DELAY: Duration = Duration::from_millis(600);
 /// Items per page of a grid.
 const PAGE: usize = 60;
-/// The widths the Resolution filter keeps at least.
-const RESOLUTIONS: [(u32, &str); 4] = [(1280, "HD"), (3840, "4K"), (5760, "6K"), (7680, "8K")];
+/// The names of the widths the Resolution filter keeps.
+const RESOLUTIONS: [(CatalogWidth, &str); 5] = [
+    (CatalogWidth::Sd, "SD"),
+    (CatalogWidth::AtLeast(1280), "HD"),
+    (CatalogWidth::AtLeast(3840), "4K"),
+    (CatalogWidth::AtLeast(5760), "6K"),
+    (CatalogWidth::AtLeast(7680), "8K"),
+];
 /// Matches shown per section of a search.
 const SEARCH_LIMIT: usize = 50;
 /// Height of the banners of series and details pages.
@@ -108,7 +114,8 @@ pub enum Facets {
 enum On {
     Genre(String),
     Decade(i32),
-    Width(u32),
+    Width(CatalogWidth),
+    Type(CatalogVideoType),
     Studio(String),
     Tag(String),
 }
@@ -134,7 +141,8 @@ impl Grid {
         let q = &self.query;
         let mut on: Vec<On> = q.genres.iter().cloned().map(On::Genre).collect();
         on.extend(decades_on(&q.years).into_iter().map(On::Decade));
-        on.extend(q.min_width.map(On::Width));
+        on.extend(q.width.map(On::Width));
+        on.extend(q.video_types.iter().copied().map(On::Type));
         on.extend(q.studios.iter().cloned().map(On::Studio));
         on.extend(
             q.tags
@@ -153,7 +161,9 @@ impl Grid {
             .map(|o| match o {
                 On::Genre(g) => tr!("filter-on-genre", genre = g),
                 On::Decade(d) => tr!("filter-decade", decade = d),
+                On::Width(CatalogWidth::Sd) => "SD".to_string(),
                 On::Width(w) => tr!("filter-width-and-up", width = width_label(w)),
+                On::Type(t) => type_label(t).to_string(),
                 On::Studio(s) => tr!("filter-on-studio", studio = s),
                 On::Tag(t) => tr!("filter-on-tag", tag = t),
             })
@@ -167,7 +177,8 @@ impl Grid {
         match on {
             Some(On::Genre(g)) => q.genres.retain(|x| *x != g),
             Some(On::Decade(d)) => q.years.retain(|y| !(d..d + 10).contains(y)),
-            Some(On::Width(_)) => q.min_width = None,
+            Some(On::Width(_)) => q.width = None,
+            Some(On::Type(t)) => q.video_types.retain(|x| *x != t),
             Some(On::Studio(s)) => q.studios.retain(|x| *x != s),
             Some(On::Tag(t)) => q.tags.retain(|x| *x != t),
             None => {}
@@ -178,7 +189,8 @@ impl Grid {
         let q = &mut self.query;
         q.genres.clear();
         q.years.clear();
-        q.min_width = None;
+        q.width = None;
+        q.video_types.clear();
         q.studios.clear();
         q.tags.retain(|t| self.base_tags.contains(t));
     }
@@ -234,7 +246,16 @@ fn decades_on(years: &[i32]) -> Vec<i32> {
         .collect()
 }
 
-fn width_label(w: u32) -> &'static str {
+fn type_label(t: CatalogVideoType) -> &'static str {
+    match t {
+        CatalogVideoType::ThreeD => "3D",
+        CatalogVideoType::Dvd => "DVD",
+        CatalogVideoType::BluRay => "Blu-ray",
+        CatalogVideoType::Iso => "ISO",
+    }
+}
+
+fn width_label(w: CatalogWidth) -> &'static str {
     RESOLUTIONS
         .iter()
         .find(|(x, _)| *x == w)
@@ -1557,13 +1578,31 @@ fn drawer(ui: &mut egui::Ui, g: &mut Grid, caps: CatalogCapabilities) -> bool {
         });
     }
     // Series and folders have no width of their own.
-    let videos = caps.width_filter && (q.types.is_empty() || q.types.iter().any(|t| t.playable()));
+    let videos = q.types.is_empty() || q.types.iter().any(|t| t.playable());
     if videos {
         page::filter_section(ui, tr!("adjust-resolution"), |ui| {
             for (w, label) in RESOLUTIONS {
-                let on = q.min_width == Some(w);
+                if matches!(w, CatalogWidth::AtLeast(w) if !caps.widths.contains(&w)) {
+                    continue;
+                }
+                let on = q.width == Some(w);
                 if page::filter_chip(ui, label, None, on) {
-                    q.min_width = (!on).then_some(w);
+                    q.width = (!on).then_some(w);
+                    changed = true;
+                }
+            }
+        });
+    }
+    if videos && !facets.video_types.is_empty() {
+        page::filter_section(ui, tr!("filter-video-type"), |ui| {
+            for &t in &facets.video_types {
+                let on = q.video_types.contains(&t);
+                if page::filter_chip(ui, type_label(t), None, on) {
+                    if on {
+                        q.video_types.retain(|x| *x != t);
+                    } else {
+                        q.video_types.push(t);
+                    }
                     changed = true;
                 }
             }
@@ -2403,11 +2442,12 @@ mod tests {
         assert!(g.labels().is_empty(), "the page's own tag is no filter");
         g.query.genres = vec!["Drama".into()];
         g.query.years = (1990..2000).chain([2004]).collect();
-        g.query.min_width = Some(3840);
+        g.query.width = Some(CatalogWidth::AtLeast(3840));
+        g.query.video_types = vec![CatalogVideoType::ThreeD];
         g.query.tags.push("night".into());
         assert_eq!(
             g.labels(),
-            ["Genre · Drama", "1990s", "4K and up", "Tag · night"],
+            ["Genre · Drama", "1990s", "4K and up", "3D", "Tag · night"],
             "a decade counts whole"
         );
         g.take_off(1);

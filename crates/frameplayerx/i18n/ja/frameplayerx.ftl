@@ -686,6 +686,7 @@ filter-genres = ジャンル
 filter-find-genre = ジャンルを探す
 filter-released = 公開年
 filter-studios = スタジオ
+filter-video-type = 映像の種類
 jf-no-filters = このライブラリには、絞り込みに使えるジャンル、スタジオ、タグがありません。
 jf-watched = 視聴済み
 jf-details = 詳細

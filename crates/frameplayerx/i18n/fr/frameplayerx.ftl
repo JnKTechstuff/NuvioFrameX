@@ -713,6 +713,7 @@ filter-genres = Genres
 filter-find-genre = Trouver un genre
 filter-released = Sortie
 filter-studios = Studios
+filter-video-type = Type de vidéo
 jf-no-filters = Cette bibliothèque n’a ni genres, ni studios, ni tags pour filtrer.
 jf-watched = Vu
 jf-details = Détails

@@ -970,6 +970,8 @@ filter-find-genre = Find a genre
 # A filter section: by the decade a film came out.
 filter-released = Released
 filter-studios = Studios
+# The kind of video file: 3D, DVD, Blu-ray, ISO.
+filter-video-type = Video type
 jf-no-filters = This library has no genres, studios or tags to filter by.
 # Short: a chip and a fact, the video was watched.
 jf-watched = Watched

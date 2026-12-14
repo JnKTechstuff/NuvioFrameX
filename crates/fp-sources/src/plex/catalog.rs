@@ -4,7 +4,7 @@
 use super::{BACKDROP, LANDSCAPE, LISTING_LIMIT, PAGE_LIMIT, POSTER, PlexSource, container};
 use crate::catalog::{
     Catalog, CatalogCapabilities, CatalogFacets, CatalogFilter, CatalogHome, CatalogItem,
-    CatalogKind, CatalogPage, CatalogQuery, CatalogSort, CatalogVersion,
+    CatalogKind, CatalogPage, CatalogQuery, CatalogSort, CatalogVersion, CatalogWidth,
 };
 use crate::error::{Error, Result};
 use crate::json::{array, boolean, num, text, uint};
@@ -370,8 +370,8 @@ impl PlexSource {
 
     fn query_path(&self, query: &CatalogQuery) -> Result<String> {
         if query.filter == CatalogFilter::Favorites
-            || query.min_width.is_some()
             || query.person.is_some()
+            || !query.video_types.is_empty()
             || !query.tags.is_empty()
         {
             return Err(Error::Unsupported(
@@ -459,6 +459,15 @@ impl PlexSource {
                     );
                 }
             }
+            if let Some(width) = query.width {
+                let named = match width {
+                    CatalogWidth::Sd => "sd,480,576",
+                    CatalogWidth::AtLeast(..=1280) => "720,1080,2k,4k,8k",
+                    CatalogWidth::AtLeast(..=3840) => "4k,8k",
+                    CatalogWidth::AtLeast(_) => "8k",
+                };
+                p.append_pair("resolution", named);
+            }
             if !query.years.is_empty() {
                 p.append_pair(
                     "year",
@@ -498,7 +507,8 @@ impl Catalog for PlexSource {
     fn capabilities(&self) -> CatalogCapabilities {
         CatalogCapabilities {
             favorites: false,
-            width_filter: false,
+            // It calls 5K and 6K videos 4k.
+            widths: &[1280, 3840, 7680],
             people: false,
             tags: false,
         }
@@ -651,6 +661,7 @@ impl Catalog for PlexSource {
             studios,
             years,
             tags: Vec::new(),
+            video_types: Vec::new(),
         })
     }
 

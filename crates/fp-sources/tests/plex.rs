@@ -6,8 +6,8 @@ use common::{Req, Resp, TestServer, resp, serve_bytes};
 use fp_core::source::EntryKind;
 use fp_sources::plex::{PlexSource, owner};
 use fp_sources::{
-    Catalog, CatalogKind, CatalogQuery, CatalogSort, PlexConfig, Source, SourceConfig, SourceKind,
-    WatchEvent, WatchKind,
+    Catalog, CatalogKind, CatalogQuery, CatalogSort, CatalogWidth, PlexConfig, Source,
+    SourceConfig, SourceKind, WatchEvent, WatchKind,
 };
 use serde_json::{Value, json};
 use std::sync::{
@@ -886,6 +886,31 @@ fn studio_filters_use_exact_names_once_encoded_and_keep_server_pagination() {
     query.studios = vec![studio_names[2].into()];
     let page = rebuilt.items(&query).unwrap();
     assert_eq!((page.total, page.items[0].id.as_str()), (1, "102"));
+}
+
+#[test]
+fn resolutions_are_asked_for_by_plexs_names() {
+    let server = TestServer::start(reply);
+    let source = PlexSource::new(&config(&server)).unwrap();
+    let asked = |width| {
+        let query = CatalogQuery {
+            parent: Some("section:1".into()),
+            width: Some(width),
+            ..Default::default()
+        };
+        source.items(&query).unwrap();
+        let url = server.requests().pop().unwrap().url;
+        let url = url::Url::parse(&format!("http://test{url}")).unwrap();
+        let named = url.query_pairs().find(|(k, _)| k == "resolution");
+        named.map(|(_, v)| v.into_owned()).unwrap()
+    };
+    assert_eq!(asked(CatalogWidth::Sd), "sd,480,576");
+    let widths = source.capabilities().widths;
+    let names: Vec<String> = widths
+        .iter()
+        .map(|w| asked(CatalogWidth::AtLeast(*w)))
+        .collect();
+    assert_eq!(names, ["720,1080,2k,4k,8k", "4k,8k", "8k"]);
 }
 
 #[test]

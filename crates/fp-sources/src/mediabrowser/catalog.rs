@@ -11,6 +11,7 @@ use super::{
     video_3d_format,
 };
 use crate::Source;
+use crate::catalog::{CatalogVideoType, CatalogWidth};
 use crate::error::{Error, Result};
 use crate::json::{array, boolean, get, num, text};
 use crate::timeutil::parse_iso8601;
@@ -200,7 +201,7 @@ impl MbQuery {
         q + &self.filter_params()
     }
 
-    /// The tags, genres, years, studios, width and ids asked for.
+    /// The tags, genres, years, studios, width, types and ids asked for.
     fn filter_params(&self) -> String {
         let mut q = String::new();
         let any_of = |values: &[String]| encode_form_value(&values.join("|"));
@@ -217,8 +218,26 @@ impl MbQuery {
             let years: Vec<String> = self.years.iter().map(ToString::to_string).collect();
             q += &format!("&Years={}", years.join(","));
         }
-        if let Some(w) = self.min_width {
-            q += &format!("&MinWidth={w}");
+        match self.width {
+            Some(CatalogWidth::Sd) => q += "&IsHD=false",
+            Some(CatalogWidth::AtLeast(w)) => q += &format!("&MinWidth={w}"),
+            None => {}
+        }
+        if self.video_types.contains(&CatalogVideoType::ThreeD) {
+            q += "&Is3D=true";
+        }
+        let discs: Vec<&str> = self
+            .video_types
+            .iter()
+            .filter_map(|t| match t {
+                CatalogVideoType::ThreeD => None,
+                CatalogVideoType::Dvd => Some("Dvd"),
+                CatalogVideoType::BluRay => Some("BluRay"),
+                CatalogVideoType::Iso => Some("Iso"),
+            })
+            .collect();
+        if !discs.is_empty() {
+            q += &format!("&VideoTypes={}", discs.join(","));
         }
         if let Some(p) = &self.person {
             q += &format!("&PersonIds={}", encode_form_value(p));
@@ -633,8 +652,15 @@ impl MediaBrowserSource {
             .filter_map(|y| y.parse().ok())
             .collect();
         years.sort_unstable_by(|a, b| b.cmp(a));
+        // Emby (4.7 and 4.10) lists nothing for any disc type.
+        let mut video_types = vec![CatalogVideoType::ThreeD];
         let tags = match self.api_get_json(&format!("/Items/Filters?{scope}")) {
             Ok(v) => {
+                video_types.extend([
+                    CatalogVideoType::Dvd,
+                    CatalogVideoType::BluRay,
+                    CatalogVideoType::Iso,
+                ]);
                 let mut tags = strings(&v, "Tags");
                 tags.sort_by_key(|t| t.to_lowercase());
                 tags
@@ -647,6 +673,7 @@ impl MediaBrowserSource {
             years,
             studios: list("Studios")?,
             tags,
+            video_types,
         })
     }
 
@@ -1108,7 +1135,12 @@ mod tests {
             genres: vec!["Sci-Fi".into(), "Noir".into()],
             years: vec![1990, 1991],
             studios: vec!["A & B".into()],
-            min_width: Some(7680),
+            width: Some(CatalogWidth::AtLeast(7680)),
+            video_types: vec![
+                CatalogVideoType::Dvd,
+                CatalogVideoType::ThreeD,
+                CatalogVideoType::Iso,
+            ],
             sort: MbSort::LastWatched,
             ..MbQuery::default()
         };
@@ -1119,6 +1151,8 @@ mod tests {
             "&Years=1990,1991",
             "&Studios=A%20%26%20B",
             "&MinWidth=7680",
+            "&Is3D=true",
+            "&VideoTypes=Dvd,Iso",
         ] {
             assert!(p.contains(part), "{part} missing from {p}");
         }

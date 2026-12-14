@@ -686,6 +686,7 @@ filter-genres = 类型
 filter-find-genre = 查找类型
 filter-released = 发行年份
 filter-studios = 制片公司
+filter-video-type = 视频类型
 jf-no-filters = 此媒体库没有可用于筛选的类型、制片公司或标签。
 jf-watched = 已观看
 jf-details = 详情
