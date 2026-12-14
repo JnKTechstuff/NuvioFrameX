@@ -1573,7 +1573,9 @@ once; nudging the mouse brings the mouse dot back.
 
 ### Typing
 
-Text fields bring up a keyboard below the panel you type in; **#+=**
+Text fields bring up a keyboard below the panel you type in, and a click in
+the text puts the cursor there. The eye in a password field shows what you
+typed; a password saved earlier is never shown, only replaced. **#+=**
 switches it to symbols (`! # $ % ( ) [ ] { }` and the rest) and **abc**
 back. While a Bluetooth or USB keyboard is connected, the floating keyboard
 stays hidden behind a **Show keyboard** button, which brings it up for that

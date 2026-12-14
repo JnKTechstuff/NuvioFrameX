@@ -732,6 +732,9 @@ source-address = Address
 source-sign-in-with = Sign in with
 source-sign-in-with-desc = Jellyfin's Quick Connect pairs using a 6-digit code on another device.
 source-password = Password
+# On a password field's eye, which shows what was typed.
+password-show = Show
+password-hide = Hide
 source-key-file = Key file
 source-key-file-desc = A private key on the headset to sign in with, OpenSSH or PuTTY (.ppk), tried before the password. Keys in ~/.ssh and Downloads are listed below.
 source-key-passphrase = Key passphrase
