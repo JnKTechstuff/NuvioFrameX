@@ -226,6 +226,9 @@ pub struct Settings {
     pub panel_offsets: PanelOffsets,
     /// How folders are ordered when browsing a source.
     pub browse_sort: fp_sources::EntrySort,
+    /// Pages of picture tiles (libraries, Watch history, feeds, playlists)
+    /// show a row per title, with its whole name, instead.
+    pub list_view: bool,
     /// Sources locked with a PIN: source id to the PIN's hash (see
     /// [`crate::pin`]). Left out of the file when empty.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -436,6 +439,7 @@ impl Default for Settings {
             keyboard_mouse: crate::km_bindings::KeyboardMouseSettings::default(),
             panel_offsets: PanelOffsets::default(),
             browse_sort: fp_sources::EntrySort::default(),
+            list_view: false,
             source_pins: Default::default(),
             play_all_limits: Default::default(),
             queue_all_off: Default::default(),
