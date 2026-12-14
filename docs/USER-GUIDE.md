@@ -594,10 +594,11 @@ details. Press the tab you're on to go to its top.
 Point at a title that is cut short, here or on the control bar, to read it
 whole. To read them all without pointing, the ☰ beside a page's count (on
 Playlists, beside its title) shows its videos or playlists as a list: a
-row each with a small picture, the title on up to two lines and what the
-card says under it, with the same ⋯ and marks. ⊞ brings the grid
-back. The choice holds for every library, server, feed, Watch history and
-Playlists until you change it; Home's rows stay as they are.
+row each with a small picture, the title on up to two lines, and the format
+and what the card says under it, with the same ⋯ and marks. The four squares
+next to it bring the grid back. The choice holds for every library, server,
+feed, Watch history and Playlists until you change it; Home's rows stay as
+they are.
 
 On a video's card the picture plays it and the title under it opens its
 details: your rating and favorite, its format, *Play next*, *Add to queue*

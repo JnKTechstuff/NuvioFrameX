@@ -817,6 +817,11 @@ pub fn page(
     };
     page::status(ui, p.loading && !has_content(&p.body), p.error.as_deref());
     let loading = p.loading;
+    // Above what scrolls, so they stay in reach.
+    let controls = match &mut p.body {
+        Body::Grid(g) => grid_controls(ui, v, g, caps),
+        _ => None,
+    };
     let top = match &mut p.body {
         Body::Grid(g) => std::mem::take(&mut g.to_top),
         _ => false,
@@ -847,7 +852,7 @@ pub fn page(
                 asked,
                 results,
             } => search_results(ui, v, search, typed, asked, results, loading),
-            Body::Grid(g) => grid(ui, v, g, loading, caps),
+            Body::Grid(g) => grid(ui, v, g, loading),
             Body::Series {
                 series,
                 seasons,
@@ -869,7 +874,7 @@ pub fn page(
             Body::Folders { .. } => None,
         };
     });
-    if let Some(go) = go {
+    if let Some(go) = controls.or(go) {
         follow(v, source, j, go);
     }
     back
@@ -1339,13 +1344,11 @@ fn search_results(
     go
 }
 
-/// A searchable, sortable, filterable listing, loading more as its end
-/// shows.
-fn grid(
+/// A listing's search field, filters and sorts, its Filters drawer too.
+fn grid_controls(
     ui: &mut egui::Ui,
     v: &mut View,
     g: &mut Grid,
-    loading: bool,
     caps: CatalogCapabilities,
 ) -> Option<Go> {
     let mut changed = false;
@@ -1417,7 +1420,7 @@ fn grid(
         }
         None => {}
     }
-    ui.add_space(10.0);
+    ui.add_space(8.0);
     if let Some(t) = g.typed {
         if t.elapsed() >= SEARCH_DELAY {
             g.typed = None;
@@ -1441,11 +1444,19 @@ fn grid(
         }
     }
     if changed {
-        return Some(Go::Reload(Load::Grid(g.restart())));
+        go = Some(Go::Reload(Load::Grid(g.restart())));
     }
+    go
+}
+
+/// A listing's cards, loading more as their end shows.
+fn grid(ui: &mut egui::Ui, v: &mut View, g: &Grid, loading: bool) -> Option<Go> {
     if g.items.is_empty() {
-        return go;
+        return None;
     }
+    // Room for a card of the first row to lift.
+    ui.add_space(8.0);
+    let mut go = None;
     let items = &g.items;
     let portrait = items.iter().filter(|i| i.kind.portrait()).count() * 2 >= items.len();
     let width = if portrait {

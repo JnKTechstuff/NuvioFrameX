@@ -1929,65 +1929,14 @@ pub fn battery_text(b: crate::battery::Battery) -> String {
 
 /// A small label on a translucent dark pill, for badges over pictures.
 pub fn badge(painter: &egui::Painter, text: &str, anchor: Pos2, align: Align2) {
-    badge_within(painter, text, anchor, align, f32::INFINITY);
-}
-
-/// How wide a [`badge`] of `text` is.
-pub fn badge_width(painter: &egui::Painter, text: &str) -> f32 {
-    painter
-        .layout_no_wrap(
-            text.to_string(),
-            theme::font(Weight::SemiBold, BADGE_TEXT),
-            Color32::WHITE,
-        )
-        .size()
-        .x
-        + BADGE_PAD.x
-}
-
-/// Size of a [`badge`]'s text, and the room around it.
-const BADGE_TEXT: f32 = 13.0;
-const BADGE_PAD: Vec2 = Vec2::new(14.0, 6.0);
-
-/// A [`badge`] no wider than `max_width`: past it the text goes on a line
-/// per word, and gets smaller (down to 10) where it must; where a word
-/// still doesn't fit, it is one line cut short with "…". Returns where it
-/// was drawn.
-pub fn badge_within(
-    painter: &egui::Painter,
-    text: &str,
-    anchor: Pos2,
-    align: Align2,
-    max_width: f32,
-) -> Rect {
-    let font = |size: f32| theme::font(Weight::SemiBold, size);
-    let pad = |size: f32| BADGE_PAD * (size / BADGE_TEXT);
-    // The largest size at which it fits on a line, or else with a line
-    // per word.
-    let lines = text.split_whitespace().collect::<Vec<_>>().join("\n");
-    let fitted = [BADGE_TEXT, 12.0, 11.0, 10.0].into_iter().find_map(|size| {
-        [text, lines.as_str()].into_iter().find_map(|text| {
-            let g = painter.layout_no_wrap(text.to_string(), font(size), Color32::WHITE);
-            (g.size().x + pad(size).x <= max_width).then_some((g, pad(size)))
-        })
-    });
-    let (g, pad) = fitted.unwrap_or_else(|| {
-        let mut job = LayoutJob::single_section(
-            text.to_string(),
-            egui::TextFormat::simple(font(10.0), Color32::WHITE),
-        );
-        job.wrap = egui::text::TextWrapping::truncate_at_width((max_width - pad(10.0).x).max(1.0));
-        (painter.layout_job(job), pad(10.0))
-    });
-    let r = align.anchor_size(anchor, g.size() + pad);
-    let radius = (7.0 * pad.x / BADGE_PAD.x).round() as u8;
-    painter.rect_filled(
-        r,
-        CornerRadius::same(radius),
-        Color32::from_black_alpha(170),
+    let g = painter.layout_no_wrap(
+        text.to_string(),
+        theme::font(Weight::SemiBold, 13.0),
+        Color32::WHITE,
     );
-    painter.galley(r.min + pad / 2.0, g, Color32::WHITE);
-    r
+    let r = align.anchor_size(anchor, g.size() + Vec2::new(14.0, 6.0));
+    painter.rect_filled(r, CornerRadius::same(7), Color32::from_black_alpha(170));
+    painter.galley(r.min + Vec2::new(7.0, 3.0), g, Color32::WHITE);
 }
 
 /// A video format in a few characters, for badges: "2D", "180° 3D",
@@ -2092,32 +2041,6 @@ mod tests {
         assert_eq!(fit(-5.0, 20.0, 0.0, 100.0), 0.0);
         // A seek bubble with a long marker name: wider than the bar.
         assert_eq!(fit(500.0, 2200.0, 48.0, 1100.0), 48.0);
-    }
-
-    #[test]
-    fn a_badge_stays_as_narrow_as_its_picture() {
-        let ctx = egui::Context::default();
-        theme::apply(&ctx);
-        // What each badge took: unlimited, then on a poster on a row.
-        let mut drawn = Vec::new();
-        let _ = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let painter = ui.painter();
-                for (text, max) in [
-                    ("180° 3D", f32::INFINITY),
-                    ("180° 3D", 36.0),
-                    ("Fisheye 190° 3D", 36.0),
-                    ("YouTube 360°", 20.0),
-                ] {
-                    let r = badge_within(painter, text, Pos2::ZERO, Align2::LEFT_TOP, max);
-                    drawn.push((r, max));
-                }
-            });
-        });
-        let one_line = drawn[0].0.height();
-        assert!(drawn.iter().all(|(r, max)| r.width() <= *max));
-        assert!(drawn[1].0.height() > one_line, "a word to a line");
-        assert!(drawn[3].0.height() <= one_line, "cut short on one line");
     }
 
     #[test]

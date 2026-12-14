@@ -965,65 +965,28 @@ pub struct CardResponse {
 }
 
 /// The marks over a card's picture `img`, at `scale` times a card's size:
-/// the format badge top left, the corner icon or watched check top right
-/// (with `corner`; without, a button has the corner) and the watched bar
-/// along the bottom. On a picture too narrow for the badge beside the
-/// corner mark, as a poster on a row, the mark goes to the bottom right
-/// and the badge takes the width, a word to a line and smaller if need be,
-/// so that both stay on the picture.
+/// the corner icon or watched check top right (with `corner`; without, a
+/// button has the corner) and the watched bar along the bottom.
 fn picture_marks(painter: &egui::Painter, c: &Card, img: egui::Rect, scale: f32, corner: bool) {
-    let inset = 10.0 * scale;
-    let room = img.width() - 2.0 * inset;
-    let check = 14.0 * scale;
-    let mark = if !corner {
-        None
-    } else if let Some(icon) = c.corner {
-        Some((Some(icon), widgets::badge_width(painter, icon)))
-    } else {
-        c.watched.then_some((None, 2.0 * check))
-    };
-    let progress = c.progress.filter(|p| *p > 0.005);
-    // Its top right corner.
-    let mut mark_at = img.right_top() + Vec2::new(-inset, inset);
-    let mut mark_align = Align2::RIGHT_TOP;
-    let mut badge_room = room;
-    if let Some(b) = c.badge {
-        let beside = mark.map_or(0.0, |(_, w)| w + 4.0 * scale);
-        if widgets::badge_width(painter, b) + beside <= room {
-            badge_room = f32::INFINITY;
-        } else if mark.is_some() {
-            // Above the bar, if there is one.
-            let bar = if progress.is_some() { 6.0 * scale } else { 0.0 };
-            mark_at = img.right_bottom() - Vec2::new(inset, inset + bar);
-            mark_align = Align2::RIGHT_BOTTOM;
-        }
-        widgets::badge_within(
+    if let Some(icon) = c.corner.filter(|_| corner) {
+        widgets::badge(
             painter,
-            b,
-            img.left_top() + Vec2::splat(inset),
-            Align2::LEFT_TOP,
-            badge_room,
+            icon,
+            img.right_top() + Vec2::new(-10.0, 10.0) * scale,
+            Align2::RIGHT_TOP,
+        );
+    } else if corner && c.watched {
+        let center = img.right_top() + Vec2::new(-22.0, 22.0) * scale;
+        painter.circle_filled(center, 14.0 * scale, Color32::from_black_alpha(170));
+        painter.text(
+            center,
+            Align2::CENTER_CENTER,
+            icons::CHECK_CIRCLE,
+            theme::icon_fill(24.0 * scale),
+            theme::ACCENT_HOVER,
         );
     }
-    match mark {
-        Some((Some(icon), _)) => widgets::badge(painter, icon, mark_at, mark_align),
-        Some((None, _)) => {
-            let center = mark_align
-                .anchor_size(mark_at, Vec2::splat(2.0 * check))
-                .center()
-                + Vec2::new(2.0, 2.0 * mark_align.y().to_sign()) * scale;
-            painter.circle_filled(center, check, Color32::from_black_alpha(170));
-            painter.text(
-                center,
-                Align2::CENTER_CENTER,
-                icons::CHECK_CIRCLE,
-                theme::icon_fill(24.0 * scale),
-                theme::ACCENT_HOVER,
-            );
-        }
-        None => {}
-    }
-    if let Some(p) = progress {
+    if let Some(p) = c.progress.filter(|p| *p > 0.005) {
         let bar = egui::Rect::from_min_max(
             egui::pos2(img.left() + 12.0 * scale, img.bottom() - 10.0 * scale),
             egui::pos2(img.right() - 12.0 * scale, img.bottom() - 6.0 * scale),
@@ -1059,10 +1022,18 @@ pub fn card(ui: &mut egui::Ui, thumbs: &mut Thumbs, c: &Card) -> CardResponse {
     );
     widgets::shadow(ui.painter(), img, 12, t);
     picture_tinted(ui, thumbs, c.thumb, img, 12, c.placeholder, c.tint);
+    let painter = ui.painter();
+    if let Some(b) = c.badge {
+        widgets::badge(
+            painter,
+            b,
+            img.left_top() + Vec2::new(10.0, 10.0),
+            Align2::LEFT_TOP,
+        );
+    }
     let action = c.action.filter(|_| c.action_always || pointed);
     // The button below takes the corner.
-    picture_marks(ui.painter(), c, img, 1.0, action.is_none());
-    let painter = ui.painter();
+    picture_marks(painter, c, img, 1.0, action.is_none());
     if t > 0.01 {
         painter.rect_stroke(
             img,
@@ -1203,9 +1174,20 @@ const ROW_PICTURE: Vec2 = Vec2::new(128.0, 72.0);
 /// The marks on a row's picture, against a card's ([`picture_marks`]).
 const ROW_MARKS: f32 = 0.6;
 
+/// What a row says under its title: the card's badge, as a small picture
+/// has no room for it, then its facts.
+fn row_facts(c: &Card) -> String {
+    let parts = [c.badge.unwrap_or_default(), c.facts];
+    parts
+        .into_iter()
+        .filter(|f| !f.is_empty())
+        .collect::<Vec<_>>()
+        .join("  ·  ")
+}
+
 /// A [`Card`] as a row the width of the page: a small picture with the
-/// card's marks, the title on up to two lines and the facts under it, then
-/// its corner button, its "…" and what a click does.
+/// card's marks, the title on up to two lines and its badge and facts under
+/// it, then its corner button, its "…" and what a click does.
 pub fn card_row(ui: &mut egui::Ui, thumbs: &mut Thumbs, c: &Card) -> CardResponse {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW), Sense::click());
     if !ui.is_rect_visible(rect) {
@@ -1302,7 +1284,7 @@ pub fn card_row(ui: &mut egui::Ui, thumbs: &mut Thumbs, c: &Card) -> CardRespons
     };
     let title = ui.fonts(|f| f.layout_job(job));
     let mut job = egui::text::LayoutJob::single_section(
-        c.facts.to_string(),
+        row_facts(c),
         egui::TextFormat::simple(theme::font(Weight::Regular, 15.0), theme::TEXT_2),
     );
     job.wrap = egui::text::TextWrapping::truncate_at_width(room);
@@ -1633,6 +1615,20 @@ mod tests {
         let list = lay_out(true);
         assert!(list.windows(2).all(|w| w[1].0.y >= w[0].0.y + ROW));
         assert!(list.iter().all(|(p, w)| p.x == list[0].0.x && *w > 800.0));
+    }
+
+    #[test]
+    fn a_row_says_the_format_before_the_facts() {
+        let facts = |badge, facts| {
+            row_facts(&Card {
+                badge,
+                facts,
+                ..Card::default()
+            })
+        };
+        assert_eq!(facts(Some("180° 3D"), "12:34"), "180° 3D  ·  12:34");
+        assert_eq!(facts(Some("180° 3D"), ""), "180° 3D");
+        assert_eq!(facts(None, "2026"), "2026");
     }
 
     #[test]
