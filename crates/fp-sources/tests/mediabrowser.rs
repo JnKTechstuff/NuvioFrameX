@@ -530,8 +530,9 @@ fn browse_by_folder_adds_a_folders_library_unless_the_server_has_one() {
             };
             resp(200, body, &[("Content-Type", "application/json")])
         });
-        let mut config =
-            mediabrowser_config(server.url(""), Some(Credentials::new("alice", "secret123")));
+        // As in the paging test: made at run time, for code scanning.
+        let password = std::process::id().to_string();
+        let mut config = mediabrowser_config(server.url(""), Some(Credentials::new("a", password)));
         config.folders_library = on;
         let src = build(&SourceConfig::MediaBrowser(config)).unwrap();
         let home = src.as_catalog().unwrap().home().unwrap();
