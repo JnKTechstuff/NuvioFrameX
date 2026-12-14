@@ -779,6 +779,7 @@ delete-failed = No se pudo eliminar el archivo: { $error }
 delete-not-allowed = el servidor no lo permite
 toast-deleted = { $title } eliminado
 action-nothing = Nada
+action-click = Hacer clic
 action-play-pause = Reproducir / pausar
 action-back = Atrás
 action-browse = Explorar

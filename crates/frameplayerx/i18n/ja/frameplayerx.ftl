@@ -743,6 +743,7 @@ delete-failed = ファイルを削除できませんでした：{ $error }
 delete-not-allowed = サーバーが許可していません
 toast-deleted = { $title } を削除しました
 action-nothing = なし
+action-click = クリック
 action-play-pause = 再生 / 一時停止
 action-back = 戻る
 action-browse = ブラウズ

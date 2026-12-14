@@ -1069,6 +1069,7 @@ delete-not-allowed = the server doesn't allow it
 toast-deleted = Deleted { $title }
 # What a controller button does: nothing.
 action-nothing = Nothing
+action-click = Click
 action-play-pause = Play / pause
 action-back = Back
 action-browse = Browse

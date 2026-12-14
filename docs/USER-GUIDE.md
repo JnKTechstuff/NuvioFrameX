@@ -1516,7 +1516,9 @@ Controller: point at a button, pull the trigger and pick an action.
 controller's grip held, and changes it there; one left at **Same as press**
 does what it does without the grip. **Reset to defaults** puts this layout
 back. For example, to zoom with the right thumbstick, set the right
-controller's thumbstick **↑↓ Up / down** (or **Grip + ↑↓**) to Zoom. The
+controller's thumbstick **↑↓ Up / down** (or **Grip + ↑↓**) to Zoom, or to
+click with a bumper, set it to **Click**: it then does all the trigger
+does, dragging included, and the trigger still works. The
 trigger, a grip on a panel or flat screen, grip + trigger, the thumbstick
 while you hold something, both grips, menu paging and slider steps are
 fixed.

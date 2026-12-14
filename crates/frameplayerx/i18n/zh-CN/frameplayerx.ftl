@@ -743,6 +743,7 @@ delete-failed = 无法删除文件：{ $error }
 delete-not-allowed = 服务器不允许
 toast-deleted = 已删除 { $title }
 action-nothing = 无
+action-click = 点击
 action-play-pause = 播放 / 暂停
 action-back = 返回
 action-browse = 浏览
