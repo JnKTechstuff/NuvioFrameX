@@ -180,8 +180,6 @@ struct State {
     moved: bool,
     /// Blocks the reader moved on since the last read aside.
     aside_idle: u64,
-    /// The block a reader is waiting for.
-    waiting: Option<u64>,
     /// Blocks a waiting reader fetched itself because nothing was bringing
     /// them (see [`ORPHAN_WAIT`]): a safety net that should never be needed.
     rescues: u64,
@@ -275,7 +273,6 @@ impl<F: RangeFetch> CachedSource<F> {
                     left: None,
                     moved: false,
                     aside_idle: 0,
-                    waiting: None,
                     rescues: 0,
                 }),
                 loaded: Condvar::new(),
@@ -329,9 +326,7 @@ fn request_blocks(run: u64, longest: u64) -> u64 {
 /// Blocks ready and not reached yet, up to the block a long request delivers
 /// next. Others further on are left over from before a jump.
 fn unread(st: &State, frontier: u64) -> usize {
-    // A reader waiting for a block is there, wherever it was last noted:
-    // the request bringing that block mustn't wait for room behind it.
-    let reader = st.waiting.unwrap_or(st.last_block.unwrap_or(0));
+    let reader = st.last_block.unwrap_or(0);
     st.blocks
         .iter()
         .filter(|(i, s)| **i > reader && **i < frontier && matches!(s, Slot::Ready { .. }))
@@ -425,10 +420,7 @@ impl<F: RangeFetch> Inner<F> {
             if let Some((before, run)) = st.left
                 && near(before)
             {
-                // Back from a step aside: carry on where it was. What was
-                // held for read-ahead there is let go, or it would stay
-                // loading with nothing to fetch it.
-                self.release_reserved(st);
+                // Back from a step aside: carry on where it was.
                 st.aside = last;
                 st.aside_idle = 0;
                 st.left = None;
@@ -524,18 +516,9 @@ impl<F: RangeFetch> Inner<F> {
                     *used = tick;
                     let data = data.clone();
                     st.stats.hits += 1;
-                    if st.waiting == Some(index) {
-                        st.waiting = None;
-                    }
                     return Ok(data);
                 }
                 Some(Slot::Loading) => {
-                    if st.waiting != Some(index) {
-                        st.waiting = Some(index);
-                        // A request may be waiting for room the reader has
-                        // in fact moved on from.
-                        self.wake.notify_all();
-                    }
                     let (next, timeout) = self
                         .loaded
                         .wait_timeout(st, ORPHAN_WAIT)
@@ -555,19 +538,11 @@ impl<F: RangeFetch> Inner<F> {
                             "{}: block {index} was left loading with no request for it; fetching it",
                             self.fetcher.describe()
                         );
-                        if st.waiting == Some(index) {
-                            st.waiting = None;
-                        }
                         st.rescues += 1;
                         break;
                     }
                 }
-                None => {
-                    if st.waiting == Some(index) {
-                        st.waiting = None;
-                    }
-                    break;
-                }
+                None => break,
             }
         }
         st.blocks.insert(index, Slot::Loading);
@@ -632,6 +607,9 @@ impl<F: RangeFetch> Inner<F> {
             return None;
         }
         let blocks = size.map_or(want, |s| want.min((s - next * bs).div_ceil(bs)));
+        // A worker only runs the newest job, so a block still held for an
+        // earlier one would stay loading with nothing to fetch it.
+        self.release_reserved(st);
         st.blocks.insert(next, Slot::Loading);
         st.reserved = Some(next);
         if blocks > 1 {
@@ -1043,7 +1021,6 @@ fn parallel_worker<F: RangeFetch>(weak: Weak<Inner<F>>, rx: Arc<Mutex<Receiver<J
 impl<F: RangeFetch> CachedSource<F> {
     /// Records where the reader is going. With parallel downloads on, requests
     /// for what follows start now, so a skip doesn't wait for its first block.
-    /// Returns whether this read jumped.
     /// Returns whether this read jumped, and whether it was a read aside
     /// that leaves the read-ahead where it is.
     fn note_position(&self, index: u64) -> (bool, bool) {
@@ -2098,6 +2075,71 @@ mod tests {
         assert_eq!(loading, [pictures + 1]);
     }
 
+    #[test]
+    fn holding_a_block_for_read_ahead_lets_go_of_the_one_held_before() {
+        let (s, _, _) = long_source(400);
+        let mut st = lock(&s.inner.state);
+        s.inner.note_position(&mut st, 112);
+        // A step aside, then back to the block before: 112 is held.
+        s.inner.note_position(&mut st, 5);
+        s.inner.note_position(&mut st, 111);
+        assert!(s.inner.next_job(&mut st, 111).is_some());
+        // The reader goes on past it, and 114 is held instead.
+        s.inner.note_position(&mut st, 113);
+        assert!(s.inner.next_job(&mut st, 113).is_some());
+        let loading: Vec<u64> = st
+            .blocks
+            .iter()
+            .filter(|(_, b)| matches!(b, Slot::Loading))
+            .map(|(i, _)| *i)
+            .collect();
+        assert_eq!(loading, [114]);
+    }
+
+    #[test]
+    fn pictures_moving_on_while_the_sound_stays_put_take_over_the_read_ahead() {
+        let (s, _, _) = long_source(400);
+        let mut st = lock(&s.inner.state);
+        let (sound, pictures) = (5, 200);
+        // The sound is found first, so the pictures are the ones read aside.
+        for index in [sound, pictures, sound] {
+            assert!(!s.inner.note_position(&mut st, index));
+        }
+        assert_eq!((st.last_block, st.aside), (Some(sound), Some(pictures)));
+        assert!(!s.inner.note_position(&mut st, pictures + 1));
+        assert_eq!((st.last_block, st.aside), (Some(pictures + 1), Some(sound)));
+        let job = s.inner.next_job(&mut st, pictures + 1).unwrap();
+        assert_eq!(job.start, pictures + 2);
+        assert!(job.blocks > 1, "read ahead in long requests straight away");
+    }
+
+    #[test]
+    fn a_full_cache_keeps_the_blocks_of_the_sound_read_aside() {
+        let (s, _, _) = long_source(400);
+        let mut st = lock(&s.inner.state);
+        let (sound, pictures) = (5, 200);
+        let mut read = |index: u64| {
+            s.inner.note_position(&mut st, index);
+            if !st.blocks.contains_key(&index) {
+                s.inner.insert_ready(&mut st, index, Arc::default());
+            }
+        };
+        // The sound's reads start in one block and end in the next.
+        for index in [pictures, sound - 1, sound, pictures] {
+            read(index);
+        }
+        // As far as the pictures go before the sound is let go.
+        for index in pictures + 1..=pictures + ASIDE_IDLE_BLOCKS {
+            read(index);
+        }
+        let mut kept: Vec<u64> = st.blocks.keys().copied().collect();
+        kept.sort_unstable();
+        let first = pictures + ASIDE_IDLE_BLOCKS + 1 - s.inner.max_blocks as u64;
+        let mut want = vec![sound - 1, sound];
+        want.extend(first..=pictures + ASIDE_IDLE_BLOCKS);
+        assert_eq!(kept, want);
+    }
+
     /// Replays a `--trace-reads` log named by FPX_TRACE with 1 MiB blocks.
     #[test]
     #[ignore]
@@ -2130,6 +2172,8 @@ mod tests {
     #[test]
     fn pictures_found_after_the_sound_take_over_the_read_ahead() {
         let (s, wire, d) = parallel_source(400 * BLOCK, None, false);
+        // With answers at once, a busy machine's reader outruns the requests.
+        wire.pace_ms.store(1, Ordering::SeqCst);
         let sound = 5 * BLOCK;
         let check = |at: u64, len: usize| {
             let mut b = vec![0u8; len];
