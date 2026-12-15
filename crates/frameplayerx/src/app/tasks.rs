@@ -1063,9 +1063,25 @@ impl App {
         let req = OpenRequest {
             start_at: Some(p.player.position()),
             paused: p.player.is_paused(),
+            picked: p.picked.clone(),
             ..p.request.clone()
         };
         self.open_request(req);
+    }
+
+    /// Plays video stream `stream` of the file from where it is, and keeps
+    /// it as this video's pick. The file opens again for it: another track
+    /// can have another codec, size and 3D format.
+    pub(super) fn play_video_track(&mut self, stream: usize) {
+        let Some(p) = &mut self.playback else {
+            return;
+        };
+        if p.transcoding.is_some() || p.player.info().video == Some(stream) {
+            return;
+        }
+        p.picked.video = Some(stream);
+        p.save_tracks(&self.services.library);
+        self.reopen();
     }
 
     /// Opens the video playing again from where it is, to try the hardware

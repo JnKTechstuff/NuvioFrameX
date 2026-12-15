@@ -294,6 +294,9 @@ pub enum Action {
     AddBookmark,
     /// Removes the viewer's bookmark at this index in the playback's markers.
     RemoveBookmark(usize),
+    /// Plays this video stream of the file from where it is, and keeps it as
+    /// this video's pick.
+    SelectVideo(usize),
     /// Plays this audio stream, and keeps it as this video's pick.
     SelectAudio(usize),
     SelectSourceAudio(String),
@@ -1071,7 +1074,7 @@ pub struct UiState {
     /// The picker shows this list's timing in its place.
     pub timing_open: Option<crate::playback::TrackKind>,
     /// The picker shows the subtitles' size, height, depth and colour in
-    /// place of its lists.
+    /// place of their list.
     pub subtitle_style_open: bool,
     pub subtitle_search: Option<subtitle_search::Search>,
     pub subtitle_account: subtitle_search::Account,

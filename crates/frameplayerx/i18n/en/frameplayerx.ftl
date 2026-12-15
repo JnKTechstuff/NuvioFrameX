@@ -564,6 +564,10 @@ adjust-chapters-heading = Chapters and bookmarks
 # A tooltip: plays from this chapter.
 adjust-chapter-go = Go
 adjust-bookmark-remove = Remove bookmark
+# Short: the title of the list of the file's video tracks, when it has several.
+tracks-video = Video
+# A video track with no title or language.
+tracks-video-track = Track { $number }
 # Short: a column's title.
 tracks-audio = Audio
 tracks-no-audio = No audio

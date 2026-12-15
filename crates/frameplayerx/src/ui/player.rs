@@ -338,10 +338,9 @@ fn title_row(
                 let (badge_text, tooltip) = stream_info_labels(video, &st, hardware_decoding);
                 stream_pill(ui, &badge_text, st.hardware).tip(&tooltip);
             }
-            if let Some(label) = tracks_label(pb, language)
-                && tracks_pill(ui, &label, state.tracks_open)
-                    .tip(tr!("player-tracks"))
-                    .clicked()
+            if tracks_pill(ui, &tracks_label(pb, language), state.tracks_open)
+                .tip(tr!("player-tracks"))
+                .clicked()
             {
                 state.tracks_open = !state.tracks_open;
             }
@@ -1092,43 +1091,27 @@ fn pill_face(ui: &egui::Ui, resp: &egui::Response, open: bool) -> f32 {
     t
 }
 
-/// What the audio and subtitles pill says: the audio track when there is a
-/// choice of them, then the subtitles; none when there is nothing to choose.
-fn tracks_label(pb: &crate::playback::Playback, language: &str) -> Option<String> {
-    let info = pb.player.info();
-    let audio: Vec<_> = info.audio_streams().collect();
-    let subtitles = crate::subtitles::rows(language, info, &pb.subtitle_files);
-    if audio.len() < 2 && subtitles.is_empty() && pb.targets.is_empty() {
-        return Some(format!(
-            "{}  {}   {}",
-            icons::SUBTITLES,
-            tr!("settings-subtitles"),
-            icons::CARET_UP
-        ));
+/// What the tracks pill says: what plays from each of the picker's
+/// sections, in their order, each cut short on its own when long.
+fn tracks_label(pb: &crate::playback::Playback, language: &str) -> String {
+    let choices = Choices::new(pb, language);
+    let parts: Vec<String> = choices
+        .sections()
+        .into_iter()
+        .map(|s| format!("{}  {}", s.icon(), pill_value(&choices.playing(s))))
+        .collect();
+    format!("{}   {}", parts.join("      "), icons::CARET_UP)
+}
+
+/// What the pill names of a section, cut short when long: a long video
+/// title or subtitle file name would leave no room for the rest.
+fn pill_value(value: &str) -> String {
+    const MOST: usize = 16;
+    if value.chars().count() <= MOST {
+        return value.to_string();
     }
-    let mut label = String::new();
-    if !pb.targets.is_empty() {
-        let quality = match (&pb.transcoding, &pb.request.quality) {
-            (Some(t), _) => t.label.as_str(),
-            (None, Quality::Original) => tr!("tracks-quality-original"),
-            (None, _) => tr!("tracks-quality-automatic"),
-        };
-        label = format!("{}  {quality}      ", icons::GAUGE);
-    }
-    if audio.len() > 1 {
-        let playing = pb.player.audio_stream();
-        let name = audio.iter().find(|s| Some(s.index) == playing).map_or_else(
-            || tr!("tracks-off").to_string(),
-            |s| crate::subtitles::track_name(s),
-        );
-        label += &format!("{}  {name}      ", icons::SPEAKER_HIGH);
-    }
-    let shown = subtitles
-        .iter()
-        .find(|r| showing(pb, r.pick))
-        .map_or(tr!("tracks-off"), |r| r.title.as_str());
-    label += &format!("{}  {shown}   {}", icons::SUBTITLES, icons::CARET_UP);
-    Some(label)
+    let start: String = value.chars().take(MOST - 1).collect();
+    format!("{}…", start.trim_end())
 }
 
 /// Whether `pick` is the subtitles showing.
@@ -1139,12 +1122,14 @@ fn showing(pb: &crate::playback::Playback, pick: Pick) -> bool {
 /// The pill naming the audio and subtitles in use, which opens the picker
 /// above the bar.
 fn tracks_pill(ui: &mut egui::Ui, label: &str, open: bool) -> egui::Response {
+    // Its parts are cut short each (`pill_value`): this only guards the
+    // title beside it.
     let g = widgets::one_line(
         ui.painter(),
         label.to_string(),
         theme::font(Weight::SemiBold, 14.0),
         theme::TEXT,
-        320.0,
+        640.0,
     );
     let (rect, resp) = ui.allocate_exact_size(g.size() + Vec2::new(24.0, 10.0), Sense::click());
     pill_face(ui, &resp, open);
@@ -1158,13 +1143,8 @@ fn tracks_pill(ui: &mut egui::Ui, label: &str, open: bool) -> egui::Response {
     resp
 }
 
-/// Short summary label and detailed tooltip for a video stream.
-/// `hardware_on` is the hardware decoding setting.
-pub(crate) fn stream_info_labels(
-    v: &fp_media::StreamInfo,
-    st: &fp_media::Stats,
-    hardware_on: bool,
-) -> (String, String) {
+/// A video stream's codec, as the player names it.
+pub(crate) fn video_codec(v: &fp_media::StreamInfo) -> String {
     let codec = match v.codec.as_str() {
         "hevc" => "HEVC",
         "h264" => "H.264",
@@ -1173,13 +1153,33 @@ pub(crate) fn stream_info_labels(
         c => c,
     };
     // 3D Blu-ray and spatial video: a second view, decoded side by side.
-    let codec = if v.mvc {
+    if v.mvc {
         format!("{codec} MVC")
     } else if v.mv_hevc {
         "MV-HEVC".to_string()
     } else {
         codec.to_string()
-    };
+    }
+}
+
+/// A video stream's width and height, an eye's where the two decode side by
+/// side.
+pub(crate) fn video_size(v: &fp_media::StreamInfo) -> (u32, u32) {
+    if v.mvc || v.mv_hevc || v.frame_sequential {
+        (v.width / 2, v.height)
+    } else {
+        (v.width, v.height)
+    }
+}
+
+/// Short summary label and detailed tooltip for a video stream.
+/// `hardware_on` is the hardware decoding setting.
+pub(crate) fn stream_info_labels(
+    v: &fp_media::StreamInfo,
+    st: &fp_media::Stats,
+    hardware_on: bool,
+) -> (String, String) {
+    let codec = video_codec(v);
     let hw = if st.hardware { "HW" } else { "SW" };
     let bits = if v.bit_depth > 8 {
         format!(" {}-bit", v.bit_depth)
@@ -1195,11 +1195,11 @@ pub(crate) fn stream_info_labels(
     } else {
         format!("{} ({}-bit {chroma})", v.pixel_format, v.bit_depth)
     };
-    let size = if v.mvc || v.mv_hevc || v.frame_sequential {
-        let (w, h) = (v.width / 2, v.height);
+    let (w, h) = video_size(v);
+    let size = if w < v.width {
         tr!("player-size-per-eye", width = w, height = h)
     } else {
-        format!("{}×{}", v.width, v.height)
+        format!("{w}×{h}")
     };
     let fps = format!("{:.2}", v.fps);
     let tooltip = tr!(
@@ -2797,256 +2797,475 @@ fn subtitle_rows(
     pb.source_tracks.iter().filter(|s| s.subtitle).count() + files
 }
 
-/// The audio and subtitles picker over the control bar: the two lists side
-/// by side, each scrolling when long, and a row plays its track at once.
-/// Its body is as tall as the longer list needs, standing on the panel's
-/// bottom edge; a click on the rest of the panel closes it.
-pub fn tracks_panel(ctx: &egui::Context, v: &mut View) {
-    if v.state.subtitle_style_open {
-        subtitle_style(ctx, v);
-        return;
+/// How tall one of the picker's lists is with `rows` rows: its header, its
+/// card's margins and the rows.
+fn list_height(rows: f32) -> f32 {
+    LIST_HEAD + LIST_GAP + 8.0 + rows * TRACK_ROW
+}
+
+/// A list's width in the picker, less when its sections don't fit so wide.
+const COLUMN_WIDTH: f32 = 310.0;
+/// The picker's width for what shows in place of its lists (the subtitles'
+/// style, finding subtitles): two lists'.
+pub(super) const VIEW_WIDTH: f32 = 2.0 * COLUMN_WIDTH + 3.0 * TRACK_PAD;
+
+/// The picker's sections, in the order the tracks pill names them and the
+/// picker shows them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Section {
+    Quality,
+    Video,
+    Audio,
+    Subtitles,
+}
+
+impl Section {
+    fn icon(self) -> &'static str {
+        match self {
+            Section::Quality => icons::GAUGE,
+            Section::Video => icons::FILM_STRIP,
+            Section::Audio => icons::SPEAKER_HIGH,
+            Section::Subtitles => icons::SUBTITLES,
+        }
     }
+}
+
+/// What the picker offers for the video playing, and so what the tracks
+/// pill names.
+struct Choices<'a> {
+    pb: &'a crate::playback::Playback,
+    /// The server's tracks stand for the file's while it transcodes (Plex).
+    server_tracks: bool,
+    videos: Vec<crate::subtitles::VideoRow>,
+    audio: Vec<&'a fp_media::StreamInfo>,
+    subtitles: Vec<crate::subtitles::Row>,
+}
+
+impl<'a> Choices<'a> {
+    fn new(pb: &'a crate::playback::Playback, language: &str) -> Choices<'a> {
+        let info = pb.player.info();
+        Choices {
+            pb,
+            server_tracks: pb.transcoding.is_some() && !pb.source_tracks.is_empty(),
+            videos: crate::subtitles::video_rows(info),
+            audio: info.audio_streams().collect(),
+            subtitles: crate::subtitles::rows(language, info, &pb.subtitle_files),
+        }
+    }
+
+    fn server_audio(&self) -> impl Iterator<Item = &'a fp_sources::PlaybackTrack> {
+        let pb = self.pb;
+        pb.source_tracks.iter().filter(|t| !t.subtitle)
+    }
+
+    /// The sections with something to do in them: Quality when the server
+    /// can transcode the video, Video with more than one video track, Audio
+    /// when it has sound (whose timing can move), and Subtitles always (they
+    /// can be found for any video).
+    fn sections(&self) -> Vec<Section> {
+        let audio = !self.audio.is_empty() || self.server_audio().next().is_some();
+        [
+            (Section::Quality, !self.pb.targets.is_empty()),
+            (Section::Video, !self.videos.is_empty()),
+            (Section::Audio, audio),
+            (Section::Subtitles, true),
+        ]
+        .into_iter()
+        .filter_map(|(s, offered)| offered.then_some(s))
+        .collect()
+    }
+
+    /// What plays from `section`, as the row picked in its list names it.
+    fn playing(&self, section: Section) -> String {
+        let pb = self.pb;
+        let off = || tr!("tracks-off").to_string();
+        match section {
+            Section::Quality => match (&pb.transcoding, &pb.request.quality) {
+                (Some(t), _) => t.label.clone(),
+                (None, Quality::Original) => tr!("tracks-quality-original").into(),
+                (None, _) => tr!("tracks-quality-automatic").into(),
+            },
+            Section::Video => self
+                .videos
+                .iter()
+                .find(|v| Some(v.stream) == pb.player.info().video)
+                .map_or_else(off, |v| v.title.clone()),
+            Section::Audio if self.server_tracks => {
+                let picked = pb.request.source_audio.as_deref();
+                self.server_audio()
+                    .find(|t| picked.map_or(t.selected, |id| id == t.id))
+                    .map_or_else(off, |t| t.title.clone())
+            }
+            Section::Audio => {
+                let playing = pb.player.audio_stream();
+                self.audio
+                    .iter()
+                    .find(|s| playing == Some(s.index))
+                    .map_or_else(off, |s| crate::subtitles::track_name(pb.player.info(), s))
+            }
+            Section::Subtitles => {
+                let server = pb
+                    .request
+                    .source_subtitle
+                    .as_deref()
+                    .filter(|id| {
+                        self.server_tracks && pb.active_subtitle_file.is_none() && *id != "0"
+                    })
+                    .and_then(|id| pb.source_tracks.iter().find(|t| t.subtitle && t.id == id));
+                match server {
+                    Some(t) => t.title.clone(),
+                    None => self
+                        .subtitles
+                        .iter()
+                        .find(|r| showing(pb, r.pick))
+                        .map_or_else(off, |r| r.title.clone()),
+                }
+            }
+        }
+    }
+}
+
+/// The picker over the control bar: a list for each of its sections side by
+/// side, in the order the tracks pill names them, each scrolling when long;
+/// a row plays its track at once. Its body is as tall as the longest list
+/// needs and stands on the panel's bottom edge, under the pill; a click on
+/// the rest of the panel closes it.
+pub fn tracks_panel(ctx: &egui::Context, v: &mut View) {
     let Some(pb) = v.playback.as_deref() else {
         return;
     };
-    let info = pb.player.info();
-    let server_tracks = pb.transcoding.is_some() && !pb.source_tracks.is_empty();
-    let audio: Vec<_> = info.audio_streams().collect();
-    let subtitles = crate::subtitles::rows(&v.settings.subtitle_language, info, &pb.subtitle_files);
+    let choices = Choices::new(pb, &v.settings.subtitle_language);
+    let sections = choices.sections();
+    let server_tracks = choices.server_tracks;
     let can_time = |kind| matches!(pb.timing(kind), Timing::Kept(_) | Timing::Download);
     if v.state.timing_open.is_some_and(|kind| !can_time(kind)) {
         v.state.timing_open = None;
     }
     let timing_open = v.state.timing_open;
-    let quality_rows = if pb.targets.is_empty() {
-        0
-    } else {
-        2 + pb.targets.len()
-    };
+    let style_open = v.state.subtitle_style_open;
+    let global = v.settings.default_view;
+    let mut style = pb.settings;
+    let before_style = style;
     let full = ctx.screen_rect() - widgets::SHADOW_ROOM;
-    let columns = if quality_rows > 0 { 3.0 } else { 2.0 };
-    let w = (full.width() - 2.0 * TRACK_PAD - TRACK_PAD * (columns - 1.0)) / columns;
-    let stacked = timing_open.is_some_and(|kind| steps_stacked(ctx, kind, w));
-    let rows = audio
-        .len()
-        .max(if server_tracks {
-            pb.source_tracks.len()
+    let n = sections.len() as f32;
+    let room = full.width() - TRACK_PAD * (n + 1.0);
+    // The subtitles keep a whole list's width, which their style needs; the
+    // other lists share what is left.
+    let subtitles_w = room.min(COLUMN_WIDTH);
+    let other_w = ((room - subtitles_w) / (n - 1.0).max(1.0)).min(COLUMN_WIDTH);
+    let width_of = |section| {
+        if section == Section::Subtitles {
+            subtitles_w
         } else {
-            0
-        })
-        .max(1)
-        .max(
-            subtitle_rows(pb, &subtitles, server_tracks)
-                + 2
-                + usize::from(pb.active_managed_subtitle().is_some()),
-        )
-        .max(quality_rows)
-        .max(if timing_open.is_some() {
+            other_w
+        }
+    };
+    let stacked = timing_open.is_some_and(|kind| {
+        let section = match kind {
+            TrackKind::Audio => Section::Audio,
+            TrackKind::Subtitles => Section::Subtitles,
+        };
+        steps_stacked(ctx, kind, width_of(section))
+    });
+    let timing_rows = |kind| {
+        if timing_open == Some(kind) {
             TIMING_ROWS + usize::from(stacked)
         } else {
             0
-        }) as f32;
-    let body = picker_body(ctx, rows, &mut v.state.tracks_open);
+        }
+    };
+    let rows = sections
+        .iter()
+        .map(|section| match section {
+            Section::Quality => 2 + pb.targets.len(),
+            Section::Video => choices.videos.len(),
+            Section::Audio => {
+                let tracks = if server_tracks {
+                    choices.server_audio().count()
+                } else {
+                    choices.audio.len()
+                };
+                tracks.max(timing_rows(TrackKind::Audio))
+            }
+            Section::Subtitles => (subtitle_rows(pb, &choices.subtitles, server_tracks)
+                + 2
+                + usize::from(pb.active_managed_subtitle().is_some()))
+            .max(timing_rows(TrackKind::Subtitles))
+            .max(if style_open { STYLE_ROWS } else { 0 }),
+        })
+        .max()
+        .unwrap_or(1);
+    let width = sections.iter().map(|&s| width_of(s)).sum::<f32>() + (n + 1.0) * TRACK_PAD;
+    let body = picker_body(
+        ctx,
+        width,
+        list_height(rows as f32),
+        &mut v.state.tracks_open,
+    );
     let style_moved = subtitle_style_moved(&pb.settings, &v.settings.default_view);
     let mut style_pressed = false;
-    // Beside Quality the subtitle list is too narrow for its title and both
-    // buttons' names: they show their icons, and say what they are in a tip.
-    let compact = quality_rows > 0;
+    // Narrower than a list's own width, the subtitles' header has no room for
+    // its title and both buttons' names: they show their icons, and say what
+    // they are in a tip.
+    let compact = subtitles_w < COLUMN_WIDTH;
     let actions = &mut *v.actions;
     let mut pressed = None;
     egui::CentralPanel::default()
         .frame(egui::Frame::NONE)
         .show(ctx, |ui| {
             let inner = body.shrink(TRACK_PAD);
-            let column = |i: f32| {
-                let x = inner.left() + i * (w + TRACK_PAD);
-                egui::Rect::from_min_size(egui::pos2(x, inner.top()), Vec2::new(w, inner.height()))
-            };
-            if quality_rows > 0 {
-                quality_list(ui, column(2.0), pb, actions);
-            }
-            let playing = pb.player.audio_stream();
-            let audio_title = if server_tracks {
-                let picked = pb.request.source_audio.as_deref();
-                pb.source_tracks
-                    .iter()
-                    .find(|s| !s.subtitle && picked.map_or(s.selected, |id| id == s.id))
-                    .map(|s| s.title.clone())
-            } else {
-                audio
-                    .iter()
-                    .find(|s| playing == Some(s.index))
-                    .map(|s| crate::subtitles::track_name(s))
-            };
-            let shown = pb.subtitles_showing();
-            let subtitle_title = subtitles
-                .iter()
-                .find(|row| row.pick == shown)
-                .map(|row| row.title.clone());
-            if track_list(
-                ui,
-                column(0.0),
-                tr!("tracks-audio"),
-                &pb.title,
-                |ui| timing_button(ui, pb, TrackKind::Audio, timing_open, false),
-                |ui, fresh| {
-                    if timing_open == Some(TrackKind::Audio) {
-                        let title = audio_title.as_deref().unwrap_or_default();
-                        timing_view(ui, pb, TrackKind::Audio, title, stacked, actions);
-                        return;
-                    }
-                    if server_tracks {
-                        for s in pb.source_tracks.iter().filter(|s| !s.subtitle) {
-                            let on = pb
-                                .request
-                                .source_audio
-                                .as_deref()
-                                .map_or(s.selected, |id| id == s.id);
-                            let row = track_row(ui, &s.title, &s.codec, on);
-                            if on && fresh {
-                                row.scroll_to_me(Some(Align::Center));
-                            }
-                            if row.clicked() && !on {
-                                actions.push(Action::SelectSourceAudio(s.id.clone()));
-                            }
-                        }
-                        return;
-                    }
-                    if audio.is_empty() {
-                        ui.label(RichText::new(tr!("tracks-no-audio")).color(theme::TEXT_3));
-                    }
-                    for s in &audio {
-                        let mut title = crate::subtitles::track_name(s);
-                        if s.ambisonic {
-                            title += tr!("tracks-spatial");
-                        }
-                        let detail = format!("{} · {} ch", s.codec, s.channels);
-                        let on = playing == Some(s.index);
-                        let row = track_row(ui, &title, &detail, on);
-                        if on && fresh {
-                            row.scroll_to_me(Some(Align::Center));
-                        }
-                        if row.clicked() && !on {
-                            actions.push(Action::SelectAudio(s.index));
+            let mut x = inner.left();
+            for &section in &sections {
+                let w = width_of(section);
+                let rect = egui::Rect::from_min_size(
+                    egui::pos2(x, inner.top()),
+                    Vec2::new(w, inner.height()),
+                );
+                x += w + TRACK_PAD;
+                match section {
+                    Section::Quality => quality_list(ui, rect, pb, actions),
+                    Section::Video => video_list(ui, rect, &choices.videos, pb, actions),
+                    Section::Audio => {
+                        if audio_list(ui, rect, &choices, timing_open, stacked, actions) {
+                            pressed = Some(TrackKind::Audio);
                         }
                     }
-                },
-            ) {
-                pressed = Some(TrackKind::Audio);
-            }
-            if track_list(
-                ui,
-                column(1.0),
-                tr!("settings-subtitles"),
-                &pb.title,
-                |ui| {
-                    let timing = timing_button(ui, pb, TrackKind::Subtitles, timing_open, compact);
-                    let label = if compact { "" } else { tr!("tracks-style") };
-                    style_pressed = pill(ui, icons::PALETTE, label, style_moved, false)
-                        .tip(tr!("tracks-style-tip"))
-                        .clicked();
-                    timing
-                },
-                |ui, fresh| {
-                    if timing_open == Some(TrackKind::Subtitles) {
-                        let title = subtitle_title.as_deref().unwrap_or_default();
-                        timing_view(ui, pb, TrackKind::Subtitles, title, stacked, actions);
-                        return;
-                    }
-                    if track_row(ui, tr!("subtitle-find"), "", false).clicked() {
-                        actions.push(Action::SubtitleSearch(super::subtitle_search::Action::Open));
-                    }
-                    if pb.active_managed_subtitle().is_some()
-                        && widgets::button(ui, None, tr!("subtitle-remove"), Kind::Ghost).clicked()
-                    {
-                        actions.push(Action::SubtitleSearch(
-                            super::subtitle_search::Action::Remove,
-                        ));
-                    }
-                    if server_tracks {
-                        let server_off = pb
-                            .request
-                            .source_subtitle
-                            .as_deref()
-                            .is_none_or(|id| id == "0");
-                        let off = pb.active_subtitle_file.is_none() && server_off;
-                        if track_row(ui, tr!("tracks-off"), "", off).clicked() && !off {
-                            // Only a file is on, which goes off here: asking
-                            // the server would start its stream again.
-                            actions.push(if server_off {
-                                Action::SelectSubtitles(Pick::Off)
-                            } else {
-                                Action::SelectSourceSubtitles(None)
-                            });
-                        }
-                        for s in pb.source_tracks.iter().filter(|s| s.subtitle) {
-                            let on = pb.request.source_subtitle.as_deref() == Some(s.id.as_str());
-                            let row = track_row(ui, &s.title, &s.codec, on);
-                            if on && fresh {
-                                row.scroll_to_me(Some(Align::Center));
-                            }
-                            if row.clicked() && !on {
-                                actions.push(Action::SelectSourceSubtitles(Some(s.id.clone())));
-                            }
-                        }
-                    }
-                    let mut pick = |ui: &mut egui::Ui, title: &str, detail: &str, pick: Pick| {
-                        let on = showing(pb, pick);
-                        let row = track_row(ui, title, detail, on);
-                        if on && fresh {
-                            row.scroll_to_me(Some(Align::Center));
-                        }
-                        if row.clicked() && !on {
-                            actions.push(Action::SelectSubtitles(pick));
-                        }
-                    };
-                    if !server_tracks {
-                        pick(ui, tr!("tracks-off"), "", Pick::Off);
-                    }
-                    for row in &subtitles {
-                        let file = match row.pick {
-                            Pick::File(i) => pb.subtitle_files.get(i),
-                            _ => None,
-                        };
-                        // The server's own files are among its tracks above.
-                        if server_tracks
-                            && file.is_none_or(|f| {
-                                pb.source_tracks
-                                    .iter()
-                                    .any(|t| t.subtitle && t.location.as_ref() == Some(&f.location))
-                            })
-                        {
-                            continue;
-                        }
-                        if file.is_some_and(|f| pb.subtitle_needs_review(&f.location)) {
-                            let detail = format!("{} · {}", tr!("subtitle-review"), row.detail);
-                            pick(ui, &row.title, &detail, row.pick);
+                    Section::Subtitles => {
+                        let title = choices.playing(Section::Subtitles);
+                        // The style scrolls apart from the list.
+                        let scroll = if style_open {
+                            format!("{} style", pb.title)
                         } else {
-                            pick(ui, &row.title, &row.detail, row.pick);
+                            pb.title.clone()
+                        };
+                        if track_list(
+                            ui,
+                            rect,
+                            tr!("settings-subtitles"),
+                            &scroll,
+                            |ui| {
+                                let timing = timing_button(
+                                    ui,
+                                    pb,
+                                    TrackKind::Subtitles,
+                                    timing_open,
+                                    compact,
+                                );
+                                let label = if compact { "" } else { tr!("tracks-style") };
+                                style_pressed =
+                                    pill(ui, icons::PALETTE, label, style_moved, style_open)
+                                        .tip(tr!("tracks-style-tip"))
+                                        .clicked();
+                                timing
+                            },
+                            |ui, fresh| {
+                                if style_open {
+                                    style_view(ui, &mut style, &global);
+                                    return;
+                                }
+                                if timing_open == Some(TrackKind::Subtitles) {
+                                    timing_view(
+                                        ui,
+                                        pb,
+                                        TrackKind::Subtitles,
+                                        &title,
+                                        stacked,
+                                        actions,
+                                    );
+                                    return;
+                                }
+                                subtitle_rows_list(ui, pb, &choices, fresh, actions);
+                            },
+                        ) {
+                            pressed = Some(TrackKind::Subtitles);
                         }
                     }
-                },
-            ) {
-                pressed = Some(TrackKind::Subtitles);
+                }
             }
         });
+    // The subtitles' style and timing take turns in place of their list.
     if let Some(kind) = pressed {
         v.state.timing_open = (timing_open != Some(kind)).then_some(kind);
+        if v.state.timing_open == Some(TrackKind::Subtitles) {
+            v.state.subtitle_style_open = false;
+        }
     }
     if style_pressed {
-        v.state.subtitle_style_open = true;
-        v.state.timing_open = None;
+        v.state.subtitle_style_open = !style_open;
+        if !style_open && v.state.timing_open == Some(TrackKind::Subtitles) {
+            v.state.timing_open = None;
+        }
+    }
+    if style != before_style
+        && let Some(pb) = v.playback.as_deref_mut()
+    {
+        pb.settings = style;
+        pb.settings_dirty = true;
     }
 }
 
-/// The picker's body, `rows` list rows tall, standing on the panel's bottom
-/// edge; a click on the rest of the panel closes the picker.
-fn picker_body(ctx: &egui::Context, rows: f32, open: &mut bool) -> egui::Rect {
+/// The Audio list in `rect`, or the playing track's timing in its place;
+/// returns whether Timing was pressed.
+fn audio_list(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    choices: &Choices,
+    timing_open: Option<TrackKind>,
+    stacked: bool,
+    actions: &mut Vec<Action>,
+) -> bool {
+    let pb = choices.pb;
+    let info = pb.player.info();
+    track_list(
+        ui,
+        rect,
+        tr!("tracks-audio"),
+        &pb.title,
+        |ui| timing_button(ui, pb, TrackKind::Audio, timing_open, false),
+        |ui, fresh| {
+            if timing_open == Some(TrackKind::Audio) {
+                let title = choices.playing(Section::Audio);
+                timing_view(ui, pb, TrackKind::Audio, &title, stacked, actions);
+                return;
+            }
+            if choices.server_tracks {
+                for s in choices.server_audio() {
+                    let on = pb
+                        .request
+                        .source_audio
+                        .as_deref()
+                        .map_or(s.selected, |id| id == s.id);
+                    let row = track_row(ui, &s.title, &s.codec, on);
+                    if on && fresh {
+                        row.scroll_to_me(Some(Align::Center));
+                    }
+                    if row.clicked() && !on {
+                        actions.push(Action::SelectSourceAudio(s.id.clone()));
+                    }
+                }
+                return;
+            }
+            let playing = pb.player.audio_stream();
+            for s in &choices.audio {
+                let mut title = crate::subtitles::track_name(info, s);
+                if s.ambisonic {
+                    title += tr!("tracks-spatial");
+                }
+                let detail = format!("{} · {} ch", s.codec, s.channels);
+                let on = playing == Some(s.index);
+                let row = track_row(ui, &title, &detail, on);
+                if on && fresh {
+                    row.scroll_to_me(Some(Align::Center));
+                }
+                if row.clicked() && !on {
+                    actions.push(Action::SelectAudio(s.index));
+                }
+            }
+        },
+    )
+}
+
+/// The Subtitles list's rows: Find subtitles, Remove for a download in use,
+/// Off, then the server's tracks while it transcodes, and the subtitle files
+/// and streams.
+fn subtitle_rows_list(
+    ui: &mut egui::Ui,
+    pb: &crate::playback::Playback,
+    choices: &Choices,
+    fresh: bool,
+    actions: &mut Vec<Action>,
+) {
+    let server_tracks = choices.server_tracks;
+    if track_row(ui, tr!("subtitle-find"), "", false).clicked() {
+        actions.push(Action::SubtitleSearch(super::subtitle_search::Action::Open));
+    }
+    if pb.active_managed_subtitle().is_some()
+        && widgets::button(ui, None, tr!("subtitle-remove"), Kind::Ghost).clicked()
+    {
+        actions.push(Action::SubtitleSearch(
+            super::subtitle_search::Action::Remove,
+        ));
+    }
+    if server_tracks {
+        let server_off = pb
+            .request
+            .source_subtitle
+            .as_deref()
+            .is_none_or(|id| id == "0");
+        let off = pb.active_subtitle_file.is_none() && server_off;
+        if track_row(ui, tr!("tracks-off"), "", off).clicked() && !off {
+            // Only a file is on, which goes off here: asking
+            // the server would start its stream again.
+            actions.push(if server_off {
+                Action::SelectSubtitles(Pick::Off)
+            } else {
+                Action::SelectSourceSubtitles(None)
+            });
+        }
+        for s in pb.source_tracks.iter().filter(|s| s.subtitle) {
+            let on = pb.request.source_subtitle.as_deref() == Some(s.id.as_str());
+            let row = track_row(ui, &s.title, &s.codec, on);
+            if on && fresh {
+                row.scroll_to_me(Some(Align::Center));
+            }
+            if row.clicked() && !on {
+                actions.push(Action::SelectSourceSubtitles(Some(s.id.clone())));
+            }
+        }
+    }
+    let mut pick = |ui: &mut egui::Ui, title: &str, detail: &str, pick: Pick| {
+        let on = showing(pb, pick);
+        let row = track_row(ui, title, detail, on);
+        if on && fresh {
+            row.scroll_to_me(Some(Align::Center));
+        }
+        if row.clicked() && !on {
+            actions.push(Action::SelectSubtitles(pick));
+        }
+    };
+    if !server_tracks {
+        pick(ui, tr!("tracks-off"), "", Pick::Off);
+    }
+    for row in &choices.subtitles {
+        let file = match row.pick {
+            Pick::File(i) => pb.subtitle_files.get(i),
+            _ => None,
+        };
+        // The server's own files are among its tracks above.
+        if server_tracks
+            && file.is_none_or(|f| {
+                pb.source_tracks
+                    .iter()
+                    .any(|t| t.subtitle && t.location.as_ref() == Some(&f.location))
+            })
+        {
+            continue;
+        }
+        if file.is_some_and(|f| pb.subtitle_needs_review(&f.location)) {
+            let detail = format!("{} · {}", tr!("subtitle-review"), row.detail);
+            pick(ui, &row.title, &detail, row.pick);
+        } else {
+            pick(ui, &row.title, &row.detail, row.pick);
+        }
+    }
+}
+
+/// Where the picker panel has room for something `width` wide: at its
+/// right, under the control bar's pills, standing on its bottom edge. The
+/// clock over the bar's left end makes way while the picker shows.
+pub(super) fn picker_area(ctx: &egui::Context, width: f32) -> egui::Rect {
     let full = ctx.screen_rect() - widgets::SHADOW_ROOM;
-    let tall = 2.0 * TRACK_PAD + LIST_HEAD + LIST_GAP + 8.0 + rows * TRACK_ROW;
+    full.with_min_x((full.right() - width).max(full.left()))
+}
+
+/// The picker's body, `width` wide with room for lists `height` tall, in its
+/// [`picker_area`]; a click on the rest of the panel closes the picker.
+fn picker_body(ctx: &egui::Context, width: f32, height: f32, open: &mut bool) -> egui::Rect {
+    let area = picker_area(ctx, width);
+    let tall = 2.0 * TRACK_PAD + height;
     let body = egui::Rect::from_min_max(
-        egui::pos2(full.left(), (full.bottom() - tall).max(full.top())),
-        full.max,
+        egui::pos2(area.left(), (area.bottom() - tall).max(area.top())),
+        area.max,
     );
     widgets::slab(ctx, body, 24.0);
     if ctx.input(|i| {
@@ -3070,143 +3289,54 @@ fn subtitle_style_moved(s: &ViewSettings, global: &ViewSettings) -> bool {
             .is_some_and(|c| c != global.subtitle_colour.unwrap_or(SUBTITLE_COLOUR))
 }
 
-/// Rows of the picker's body that [`subtitle_style`] needs.
-const STYLE_ROWS: f32 = 6.0;
+/// Rows the subtitles' style needs in place of their list.
+const STYLE_ROWS: usize = 6;
 
-/// The subtitles' size, height, depth and colour for the video playing, in
-/// place of the picker's lists: kept with it by Save for this video, as its
-/// other adjustments are. Each goes back to Settings' value with its reset.
-fn subtitle_style(ctx: &egui::Context, v: &mut View) {
-    let Some(pb) = v.playback.as_deref_mut() else {
-        return;
-    };
-    let body = picker_body(ctx, STYLE_ROWS, &mut v.state.tracks_open);
-    let global = &v.settings.default_view;
-    let s = &mut pb.settings;
-    let before = *s;
-    let mut back = false;
-    egui::CentralPanel::default()
-        .frame(egui::Frame::NONE)
-        .show(ctx, |ui| {
-            let inner = body.shrink(TRACK_PAD);
-            let mut ui = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(inner)
-                    .layout(Layout::top_down(Align::Min)),
+/// The subtitles' size, height, depth and colour for the video playing, `s`,
+/// in place of their list: kept with it by Save for this video, as its other
+/// adjustments are. Each goes back to Settings' value (`global`'s) with its
+/// reset.
+fn style_view(ui: &mut egui::Ui, s: &mut ViewSettings, global: &ViewSettings) {
+    egui::Frame::new()
+        .inner_margin(egui::Margin::symmetric(14, 6))
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            widgets::column_slider(
+                ui,
+                tr!("settings-subtitle-size"),
+                &mut s.subtitle_size,
+                0.5..=2.0,
+                global.subtitle_size,
+                "×",
+                2,
             );
-            ui.spacing_mut().item_spacing.y = LIST_GAP;
-            ui.allocate_ui_with_layout(
-                Vec2::new(inner.width(), LIST_HEAD),
-                Layout::left_to_right(Align::Center),
-                |ui| {
-                    ui.set_height(LIST_HEAD);
-                    widgets::section_label(ui, tr!("settings-subtitles"));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        back = pill(ui, icons::PALETTE, tr!("tracks-style"), false, true).clicked();
-                    });
-                },
+            widgets::column_slider(
+                ui,
+                tr!("settings-subtitle-height"),
+                &mut s.subtitle_height,
+                -40.0..=40.0,
+                global.subtitle_height,
+                "°",
+                0,
             );
-            let top = ui.cursor().top();
-            let w = (inner.width() - TRACK_PAD) / 2.0;
-            let column = |i: f32| {
-                let x = inner.left() + i * (w + TRACK_PAD);
-                egui::Rect::from_min_max(egui::pos2(x, top), egui::pos2(x + w, inner.bottom()))
-            };
-            style_column(&mut ui, column(0.0), "subtitle-size", |ui| {
-                stacked_slider(
-                    ui,
-                    tr!("settings-subtitle-size"),
-                    &mut s.subtitle_size,
-                    0.5..=2.0,
-                    global.subtitle_size,
-                    "×",
-                    2,
-                );
-                stacked_slider(
-                    ui,
-                    tr!("settings-subtitle-height"),
-                    &mut s.subtitle_height,
-                    -40.0..=40.0,
-                    global.subtitle_height,
-                    "°",
-                    0,
-                );
-                stacked_slider(
-                    ui,
-                    tr!("settings-subtitle-depth"),
-                    &mut s.subtitle_distance,
-                    0.8..=10.0,
-                    global.subtitle_distance,
-                    " m",
-                    1,
-                );
-            });
-            style_column(&mut ui, column(1.0), "subtitle-colour", |ui| {
-                let follow = global.subtitle_colour.unwrap_or(SUBTITLE_COLOUR);
-                let shown = s.subtitle_colour.unwrap_or(follow);
-                let mut c = shown;
-                subtitle_colour_choice(ui, &mut c, follow, true);
-                // Picked the same as Settings', it follows Settings again.
-                if c != shown {
-                    s.subtitle_colour = (c != follow).then_some(c);
-                }
-            });
+            widgets::column_slider(
+                ui,
+                tr!("settings-subtitle-depth"),
+                &mut s.subtitle_distance,
+                0.8..=10.0,
+                global.subtitle_distance,
+                " m",
+                1,
+            );
+            let follow = global.subtitle_colour.unwrap_or(SUBTITLE_COLOUR);
+            let shown = s.subtitle_colour.unwrap_or(follow);
+            let mut c = shown;
+            subtitle_colour_choice(ui, &mut c, follow, true);
+            // Picked the same as Settings', it follows Settings again.
+            if c != shown {
+                s.subtitle_colour = (c != follow).then_some(c);
+            }
         });
-    if back {
-        v.state.subtitle_style_open = false;
-    }
-    if *s != before {
-        pb.settings_dirty = true;
-    }
-}
-
-/// One of [`subtitle_style`]'s two columns in `rect`: a card, scrolling
-/// when what it holds is taller, its scroll kept under `name`.
-fn style_column(ui: &mut egui::Ui, rect: egui::Rect, name: &str, add: impl FnOnce(&mut egui::Ui)) {
-    let mut ui = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(rect)
-            .layout(Layout::top_down(Align::Min)),
-    );
-    widgets::card(&mut ui, |ui| {
-        egui::ScrollArea::vertical()
-            .id_salt(name)
-            .auto_shrink([false, true])
-            .show_list(ui, |ui| {
-                egui::Frame::new()
-                    .inner_margin(egui::Margin::symmetric(14, 6))
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 2.0;
-                        add(ui);
-                    });
-            });
-    });
-}
-
-/// A slider for a narrow column: its title, then the slider with its value
-/// and reset to `default`.
-fn stacked_slider(
-    ui: &mut egui::Ui,
-    title: &str,
-    value: &mut f32,
-    range: std::ops::RangeInclusive<f32>,
-    default: f32,
-    suffix: &str,
-    decimals: usize,
-) {
-    ui.label(
-        RichText::new(title)
-            .font(theme::font(Weight::Medium, 16.0))
-            .color(theme::TEXT),
-    );
-    ui.allocate_ui_with_layout(
-        Vec2::new(ui.available_width(), 36.0),
-        Layout::right_to_left(Align::Center),
-        |ui| {
-            ui.spacing_mut().item_spacing.x = 10.0;
-            widgets::slider_control(ui, value, range, default, suffix, decimals);
-        },
-    );
 }
 
 /// The colours offered for text subtitles, one press each.
@@ -3256,11 +3386,18 @@ pub(super) fn subtitle_colour_choice(
             colour_sample(ui, *c, Vec2::new(40.0, 22.0));
         });
     });
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = Vec2::new(8.0, 4.0);
-        for (label, choice) in subtitle_colours() {
+    // One row of dots spread across the column, each named in a tip.
+    const DOT: f32 = 44.0;
+    let colours = subtitle_colours();
+    ui.horizontal(|ui| {
+        let n = colours.len() as f32;
+        ui.spacing_mut().item_spacing.x = ((ui.available_width() - n * DOT) / (n - 1.0)).max(4.0);
+        for (label, choice) in colours {
             let on = c.iter().zip(choice).all(|(a, b)| (a - b).abs() < 0.02);
-            if premium::swatch(ui, label, choice, on).clicked() {
+            if premium::colour_dot(ui, choice, on, DOT)
+                .tip(label)
+                .clicked()
+            {
                 *c = choice;
             }
         }
@@ -3270,7 +3407,7 @@ pub(super) fn subtitle_colour_choice(
         .into_iter()
         .enumerate()
     {
-        stacked_slider(ui, label, &mut c[i], 0.0..=1.0, default[i], "", 2);
+        widgets::column_slider(ui, label, &mut c[i], 0.0..=1.0, default[i], "", 2);
     }
 }
 
@@ -3530,6 +3667,37 @@ fn step_text(step_ms: i32) -> String {
 fn seconds(ms: u32) -> String {
     let s = format!("{}.{:03}", ms / 1000, ms % 1000);
     s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// The Video list: the file's video tracks. Picking one plays it from where
+/// the video is.
+fn video_list(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    videos: &[crate::subtitles::VideoRow],
+    pb: &crate::playback::Playback,
+    actions: &mut Vec<Action>,
+) {
+    let playing = pb.player.info().video;
+    track_list(
+        ui,
+        rect,
+        tr!("tracks-video"),
+        &pb.title,
+        |_| false,
+        |ui, fresh| {
+            for v in videos {
+                let on = playing == Some(v.stream);
+                let row = track_row(ui, &v.title, &v.detail, on);
+                if on && fresh {
+                    row.scroll_to_me(Some(Align::Center));
+                }
+                if row.clicked() && !on {
+                    actions.push(Action::SelectVideo(v.stream));
+                }
+            }
+        },
+    );
 }
 
 /// The Quality list: Automatic, Original, then the heights the server can
@@ -3930,6 +4098,13 @@ mod tests {
         assert!(!shown(P::EQUIRECT_360, StereoLayout::Mono), "one picture");
         assert!(!shown(P::Flat, StereoLayout::SideBySide), "a flat screen");
         assert!(!shown(P::Flat, StereoLayout::Mono));
+    }
+
+    #[test]
+    fn the_pill_cuts_each_long_name_short() {
+        assert_eq!(pill_value("Black and white"), "Black and white");
+        assert_eq!(pill_value("Angle 1: The whole stage"), "Angle 1: The wh…");
+        assert_eq!(pill_value("Film in two and a half"), "Film in two and…");
     }
 
     #[test]

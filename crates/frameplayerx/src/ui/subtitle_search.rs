@@ -124,7 +124,7 @@ pub fn panel(ctx: &egui::Context, v: &mut View) {
     };
     let account = &mut v.state.subtitle_account;
     let actions = &mut v.actions;
-    let body = ctx.screen_rect() - widgets::SHADOW_ROOM;
+    let body = super::player::picker_area(ctx, super::player::VIEW_WIDTH);
     widgets::slab(ctx, body, 24.0);
     if ctx.input(|i| {
         i.pointer.any_click() && i.pointer.interact_pos().is_some_and(|p| !body.contains(p))

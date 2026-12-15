@@ -68,6 +68,8 @@ pub struct StreamInfo {
     /// Frame sequential 3D: each pair of frames decodes side by side, so
     /// `width` is twice an eye's and `fps` the film's, half the file's.
     pub frame_sequential: bool,
+    /// The projection and 3D layout it says it has.
+    pub hints: ContainerHints,
     // audio
     pub sample_rate: u32,
     pub channels: u32,
@@ -151,6 +153,18 @@ impl MediaInfo {
     pub fn video_stream(&self) -> Option<&StreamInfo> {
         self.video
             .and_then(|i| self.streams.iter().find(|s| s.index == i))
+    }
+    pub fn video_streams(&self) -> impl Iterator<Item = &StreamInfo> {
+        self.streams.iter().filter(|s| s.kind == StreamKind::Video)
+    }
+    /// Makes `stream` the video's picture, with the format it says it has,
+    /// when it is one of the file's video streams.
+    pub(crate) fn pick_video(&mut self, stream: Option<usize>) {
+        let picked = self.video_streams().find(|s| Some(s.index) == stream);
+        if let Some((index, hints)) = picked.map(|s| (s.index, s.hints)) {
+            self.video = Some(index);
+            self.hints = hints;
+        }
     }
     pub fn audio_streams(&self) -> impl Iterator<Item = &StreamInfo> {
         self.streams.iter().filter(|s| s.kind == StreamKind::Audio)
@@ -341,7 +355,6 @@ pub fn read_info(input: &Input) -> MediaInfo {
     } else {
         0.0
     };
-    let mut hints = ContainerHints::default();
     let mut streams = Vec::new();
     for (index, &st) in input.streams().iter().enumerate() {
         if input.hidden(index) {
@@ -390,6 +403,7 @@ pub fn read_info(input: &Input) -> MediaInfo {
             mvc: false,
             mv_hevc: false,
             frame_sequential: false,
+            hints: ContainerHints::default(),
             sample_rate: 0,
             channels: 0,
             ambisonic: false,
@@ -416,15 +430,13 @@ pub fn read_info(input: &Input) -> MediaInfo {
                     _ => Transfer::Sdr,
                 };
                 (s.rotation, s.pixel_aspect) = picture_shape(input, index);
-                if hints.projection.is_none() {
-                    hints.projection = spherical(par);
-                }
+                s.hints.projection = spherical(par);
                 s.mvc = crate::mvc::stream_config(input, index).is_some();
                 s.mv_hevc = !s.mvc && crate::mv_hevc::stream(input, index);
                 if s.mvc || s.mv_hevc {
                     s.width *= 2;
-                    hints.stereo = Some(StereoLayout::SideBySide);
-                    hints.eyes_swapped = s.mvc
+                    s.hints.stereo = Some(StereoLayout::SideBySide);
+                    s.hints.eyes_swapped = s.mvc
                         && dict_get(st.metadata, "stereo_mode").as_deref() == Some("block_rl");
                 } else {
                     if crate::frame_seq::stream(input, index).is_some() {
@@ -446,18 +458,16 @@ pub fn read_info(input: &Input) -> MediaInfo {
                             };
                     }
                     if let Some(right_first) = crate::frame_seq::labelled(input, index) {
-                        hints.stereo = Some(StereoLayout::FrameSequential);
-                        hints.eyes_swapped = right_first;
-                    } else if hints.stereo.is_none()
-                        && let Some((stereo, swapped)) = stereo3d(par, st.metadata).or_else(|| {
-                            match input.frame_packing(index) {
-                                Some((Packing::Layout(layout), swapped)) => Some((layout, swapped)),
-                                _ => None,
-                            }
+                        s.hints.stereo = Some(StereoLayout::FrameSequential);
+                        s.hints.eyes_swapped = right_first;
+                    } else if let Some((stereo, swapped)) =
+                        stereo3d(par, st.metadata).or_else(|| match input.frame_packing(index) {
+                            Some((Packing::Layout(layout), swapped)) => Some((layout, swapped)),
+                            _ => None,
                         })
                     {
-                        hints.stereo = Some(stereo);
-                        hints.eyes_swapped = swapped;
+                        s.hints.stereo = Some(stereo);
+                        s.hints.eyes_swapped = swapped;
                     }
                 }
             }
@@ -498,21 +508,22 @@ pub fn read_info(input: &Input) -> MediaInfo {
         Some(t) => ("bluray".to_string(), t.duration, t.chapters.clone()),
         None => (container, duration, chapters),
     };
-    MediaInfo {
+    let mut info = MediaInfo {
         name: input.name.clone(),
         container,
         duration,
-        video: input.best_stream(ff::AVMEDIA_TYPE_VIDEO).filter(|i| {
-            streams
-                .iter()
-                .any(|s: &StreamInfo| s.index == *i && s.kind == StreamKind::Video)
-        }),
+        video: None,
         audio: input.best_stream(ff::AVMEDIA_TYPE_AUDIO),
         title: dict_get(fmt.metadata, "title"),
         streams,
         chapters,
-        hints,
-    }
+        hints: ContainerHints::default(),
+    };
+    // The first, should FFmpeg's choice be a cover picture or hidden.
+    let first = info.video_streams().next().map(|s| s.index);
+    info.pick_video(first);
+    info.pick_video(input.best_stream(ff::AVMEDIA_TYPE_VIDEO));
+    info
 }
 
 #[cfg(test)]
@@ -756,5 +767,24 @@ pub(crate) mod tests {
     fn garbage_fails_cleanly() {
         let src = Arc::new(MemorySource(vec![0u8; 4096]));
         assert!(Input::open(src, "junk.bin", Arc::new(AtomicBool::new(false))).is_err());
+    }
+
+    #[test]
+    fn each_video_track_has_its_own_3d_layout() {
+        let mut info = read_info(&open("two_videos.mkv"));
+        let titles: Vec<_> = info.video_streams().map(|s| s.title.as_deref()).collect();
+        assert_eq!(titles, [Some("Colour"), Some("Black and white")]);
+        assert_eq!(
+            (info.video, info.hints.stereo),
+            (Some(0), None),
+            "the default"
+        );
+        info.pick_video(Some(2));
+        assert_eq!(info.video, Some(0), "the audio isn't a picture");
+        info.pick_video(Some(1));
+        assert_eq!(info.video, Some(1));
+        assert_eq!(info.hints.stereo, Some(StereoLayout::SideBySide));
+        info.pick_video(Some(0));
+        assert_eq!(info.hints.stereo, None);
     }
 }

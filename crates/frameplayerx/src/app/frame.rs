@@ -825,7 +825,8 @@ impl App {
             self.ui.timing_open = None;
             self.ui.subtitle_style_open = false;
         }
-        self.panels[CLOCK].visible = self.panels[BAR].visible;
+        // The picker can take the bar's whole width.
+        self.panels[CLOCK].visible = self.panels[BAR].visible && !self.panels[TRACKS].visible;
         let over_video = playing && !browser;
         let live = self
             .ui

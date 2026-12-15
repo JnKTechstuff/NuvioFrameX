@@ -155,6 +155,7 @@ impl App {
             Action::ClearKeyframes => self.edit_view(|p, _| p.keyframes = Default::default()),
             Action::AddBookmark => self.add_bookmark(),
             Action::RemoveBookmark(i) => self.remove_bookmark(i),
+            Action::SelectVideo(i) => self.play_video_track(i),
             Action::SelectAudio(i) => {
                 if let Some(p) = &mut self.playback {
                     p.player.select_audio(i);

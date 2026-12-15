@@ -41,6 +41,9 @@ pub struct OpenRequest {
     pub source_audio: Option<String>,
     /// "0" explicitly disables server subtitles.
     pub source_subtitle: Option<String>,
+    /// The tracks picked for it, read only when the library has no row that
+    /// keeps them.
+    pub picked: fp_library::PickedTracks,
     /// Keep the current pause state while changing quality or server tracks.
     pub paused: bool,
 }
@@ -145,8 +148,8 @@ pub struct Playback {
     pub subtitle_signature: fp_library::OriginalSubtitleSignature,
     /// The subtitles Subtitles on / off last turned off, to turn back on.
     pub last_subtitles: Option<Pick>,
-    /// The audio and subtitles picked for this video in the player (see
-    /// [`Self::save_tracks`]).
+    /// The video track, audio and subtitles picked for this video in the
+    /// player (see [`Self::save_tracks`]).
     pub picked: fp_library::PickedTracks,
     pub script_count: usize,
     last_save: Instant,
@@ -199,6 +202,8 @@ pub enum Backdrop {
 pub struct BackdropSearch {
     source_id: Option<String>,
     location: String,
+    /// The video stream to look in; None is the file's own choice.
+    video: Option<usize>,
     pub state: Backdrop,
     answer: Option<mpsc::Receiver<Option<[f32; 3]>>>,
     /// Stops the search's reads when the video closes.
@@ -206,10 +211,15 @@ pub struct BackdropSearch {
 }
 
 impl BackdropSearch {
-    pub fn new(source_id: Option<String>, location: String) -> BackdropSearch {
+    pub fn new(
+        source_id: Option<String>,
+        location: String,
+        video: Option<usize>,
+    ) -> BackdropSearch {
         BackdropSearch {
             source_id,
             location,
+            video,
             state: Backdrop::Looking,
             answer: None,
             stop: Arc::new(AtomicBool::new(false)),
@@ -223,9 +233,10 @@ impl BackdropSearch {
             return;
         }
         let (tx, rx) = mpsc::channel();
-        let (source_id, location, stop) = (
+        let (source_id, location, video, stop) = (
             self.source_id.clone(),
             self.location.clone(),
+            self.video,
             self.stop.clone(),
         );
         let spawned = std::thread::Builder::new()
@@ -233,12 +244,12 @@ impl BackdropSearch {
             .spawn(move || {
                 crate::prober::background();
                 let began = Instant::now();
-                let found =
-                    middle_backdrop(&opener, source_id.as_deref(), &location, duration, stop)
-                        .unwrap_or_else(|e| {
-                            log::warn!("looking for the backdrop of {location}: {e}");
-                            None
-                        });
+                let source_id = source_id.as_deref();
+                let found = middle_backdrop(&opener, source_id, &location, video, duration, stop)
+                    .unwrap_or_else(|e| {
+                        log::warn!("looking for the backdrop of {location}: {e}");
+                        None
+                    });
                 log::info!(
                     "backdrop search: {:.2} s, {}",
                     began.elapsed().as_secs_f64(),
@@ -283,18 +294,20 @@ impl Drop for BackdropSearch {
     }
 }
 
-/// The backdrop in the keyframe at the middle of `location`, the file read
-/// anew through `opener`; `stop` makes its reads fail.
+/// The backdrop in the keyframe at the middle of `location`'s stream
+/// `video`, the file read anew through `opener`; `stop` makes its reads fail.
 fn middle_backdrop(
     opener: &Opener,
     source_id: Option<&str>,
     location: &str,
+    video: Option<usize>,
     duration: f64,
     stop: Arc<AtomicBool>,
 ) -> Result<Option<[f32; 3]>, String> {
     let src = opener.open_in(source_id, location)?;
     let mut grabber = fp_media::thumb::Grabber::open(src, &last_segment(location), stop)
         .map_err(|e| e.to_string())?;
+    grabber.pick_video(video);
     let length = Some(grabber.info().duration)
         .filter(|d| *d > 0.0)
         .unwrap_or(duration);
@@ -506,8 +519,7 @@ pub fn open(
     };
     let picked = record
         .as_ref()
-        .map(|r| r.tracks.clone())
-        .unwrap_or_default();
+        .map_or_else(|| req.picked.clone(), |r| r.tracks.clone());
     let managed_subtitles = record.as_ref().map_or_else(Vec::new, |r| {
         library.user_subtitles(r.id).unwrap_or_else(|err| {
             log::warn!("reading subtitle downloads: {err}");
@@ -567,11 +579,14 @@ pub fn open(
     if !source_tracks.is_empty() {
         use_saved_source_tracks(&mut req, &picked, &source_tracks);
     }
+    // The video stream the file plays when none is picked.
+    let own_video = std::cell::Cell::new(None);
     let open_player = |src: Arc<dyn fp_core::ByteSource>, config: PlayerConfig| {
         let direct = config.timeline.is_none();
         let server_tracks = !direct && !source_tracks.is_empty();
         let mut pick = Pick::Off;
         Player::open(src, &name, config, |info| {
+            own_video.set(info.video);
             let audio = if server_tracks {
                 None
             } else {
@@ -621,6 +636,7 @@ pub fn open(
                 pick = Pick::Off;
             }
             fp_media::Tracks {
+                video: picked.video.filter(|_| direct),
                 audio,
                 subtitle: pick.stream(),
             }
@@ -753,6 +769,7 @@ pub fn open(
         player.pause();
     }
     let info = player.info().clone();
+    let other_video = info.video != own_video.get();
     if settings.hardware_decoding {
         warn_if_software(&label, &info, &player.stats());
     }
@@ -760,9 +777,11 @@ pub fn open(
         detect_format(&name, &info, entry.as_ref(), record.as_ref(), settings);
     // A server's video is recorded with only a guess at its format until
     // it is probed; what the opened file says shows in the history at once.
-    // A transcode says less than the file (servers drop its VR metadata).
+    // A transcode says less than the file (servers drop its VR metadata),
+    // and the library's pictures are of the file's own video track.
     if let Some(r) = &record
         && transcoding.is_none()
+        && !other_video
         && detected.evidence != Evidence::Default
         && let Err(e) = library.set_detected(r.id, detected)
     {
@@ -822,9 +841,11 @@ pub fn open(
     let session = record_id
         .filter(|_| settings.watch_history)
         .and_then(|id| library.start_playback(id).ok());
+    // The server's are of the file's own video track.
     let trickplay = source
         .as_ref()
         .zip(entry.as_ref())
+        .filter(|_| !other_video)
         .and_then(|(source, video)| crate::trickplay::Preview::new(source.clone(), video));
     let video = entry
         .clone()
@@ -841,7 +862,11 @@ pub fn open(
         ),
         (None, _) => (None, None),
     };
-    let backdrop = BackdropSearch::new(req.source_id.clone(), location.clone());
+    let backdrop = BackdropSearch::new(
+        req.source_id.clone(),
+        location.clone(),
+        info.video.filter(|_| other_video),
+    );
     let playback = Playback {
         player,
         request: OpenRequest {
@@ -1780,9 +1805,8 @@ impl Playback {
         Ok(true)
     }
 
-    /// Saves the audio and subtitles picked in the player, which the video
-    /// opens with next time; what wasn't picked keeps following the
-    /// settings.
+    /// Saves the tracks picked in the player, which the video opens with
+    /// next time; what wasn't picked keeps following the settings.
     pub fn save_tracks(&self, library: &Library) {
         let Some(id) = self.record_id else { return };
         if let Err(e) = library.set_tracks(id, &self.picked) {
@@ -2252,7 +2276,7 @@ mod tests {
         .save(&path)
         .unwrap();
         let search = |location: &std::path::Path| {
-            let mut s = BackdropSearch::new(None, location.to_string_lossy().into_owned());
+            let mut s = BackdropSearch::new(None, location.to_string_lossy().into_owned(), None);
             s.start(Arc::new(Opener::new()), 0.0);
             let until = Instant::now() + Duration::from_secs(20);
             while s.state == Backdrop::Looking && Instant::now() < until {
@@ -2992,6 +3016,54 @@ mod tests {
     }
 
     #[test]
+    fn a_picked_video_track_is_kept_and_leaves_the_librarys_format_alone() {
+        use fp_core::StereoLayout::{HalfSideBySide, Mono};
+        use fp_library::PickedTracks;
+
+        let location = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../fp-media/tests/data/two_videos.mkv")
+            .to_string_lossy()
+            .into_owned();
+        let library = Library::open_in_memory().unwrap();
+        let picked = |video| PickedTracks {
+            video,
+            ..Default::default()
+        };
+        let play = |request: OpenRequest| {
+            let settings = Settings {
+                hardware_decoding: false,
+                ..Default::default()
+            };
+            let request = OpenRequest {
+                location: location.clone(),
+                ..request
+            };
+            let reports = Reports::start();
+            let pb = open(request, &Opener::new(), &library, &settings, &reports);
+            let pb = pb.unwrap().playback;
+            (pb.player.info().video, pb.format.stereo)
+        };
+        assert_eq!(play(OpenRequest::default()), (Some(0), Mono));
+        // Without a library row the request keeps it.
+        let request = OpenRequest {
+            picked: picked(Some(1)),
+            ..Default::default()
+        };
+        assert_eq!(play(request.clone()), (Some(1), HalfSideBySide));
+
+        let upsert = fp_library::MediaUpsert::new(&location, "local");
+        let id = library.upsert(&upsert).unwrap().id;
+        assert_eq!(play(request), (Some(0), Mono), "the row has no pick");
+        let detected = library.get(id).unwrap().unwrap().detected;
+        library.set_tracks(id, &picked(Some(1))).unwrap();
+        assert_eq!(play(OpenRequest::default()), (Some(1), HalfSideBySide));
+        assert_eq!(library.get(id).unwrap().unwrap().detected, detected);
+        // A file changed since, which has fewer tracks.
+        library.set_tracks(id, &picked(Some(7))).unwrap();
+        assert_eq!(play(OpenRequest::default()), (Some(0), Mono));
+    }
+
+    #[test]
     fn a_tracks_timing_is_kept_with_the_video_and_put_on_the_player() {
         use fp_library::{PickedSubtitles, PickedTracks};
 
@@ -3209,6 +3281,7 @@ mod tests {
             mvc: false,
             mv_hevc: false,
             frame_sequential: false,
+            hints: Default::default(),
             sample_rate: 0,
             channels: 0,
             ambisonic: false,
