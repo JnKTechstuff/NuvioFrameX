@@ -139,6 +139,10 @@ const VIDEO_TOAST_SECS: f32 = 3.0;
 const BAR_PX: [u32; 2] = [1400, 268];
 /// Metres per pixel of the control bar and of the picker on it.
 const BAR_M_PER_PX: f32 = 1.2 / 1400.0;
+/// The audio and subtitles picker's body in pixels: as wide as what the
+/// control bar holds (inside its margins, of points 1.25 pixels each), so
+/// that the picker can reach from end to end of it.
+const PICKER_PX: [u32; 2] = [BAR_PX[0] - 2 * ui::player::BAR_MARGIN as u32 * 5 / 4, 560];
 /// The performance overlay's quad layer (the panels' are their indices).
 const PERF_LAYER: u64 = 9;
 /// The panels with a strip of keys beside them that scroll their lists
@@ -458,7 +462,7 @@ impl App {
             floating_panel([900, 1020], 0.75, 1.25),
             growing_panel([1200, 456], 1.0, 1.25),
             // As fine as the bar it sits on, and growing with it.
-            growing_panel([850, 560], 850.0 * BAR_M_PER_PX, 1.25),
+            growing_panel(PICKER_PX, PICKER_PX[0] as f32 * BAR_M_PER_PX, 1.25),
             // As fine as the bar it stands in for.
             growing_panel([400, 100], 400.0 * BAR_M_PER_PX, 1.25),
             growing_panel([1100, 90], 1100.0 * BAR_M_PER_PX, 1.25),

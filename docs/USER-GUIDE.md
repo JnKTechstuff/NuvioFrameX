@@ -1094,14 +1094,13 @@ Settings › Sound and subtitles › **Subtitles** sets what a video starts with
 - **Off**: none.
 
 **Your language** starts as the one Steam is set to. While a video plays,
-the pill beside its format on the control bar names the subtitles showing,
-and the audio track when there is more than one. Press it for the audio
-tracks and subtitles side by side, subtitles in your language first, each
-with what tells it apart: forced, SDH, its title or file name, and its
-format. Pick one and it plays at once; a long list scrolls. Press the pill
-again, or point off the lists and press, to close it. With no tracks to
-list, the pill says **Subtitles**, and its panel still has **Find
-subtitles**.
+the pill beside its format on the control bar names the audio track playing
+and the subtitles showing. Press it for their lists side by side, in the
+same order: the audio tracks, then the subtitles, those in your language
+first, each with what tells it apart: forced, SDH, its title or file name,
+and its format. Pick one and it plays at once; a long list scrolls. Press
+the pill again, or point off the lists and press, to close it. A video
+without sound has no audio list.
 
 What you pick there is kept with the video: it opens with the same audio
 track or subtitles next time, while they are still there. Only what you
@@ -1121,7 +1120,7 @@ no subtitles show, and while a Plex server draws its subtitles into the
 picture.
 
 To change how the subtitles look while you watch, press **Style** over
-their list. In place of the lists it shows **Subtitle size**, **Subtitle
+their list. In the list's place it shows **Subtitle size**, **Subtitle
 height** and **Subtitle depth**, and the **Colour** of text subtitles:
 white, yellow, green or cyan with one press, or any colour with the red,
 green and blue sliders (to soften the yellow, say). Styled and picture
@@ -1129,7 +1128,7 @@ subtitles keep their own colours. These change the video playing, and
 **Save for this video** on the adjust panel keeps them with it, as it does
 its other adjustments; each one's reset puts back the value from Settings ›
 Sound and subtitles, which sets what every video starts with. Press
-**Style** again for the lists.
+**Style** again for the list.
 
 Subtitles show in any script, with the fonts on the headset: Arabic and
 Hebrew read right to left, and Chinese, Japanese or Korean need a font
@@ -1423,9 +1422,10 @@ the pictures off. Press the video's length after the seek bar to show how
 much is left instead, and again for the length; FramePlayerX keeps your
 choice. Above the bar's left end are the time of day, when the video ends
 at the speed playing (unless it loops) and how full the headset's battery
-is: amber once it is nearly empty, with a bolt while it charges. The
-library's top bar shows the time and the battery too; point at the battery
-there for its percentage. The time is in the headset's time zone and on a
+is: amber once it is nearly empty, with a bolt while it charges. They hide
+while the audio and subtitles panel is open. The library's top bar shows
+the time and the battery too; point at the battery there for its
+percentage. The time is in the headset's time zone and on a
 12-hour clock, or a 24-hour one with **24-hour clock** on in Settings ›
 General. What a
 controller shortcut changes, such as the

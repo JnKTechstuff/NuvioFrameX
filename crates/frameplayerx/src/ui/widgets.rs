@@ -1137,56 +1137,107 @@ pub fn slider_control(
     suffix: &str,
     decimals: usize,
 ) -> bool {
-    let mut changed = false;
-    let reset = (*value - default).abs() > 1e-4;
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
-    if reset {
-        let t = anim(ui, resp.id, resp.hovered());
-        ui.painter().circle_filled(
-            rect.center(),
-            19.0,
-            Color32::from_white_alpha((t * 20.0) as u8),
-        );
-        ui.painter().text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            super::icons::ARROW_COUNTER_CLOCKWISE,
-            theme::icon(20.0),
-            mix(theme::TEXT_2, Color32::WHITE, t),
-        );
-        if resp.tip(tr!("adjust-reset")).clicked() {
-            *value = default;
-            changed = true;
-        }
-    }
-    ui.add_sized(
-        [74.0, 32.0],
-        egui::Label::new(
-            egui::RichText::new(format!("{value:.decimals$}{suffix}"))
-                .font(theme::font(Weight::Medium, 16.0))
-                .color(theme::TEXT_2),
-        ),
-    );
+    let mut changed = reset_key(ui, value, default, 40.0, true);
+    ui.add_sized([74.0, 32.0], value_label(*value, suffix, decimals));
     // What the row leaves it, so at a large interface size it doesn't run
     // over the text beside it.
     let width = ui.available_width().clamp(120.0, 240.0);
     let resp = slider(ui, value, range.clone(), width);
-    changed |= resp.changed();
-    if resp.hovered() {
-        let ctx = ui.ctx().clone();
-        let dir = ui.input_mut(|i| {
-            let mut n = |key| i.count_and_consume_key(egui::Modifiers::NONE, key) as f32;
-            n(egui::Key::ArrowRight) - n(egui::Key::ArrowLeft)
-        });
-        if dir != 0.0 {
-            // A step of the shown precision, landing on it.
-            let step = 10f32.powi(-(decimals as i32));
-            *value = (((*value / step).round() + dir) * step).clamp(*range.start(), *range.end());
-            changed = true;
-            ctx.request_repaint();
-        }
-    }
+    changed |= resp.changed() | step_pointed(ui, &resp, value, range, decimals);
     changed
+}
+
+/// A slider as wide as its column: `title`, with the value at the right and
+/// its reset before it, over the slider.
+pub fn column_slider(
+    ui: &mut Ui,
+    title: &str,
+    value: &mut f32,
+    range: std::ops::RangeInclusive<f32>,
+    default: f32,
+    suffix: &str,
+    decimals: usize,
+) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.label(
+            egui::RichText::new(title)
+                .font(theme::font(Weight::Medium, 16.0))
+                .color(theme::TEXT),
+        );
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.add(value_label(*value, suffix, decimals));
+            changed |= reset_key(ui, value, default, 30.0, false);
+        });
+    });
+    let resp = slider(ui, value, range.clone(), ui.available_width());
+    changed |= resp.changed() | step_pointed(ui, &resp, value, range, decimals);
+    changed
+}
+
+/// The key, `size` across, that puts a slider's `value` back to `default`,
+/// shown while it differs; `keep_room` keeps its place when it doesn't, so
+/// nothing beside it moves.
+fn reset_key(ui: &mut Ui, value: &mut f32, default: f32, size: f32, keep_room: bool) -> bool {
+    let moved = (*value - default).abs() > 1e-4;
+    if !moved && !keep_room {
+        return false;
+    }
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+    if !moved {
+        return false;
+    }
+    let t = anim(ui, resp.id, resp.hovered());
+    ui.painter().circle_filled(
+        rect.center(),
+        size / 2.0 - 1.0,
+        Color32::from_white_alpha((t * 20.0) as u8),
+    );
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        super::icons::ARROW_COUNTER_CLOCKWISE,
+        theme::icon(20.0),
+        mix(theme::TEXT_2, Color32::WHITE, t),
+    );
+    if resp.tip(tr!("adjust-reset")).clicked() {
+        *value = default;
+        return true;
+    }
+    false
+}
+
+fn value_label(value: f32, suffix: &str, decimals: usize) -> egui::Label {
+    egui::Label::new(
+        egui::RichText::new(format!("{value:.decimals$}{suffix}"))
+            .font(theme::font(Weight::Medium, 16.0))
+            .color(theme::TEXT_2),
+    )
+}
+
+/// The thumbstick or arrow keys step a pointed-at slider by the precision
+/// it shows, landing on it.
+fn step_pointed(
+    ui: &mut Ui,
+    resp: &Response,
+    value: &mut f32,
+    range: std::ops::RangeInclusive<f32>,
+    decimals: usize,
+) -> bool {
+    if !resp.hovered() {
+        return false;
+    }
+    let dir = ui.input_mut(|i| {
+        let mut n = |key| i.count_and_consume_key(egui::Modifiers::NONE, key) as f32;
+        n(egui::Key::ArrowRight) - n(egui::Key::ArrowLeft)
+    });
+    if dir == 0.0 {
+        return false;
+    }
+    let step = 10f32.powi(-(decimals as i32));
+    *value = (((*value / step).round() + dir) * step).clamp(*range.start(), *range.end());
+    ui.ctx().request_repaint();
+    true
 }
 
 const OVER_SLIDER: &str = "over-slider";

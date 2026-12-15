@@ -200,13 +200,24 @@ fn restored(saved: &PickedSubtitles, info: &MediaInfo, files: &[SubtitleFile]) -
     }
 }
 
-/// A track's name: its language, else its title, else its number.
-pub fn track_name(s: &StreamInfo) -> String {
+/// A track's name: its language, else its title, else its place among the
+/// file's tracks of its kind, counting from 1.
+pub fn track_name(info: &MediaInfo, s: &StreamInfo) -> String {
+    named(s).unwrap_or_else(|| {
+        let mut same = info.streams.iter().filter(|t| t.kind == s.kind);
+        let number = same
+            .position(|t| t.index == s.index)
+            .map_or(s.index, |i| i + 1);
+        tr!("tracks-track", number = number)
+    })
+}
+
+/// A track's language, else its title.
+fn named(s: &StreamInfo) -> Option<String> {
     Tag::parse(s.language.as_deref().unwrap_or(""))
         .code
         .and_then(crate::ui::language_name)
         .or_else(|| s.title.clone())
-        .unwrap_or_else(|| tr!("tracks-track", number = s.index))
 }
 
 /// What tells an embedded subtitle stream apart besides its name.
@@ -214,8 +225,8 @@ pub fn stream_detail(s: &StreamInfo) -> String {
     let tag = stream_tag(s);
     let mut parts = Vec::new();
     let title = s.title.as_deref().filter(|t| !t.is_empty());
-    if let Some(t) = title.filter(|t| tag.code.is_some() && !t.eq_ignore_ascii_case(&track_name(s)))
-    {
+    let name = named(s).unwrap_or_default();
+    if let Some(t) = title.filter(|t| tag.code.is_some() && !t.eq_ignore_ascii_case(&name)) {
         parts.push(t.to_string());
     }
     let said = title.unwrap_or("").to_ascii_lowercase();
@@ -328,7 +339,7 @@ pub fn rows(language: &str, info: &MediaInfo, files: &[SubtitleFile]) -> Vec<Row
     rows.extend(info.subtitle_streams().map(|s| {
         let row = Row {
             pick: Pick::Stream(s.index),
-            title: track_name(s),
+            title: track_name(info, s),
             detail: stream_detail(s),
         };
         (stream_tag(s).code, row)
@@ -652,15 +663,18 @@ mod tests {
     fn labels() {
         let mut s = sub(3, "ara");
         s.title = Some("Arabic".into());
+        let info = video(None, vec![s.clone()]);
         assert_eq!(
-            (track_name(&s), stream_detail(&s)),
+            (track_name(&info, &s), stream_detail(&s)),
             ("Arabic".into(), "SRT".into())
         );
         s.title = Some("Commentary".into());
         s.hearing_impaired = true;
         assert_eq!(stream_detail(&s), "Commentary · SDH · SRT");
+        // The second subtitle stream, fifth in the file.
         let s = stream(5, StreamKind::Subtitle, None);
-        assert_eq!(track_name(&s), "Track 5");
+        let info = video(None, vec![sub(2, "eng"), s.clone()]);
+        assert_eq!(track_name(&info, &s), "Track 2");
         assert_eq!(
             file_label(&file("Movie.en.srt", Some("en")), 1),
             ("English".into(), "Movie.en.srt".into())

@@ -42,7 +42,7 @@ impl App {
         let audio = info
             .audio_streams()
             .map(|s| {
-                let mut label = crate::subtitles::track_name(s);
+                let mut label = crate::subtitles::track_name(info, s);
                 if s.ambisonic {
                     label += tr!("tracks-spatial");
                 }

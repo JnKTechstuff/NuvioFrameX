@@ -1071,7 +1071,7 @@ pub struct UiState {
     /// The picker shows this list's timing in its place.
     pub timing_open: Option<crate::playback::TrackKind>,
     /// The picker shows the subtitles' size, height, depth and colour in
-    /// place of its lists.
+    /// place of their list.
     pub subtitle_style_open: bool,
     pub subtitle_search: Option<subtitle_search::Search>,
     pub subtitle_account: subtitle_search::Account,
