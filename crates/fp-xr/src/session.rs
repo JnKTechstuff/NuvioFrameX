@@ -84,6 +84,20 @@ pub struct XrSession {
     /// The views the eye pictures last released were drawn for, which a
     /// frame that draws none shows again ([`XrSession::end_frame`]).
     drawn_views: Option<Vec<xr::View>>,
+    /// The quad layers of the last frame with [`FrameCtx::eyes`], which one
+    /// without them shows again.
+    shown_quads: Vec<QuadSubmit>,
+    undrawn: Undrawn,
+}
+
+/// Frames without [`FrameCtx::eyes`], by why
+/// ([`XrSession::take_undrawn`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Undrawn {
+    /// The runtime said not to draw.
+    pub told: u64,
+    /// The runtime didn't know where the head faces.
+    pub no_pose: u64,
 }
 
 /// One frame in progress.
@@ -182,6 +196,8 @@ impl XrSession {
             launch_closed_at: None,
             quads: std::collections::HashMap::new(),
             drawn_views: None,
+            shown_quads: Vec::new(),
+            undrawn: Undrawn::default(),
         })
     }
 
@@ -350,6 +366,7 @@ impl XrSession {
             views: Vec::new(),
         };
         if !state.should_render {
+            self.undrawn.told += 1;
             return Ok(ctx);
         }
         let (flags, views) = self
@@ -361,6 +378,7 @@ impl XrSession {
             )
             .ctx("xrLocateViews")?;
         if !flags.contains(xr::ViewStateFlags::ORIENTATION_VALID) || views.len() < 2 {
+            self.undrawn.no_pose += 1;
             return Ok(ctx);
         }
         if let Ok(loc) = self
@@ -423,6 +441,11 @@ impl XrSession {
     /// size.
     pub fn can_reuse_eyes(&self) -> bool {
         self.drawn_views.is_some()
+    }
+
+    /// Frames that gave nothing to draw for since the last call.
+    pub fn take_undrawn(&mut self) -> Undrawn {
+        std::mem::take(&mut self.undrawn)
     }
 
     /// Quad layers need RGBA8 sRGB swapchains (the format panels are
@@ -522,7 +545,10 @@ impl XrSession {
     }
 
     /// Releases the images and submits the projection layer, then `quads`
-    /// on top of it in order.
+    /// on top of it in order. A frame without [`FrameCtx::eyes`] shows the
+    /// last one's again while the app is in view: for a frame with no layers
+    /// SteamVR shows a picture of its own, over passthrough too, and hides
+    /// the quads, so a single one flashed everything black.
     pub fn end_frame(&mut self, ctx: FrameCtx, quads: &[QuadSubmit]) -> Result<()> {
         let time = ctx.state.predicted_display_time;
         for q in self.quads.values_mut() {
@@ -534,19 +560,27 @@ impl XrSession {
                 q.ready = true;
             }
         }
-        // Drawn this frame, or shown again as drawn for the views then: the
-        // runtime turns them to where the head is now.
-        let shown = if ctx.targets.is_some() {
+        if ctx.targets.is_some() {
             for e in &mut self.eyes {
                 e.swapchain.release_image().ctx("xrReleaseSwapchainImage")?;
             }
-            self.drawn_views = Some(ctx.views.clone());
-            ctx.views
-        } else if ctx.eyes.is_some()
-            && let Some(views) = &self.drawn_views
-        {
-            views.clone()
-        } else {
+            self.drawn_views = Some(ctx.views);
+        }
+        let in_view = matches!(
+            self.state,
+            xr::SessionState::VISIBLE | xr::SessionState::FOCUSED
+        );
+        if ctx.eyes.is_some() {
+            self.shown_quads.clear();
+            self.shown_quads.extend_from_slice(quads);
+        }
+        // Drawn this frame, or shown again as drawn for the views then: the
+        // runtime turns them to where the head is now.
+        let Some(shown) = self
+            .drawn_views
+            .as_ref()
+            .filter(|_| ctx.eyes.is_some() || in_view)
+        else {
             return self
                 .stream
                 .end(time, self.blend_mode, &[])
@@ -582,7 +616,8 @@ impl XrSession {
             .layer_flags(flags)
             .space(&self.space)
             .views(&views);
-        let quad_layers: Vec<xr::CompositionLayerQuad<xr::Vulkan>> = quads
+        let quad_layers: Vec<xr::CompositionLayerQuad<xr::Vulkan>> = self
+            .shown_quads
             .iter()
             .filter_map(|s| {
                 let q = self.quads.get(&s.key).filter(|q| q.ready)?;
