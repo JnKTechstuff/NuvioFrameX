@@ -381,6 +381,9 @@ impl Player {
         if info.video.is_none() && info.audio.is_none() {
             return Err(Error::NoStream("video or audio"));
         }
+        if let Some(net) = &net {
+            net.set_playing();
+        }
         let tracks = tracks(&info);
         // Decoders are opened here so errors surface from open().
         let decoder = |stream: Option<usize>| {

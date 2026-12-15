@@ -322,6 +322,7 @@ fn dlna_config(base: &str) -> DlnaConfig {
         location: format!("{base}/description"),
         control_url: Some(format!("{base}/control")),
         service_type: None,
+        parallel_downloads: true,
     }
 }
 

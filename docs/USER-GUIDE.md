@@ -569,14 +569,16 @@ source only. Another source on the same server, or with the same folder,
 stays open: lock it too, with the same PIN or its own, if it shows the
 same videos.
 
-**Parallel downloads:** a server's form has this switch, off to begin
-with. On, FramePlayerX downloads several parts of a video at once over
-separate connections while it plays, the way some download managers do and
-[downloading a video](#downloading-a-video) always does.
-This helps if the server limits the speed of each connection. If it
-doesn't, the switch may gain nothing, and a server on hard drives can get
-slower, because the drives have to jump between parts of the file. SMB and
-NFS shares, SFTP servers and DLNA servers don't have the switch.
+**Parallel downloads:** the form of every server and network share has this
+switch, on to begin with. While a video plays, FramePlayerX then reads
+several parts of it at once over separate connections, the way some
+download managers do. Over the headset's Wi-Fi one connection gets only
+part of the speed, and less of it while 8K plays, so very detailed videos
+stop to load less often this way. Some servers, such as one on the
+internet, can be slower with it: turn it off for a source whose videos play
+worse. A source saved before version 0.24 keeps the setting it had; SMB and
+NFS shares, SFTP servers and DLNA servers, which had none, start with it
+on.
 
 **Reports to servers** that keep watch state go out in the background and
 in order. Quitting waits a few seconds for the last ones; one the server

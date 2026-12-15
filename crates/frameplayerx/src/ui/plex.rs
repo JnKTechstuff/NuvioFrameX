@@ -249,11 +249,7 @@ pub fn form(
         } else {
             link_rows(r, f, actions);
         }
-        r.switch(
-            tr!("source-parallel-downloads"),
-            Some(tr!("source-parallel-downloads-play-desc")),
-            &mut f.parallel_downloads,
-        );
+        super::sources::parallel_downloads_row(r, f);
         super::sources::folders_library_row(r, f);
         r.content(|ui| {
             widgets::section_label(ui, tr!("plex-connection-mode"));

@@ -756,7 +756,7 @@ source-self-signed-desc = For HTTPS servers on your own network.
 # A switch on a server's form, with the description below it.
 source-parallel-downloads = Parallel downloads
 # Under Parallel downloads in a server's form: the switch is for playback.
-source-parallel-downloads-play-desc = While a video plays, downloads several parts of it at once over separate connections, like a download manager. This helps if the server limits the speed of each connection. If it doesn't, it may gain nothing, and a server on hard drives can get slower. Downloading a video to the headset always does this.
+source-parallel-downloads-on-desc = While a video plays, reads several parts of it at once over separate connections, so very detailed videos stop to load less often. Turn it off if videos from this server play worse with it on.
 # A switch on a media server's form, with the description below it.
 source-folders-library = Browse by folder
 # Folders is the name of the library it adds, as in local-folders.

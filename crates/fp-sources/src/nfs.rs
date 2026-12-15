@@ -609,6 +609,7 @@ mod imp {
     use crate::cache::{CacheOptions, CachedSource, RangeFetch};
     use crate::config::NfsConfig;
     use crate::error::{Error, Result};
+    use crate::spread::{EXTRA_CONNECTIONS, Spread};
     use fp_core::source::{ByteSource, NetCounters};
     use fp_core::sync::lock;
     use nfs3_client::nfs3_types::mount::{dirpath, mountstat3};
@@ -1394,8 +1395,14 @@ mod imp {
                 );
                 *current = None;
             }
+            let session = self.connect(self.ports()?)?;
+            *current = Some((session.clone(), Instant::now()));
+            Ok((session, false))
+        }
+
+        /// A session on a new connection.
+        fn connect(&self, ports: Ports) -> Result<Arc<Mutex<Session>>> {
             log::info!("connecting to {}", self.root);
-            let ports = self.ports()?;
             let credential = credential(&self.config);
             let root = &self.root;
             let client = run(root, async {
@@ -1406,7 +1413,7 @@ mod imp {
                     opaque_auth::default(),
                 ))
             })?;
-            let session = Arc::new(Mutex::new(Session {
+            Ok(Arc::new(Mutex::new(Session {
                 client,
                 ports,
                 credential,
@@ -1414,9 +1421,7 @@ mod imp {
                 handles: HashMap::new(),
                 rtmax: 64 * 1024,
                 broken: Arc::default(),
-            }));
-            *current = Some((session.clone(), Instant::now()));
-            Ok((session, false))
+            })))
         }
 
         /// Runs `op` with the current session. After a connection-level
@@ -1641,17 +1646,17 @@ mod imp {
                 rest: rest.to_vec(),
                 size: file.size,
                 open: Mutex::new(file),
+                spread: Spread::new(EXTRA_CONNECTIONS),
                 url,
                 net: net.clone(),
             };
             if bulk {
                 return Ok(Arc::new(crate::bulk::BulkSource::new(fetcher, None)));
             }
-            Ok(Arc::new(CachedSource::counted(
-                fetcher,
-                &CacheOptions::default(),
-                net,
-            )))
+            // A connection carries one request at a time, so without its own
+            // ones a file has no use for several.
+            let options = CacheOptions::for_downloads(self.config.parallel_downloads);
+            Ok(Arc::new(CachedSource::counted(fetcher, &options, net)))
         }
     }
 
@@ -1690,6 +1695,20 @@ mod imp {
             })
         }
 
+        /// The same file on a connection of its own: a handle holds on any.
+        fn apart(&self, client: &Client) -> Result<OpenFile> {
+            let (ports, rtmax) = {
+                let s = lock(&self.session);
+                (s.ports, s.rtmax)
+            };
+            let session = client.connect(ports)?;
+            lock(&session).rtmax = rtmax;
+            Ok(OpenFile {
+                session,
+                ..self.clone()
+            })
+        }
+
         /// Reads `len` bytes at `offset`, fewer only at the end of the file.
         fn read(&self, offset: u64, len: usize, url: &str) -> Result<Vec<u8>> {
             let mut out = Vec::with_capacity(len);
@@ -1717,7 +1736,9 @@ mod imp {
         client: Arc<Client>,
         export: Vec<String>,
         rest: Vec<String>,
+        /// On the source's connection.
         open: Mutex<OpenFile>,
+        spread: Spread<OpenFile>,
         size: u64,
         url: String,
         net: Arc<NetCounters>,
@@ -1743,13 +1764,9 @@ mod imp {
             *open = fresh.clone();
             Ok(fresh)
         }
-    }
 
-    impl RangeFetch for NfsFetcher {
-        fn fetch(&self, offset: u64, len: usize) -> io::Result<Vec<u8>> {
-            if offset >= self.size {
-                return Ok(Vec::new());
-            }
+        /// Reads on the source's connection.
+        fn read(&self, offset: u64, len: usize) -> Result<Vec<u8>> {
             let open = lock(&self.open).clone();
             match open.read(offset, len, &self.url) {
                 Ok(data) => Ok(data),
@@ -1759,13 +1776,36 @@ mod imp {
                     // playback: reconnect and read again, once.
                     log::warn!("{e} at {offset}; reconnecting");
                     let fresh = self.reopen(&open)?;
-                    Ok(fresh.read(offset, len, &self.url)?)
+                    fresh.read(offset, len, &self.url)
                 }
             }
+        }
+    }
+
+    impl RangeFetch for NfsFetcher {
+        fn fetch(&self, offset: u64, len: usize) -> io::Result<Vec<u8>> {
+            if offset >= self.size {
+                return Ok(Vec::new());
+            }
+            if !self.net.playing() {
+                return Ok(self.read(offset, len)?);
+            }
+            Ok(self.spread.read(
+                || {
+                    let open = lock(&self.open).clone();
+                    open.apart(&self.client)
+                },
+                |own| own.read(offset, len, &self.url),
+                || self.read(offset, len),
+            )?)
         }
 
         fn size(&self) -> Option<u64> {
             Some(self.size)
+        }
+
+        fn overlaps(&self) -> bool {
+            true
         }
 
         fn describe(&self) -> String {
@@ -1787,6 +1827,7 @@ mod tests {
             export: "/volume1/videos".into(),
             uid: Some(1000),
             gid: Some(100),
+            parallel_downloads: true,
         }
     }
 
