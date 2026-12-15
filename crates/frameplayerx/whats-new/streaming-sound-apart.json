@@ -1,0 +1,9 @@
+{
+  "kind": "perf",
+  "en": "Streamed videos whose sound is stored apart from the picture, as in some MP4s, play smoothly now instead of stuttering, and use less of your connection.",
+  "de": "Gestreamte Videos, deren Ton getrennt vom Bild gespeichert ist, wie bei manchen MP4-Dateien, laufen jetzt flüssig statt zu ruckeln und brauchen weniger von Ihrer Verbindung.",
+  "es": "Los vídeos en streaming cuyo sonido está guardado aparte de la imagen, como en algunos MP4, ahora se reproducen con fluidez en vez de entrecortarse, y gastan menos de tu conexión.",
+  "fr": "Les vidéos en streaming dont le son est stocké à part de l’image, comme dans certains MP4, sont maintenant fluides au lieu de saccader, et consomment moins de votre connexion.",
+  "ja": "一部の MP4 のように音声が映像と離れて保存されている動画を、ストリーミングでもカクつかずになめらかに再生できるようになり、通信量も減りました。",
+  "zh-CN": "声音与画面分开存储的视频（如部分 MP4）在串流播放时不再卡顿，播放流畅，占用的网络流量也更少。"
+}
