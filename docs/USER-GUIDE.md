@@ -1102,10 +1102,18 @@ and its format. Pick one and it plays at once; a long list scrolls. Press
 the pill again, or point off the lists and press, to close it. A video
 without sound has no audio list.
 
-What you pick there is kept with the video: it opens with the same audio
-track or subtitles next time, while they are still there. Only what you
-picked is kept, so a video whose subtitles you never changed follows
-**Subtitles** above, even after you change it.
+When a file has more than one video track, such as other camera angles or a
+black-and-white version, the pill names the one playing before the audio,
+and a **Video** list comes before the audio tracks: each by its title, with
+its codec and size, and 3D or HDR when it is. Pick one and the video opens
+again on it, where you were, in that track's own format unless you picked
+[one by hand](#changing-the-format). While a server transcodes the video,
+it chooses the track, so there is no list.
+
+What you pick there is kept with the video: it opens with the same video
+track, audio track or subtitles next time, while they are still there. Only
+what you picked is kept, so a video whose subtitles you never changed
+follows **Subtitles** above, even after you change it.
 
 When the sound or the subtitles are out of step with the picture, press
 **Timing** over their list. In the list's place it shows how far the

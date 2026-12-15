@@ -294,6 +294,9 @@ pub enum Action {
     AddBookmark,
     /// Removes the viewer's bookmark at this index in the playback's markers.
     RemoveBookmark(usize),
+    /// Plays this video stream of the file from where it is, and keeps it as
+    /// this video's pick.
+    SelectVideo(usize),
     /// Plays this audio stream, and keeps it as this video's pick.
     SelectAudio(usize),
     SelectSourceAudio(String),

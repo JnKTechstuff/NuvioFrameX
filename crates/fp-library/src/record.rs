@@ -193,15 +193,18 @@ pub struct MediaRecord {
     /// What its source says about it (Jellyfin's overview, a scene's
     /// description).
     pub description: Option<String>,
-    /// The audio and subtitles picked while it played.
+    /// The video track, audio and subtitles picked while it played.
     pub tracks: PickedTracks,
 }
 
-/// The audio and subtitles picked for a video, which it plays with again
-/// when it opens (while they are still there), and how far any of its
-/// tracks is moved in time. What wasn't picked follows the settings.
+/// The video track, audio and subtitles picked for a video, which it plays
+/// with again when it opens (while they are still there), and how far any of
+/// its tracks is moved in time. What wasn't picked follows the settings.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PickedTracks {
+    /// The video stream, by index.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video: Option<usize>,
     /// The audio stream, by index.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio: Option<usize>,

@@ -1103,8 +1103,8 @@ fn tracks_label(pb: &crate::playback::Playback, language: &str) -> String {
     format!("{}   {}", parts.join("      "), icons::CARET_UP)
 }
 
-/// What the pill names of a section, cut short when long: a long subtitle
-/// file name would leave no room for the rest.
+/// What the pill names of a section, cut short when long: a long video
+/// title or subtitle file name would leave no room for the rest.
 fn pill_value(value: &str) -> String {
     const MOST: usize = 16;
     if value.chars().count() <= MOST {
@@ -1143,13 +1143,8 @@ fn tracks_pill(ui: &mut egui::Ui, label: &str, open: bool) -> egui::Response {
     resp
 }
 
-/// Short summary label and detailed tooltip for a video stream.
-/// `hardware_on` is the hardware decoding setting.
-pub(crate) fn stream_info_labels(
-    v: &fp_media::StreamInfo,
-    st: &fp_media::Stats,
-    hardware_on: bool,
-) -> (String, String) {
+/// A video stream's codec, as the player names it.
+pub(crate) fn video_codec(v: &fp_media::StreamInfo) -> String {
     let codec = match v.codec.as_str() {
         "hevc" => "HEVC",
         "h264" => "H.264",
@@ -1158,13 +1153,33 @@ pub(crate) fn stream_info_labels(
         c => c,
     };
     // 3D Blu-ray and spatial video: a second view, decoded side by side.
-    let codec = if v.mvc {
+    if v.mvc {
         format!("{codec} MVC")
     } else if v.mv_hevc {
         "MV-HEVC".to_string()
     } else {
         codec.to_string()
-    };
+    }
+}
+
+/// A video stream's width and height, an eye's where the two decode side by
+/// side.
+pub(crate) fn video_size(v: &fp_media::StreamInfo) -> (u32, u32) {
+    if v.mvc || v.mv_hevc || v.frame_sequential {
+        (v.width / 2, v.height)
+    } else {
+        (v.width, v.height)
+    }
+}
+
+/// Short summary label and detailed tooltip for a video stream.
+/// `hardware_on` is the hardware decoding setting.
+pub(crate) fn stream_info_labels(
+    v: &fp_media::StreamInfo,
+    st: &fp_media::Stats,
+    hardware_on: bool,
+) -> (String, String) {
+    let codec = video_codec(v);
     let hw = if st.hardware { "HW" } else { "SW" };
     let bits = if v.bit_depth > 8 {
         format!(" {}-bit", v.bit_depth)
@@ -1180,11 +1195,11 @@ pub(crate) fn stream_info_labels(
     } else {
         format!("{} ({}-bit {chroma})", v.pixel_format, v.bit_depth)
     };
-    let size = if v.mvc || v.mv_hevc || v.frame_sequential {
-        let (w, h) = (v.width / 2, v.height);
+    let (w, h) = video_size(v);
+    let size = if w < v.width {
         tr!("player-size-per-eye", width = w, height = h)
     } else {
-        format!("{}×{}", v.width, v.height)
+        format!("{w}×{h}")
     };
     let fps = format!("{:.2}", v.fps);
     let tooltip = tr!(
@@ -2799,6 +2814,7 @@ pub(super) const VIEW_WIDTH: f32 = 2.0 * COLUMN_WIDTH + 3.0 * TRACK_PAD;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Section {
     Quality,
+    Video,
     Audio,
     Subtitles,
 }
@@ -2807,6 +2823,7 @@ impl Section {
     fn icon(self) -> &'static str {
         match self {
             Section::Quality => icons::GAUGE,
+            Section::Video => icons::FILM_STRIP,
             Section::Audio => icons::SPEAKER_HIGH,
             Section::Subtitles => icons::SUBTITLES,
         }
@@ -2819,6 +2836,7 @@ struct Choices<'a> {
     pb: &'a crate::playback::Playback,
     /// The server's tracks stand for the file's while it transcodes (Plex).
     server_tracks: bool,
+    videos: Vec<crate::subtitles::VideoRow>,
     audio: Vec<&'a fp_media::StreamInfo>,
     subtitles: Vec<crate::subtitles::Row>,
 }
@@ -2829,6 +2847,7 @@ impl<'a> Choices<'a> {
         Choices {
             pb,
             server_tracks: pb.transcoding.is_some() && !pb.source_tracks.is_empty(),
+            videos: crate::subtitles::video_rows(info),
             audio: info.audio_streams().collect(),
             subtitles: crate::subtitles::rows(language, info, &pb.subtitle_files),
         }
@@ -2840,12 +2859,14 @@ impl<'a> Choices<'a> {
     }
 
     /// The sections with something to do in them: Quality when the server
-    /// can transcode the video, Audio when it has sound (whose timing can
-    /// move), and Subtitles always (they can be found for any video).
+    /// can transcode the video, Video with more than one video track, Audio
+    /// when it has sound (whose timing can move), and Subtitles always (they
+    /// can be found for any video).
     fn sections(&self) -> Vec<Section> {
         let audio = !self.audio.is_empty() || self.server_audio().next().is_some();
         [
             (Section::Quality, !self.pb.targets.is_empty()),
+            (Section::Video, !self.videos.is_empty()),
             (Section::Audio, audio),
             (Section::Subtitles, true),
         ]
@@ -2864,6 +2885,11 @@ impl<'a> Choices<'a> {
                 (None, Quality::Original) => tr!("tracks-quality-original").into(),
                 (None, _) => tr!("tracks-quality-automatic").into(),
             },
+            Section::Video => self
+                .videos
+                .iter()
+                .find(|v| Some(v.stream) == pb.player.info().video)
+                .map_or_else(off, |v| v.title.clone()),
             Section::Audio if self.server_tracks => {
                 let picked = pb.request.source_audio.as_deref();
                 self.server_audio()
@@ -2952,6 +2978,7 @@ pub fn tracks_panel(ctx: &egui::Context, v: &mut View) {
         .iter()
         .map(|section| match section {
             Section::Quality => 2 + pb.targets.len(),
+            Section::Video => choices.videos.len(),
             Section::Audio => {
                 let tracks = if server_tracks {
                     choices.server_audio().count()
@@ -2997,6 +3024,7 @@ pub fn tracks_panel(ctx: &egui::Context, v: &mut View) {
                 x += w + TRACK_PAD;
                 match section {
                     Section::Quality => quality_list(ui, rect, pb, actions),
+                    Section::Video => video_list(ui, rect, &choices.videos, pb, actions),
                     Section::Audio => {
                         if audio_list(ui, rect, &choices, timing_open, stacked, actions) {
                             pressed = Some(TrackKind::Audio);
@@ -3639,6 +3667,37 @@ fn step_text(step_ms: i32) -> String {
 fn seconds(ms: u32) -> String {
     let s = format!("{}.{:03}", ms / 1000, ms % 1000);
     s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// The Video list: the file's video tracks. Picking one plays it from where
+/// the video is.
+fn video_list(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    videos: &[crate::subtitles::VideoRow],
+    pb: &crate::playback::Playback,
+    actions: &mut Vec<Action>,
+) {
+    let playing = pb.player.info().video;
+    track_list(
+        ui,
+        rect,
+        tr!("tracks-video"),
+        &pb.title,
+        |_| false,
+        |ui, fresh| {
+            for v in videos {
+                let on = playing == Some(v.stream);
+                let row = track_row(ui, &v.title, &v.detail, on);
+                if on && fresh {
+                    row.scroll_to_me(Some(Align::Center));
+                }
+                if row.clicked() && !on {
+                    actions.push(Action::SelectVideo(v.stream));
+                }
+            }
+        },
+    );
 }
 
 /// The Quality list: Automatic, Original, then the heights the server can

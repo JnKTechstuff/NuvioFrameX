@@ -346,10 +346,11 @@ pub struct Player {
     fonts: Arc<Vec<crate::ass::Font>>,
 }
 
-/// The streams a video starts with: an audio stream in place of the file's
-/// own choice, and the embedded subtitles to show.
+/// The streams a video starts with: a video or audio stream in place of the
+/// file's own choice, and the embedded subtitles to show.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Tracks {
+    pub video: Option<usize>,
     pub audio: Option<usize>,
     pub subtitle: Option<usize>,
 }
@@ -381,6 +382,27 @@ impl Player {
             return Err(Error::NoStream("video or audio"));
         }
         let tracks = tracks(&info);
+        // Decoders are opened here so errors surface from open().
+        let decoder = |stream: Option<usize>| {
+            stream
+                .map(|i| Decoder::open(&input, i, config.hw_decode))
+                .transpose()
+        };
+        let own = info.video;
+        info.pick_video(tracks.video);
+        let video_dec = match decoder(info.video) {
+            // A pick that can't play is kept with the video all the same,
+            // which would then never open again.
+            Err(e) if info.video != own => {
+                log::warn!("video stream {:?}: {e}; playing {own:?}", info.video);
+                info.pick_video(own);
+                decoder(own)?
+            }
+            opened => opened?,
+        };
+        if let Some(i) = info.video {
+            input.play_video(i);
+        }
         let audio_stream = tracks
             .audio
             .filter(|i| info.audio_streams().any(|s| s.index == *i))
@@ -439,20 +461,15 @@ impl Player {
             seekable: config.timeline.as_ref().is_none_or(|t| t.restart.is_some()),
         });
 
-        // Decoders are opened here so errors surface from open().
-        let video_dec = match info.video {
-            Some(i) => {
-                let mut d = Decoder::open(&input, i, config.hw_decode)?;
-                // Its frames go to the renderer alone.
-                d.share_frames();
-                #[cfg(test)]
-                if config.check_annexb {
-                    d.enable_annexb_check(&input, i);
-                }
-                Some(d)
+        let video_dec = video_dec.map(|mut d| {
+            // Its frames go to the renderer alone.
+            d.share_frames();
+            #[cfg(test)]
+            if let Some(i) = info.video.filter(|_| config.check_annexb) {
+                d.enable_annexb_check(&input, i);
             }
-            None => None,
-        };
+            d
+        });
         if let Some(d) = &video_dec {
             let mut st = shared.stats();
             st.video_decoder = d.name.clone();
@@ -3091,5 +3108,43 @@ mod tests {
         // The hole runs from 2 s to the end: those 38 s were skipped.
         let skipped = p.stats().damaged_skipped;
         assert!((skipped - 38.0).abs() < 0.5, "skipped {skipped:.3} s");
+    }
+
+    /// Opens `src`, two_videos.mkv, with video stream `video` picked.
+    fn open_video(src: Arc<dyn ByteSource>, video: usize) -> Player {
+        Player::open(src, "two_videos.mkv", cfg(), |_| Tracks {
+            video: Some(video),
+            ..Tracks::default()
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn a_picked_video_track_plays_and_skips() {
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/two_videos.mkv");
+        let src = Arc::new(FileSource::open(&path).unwrap());
+        for (video, size) in [(0, (160, 90)), (1, (128, 64))] {
+            let p = open_video(src.clone(), video);
+            assert_eq!(p.info().video, Some(video));
+            let sized = |f: Option<&Arc<VideoFrame>>| f.map(|f| (f.width, f.height));
+            run(&p, 5.0, |_, f| f.is_some());
+            assert_eq!(sized(p.current_frame().as_ref()), Some(size));
+            p.seek(1.5, true);
+            run(&p, 5.0, |_, f| f.is_some_and(|f| f.pts >= 1.45));
+            let f = p.current_frame();
+            assert_eq!(sized(f.as_ref()), Some(size), "after a skip");
+            assert!(f.is_some_and(|f| f.pts >= 1.45), "{:?}", p.error());
+        }
+    }
+
+    #[test]
+    fn a_picked_video_track_without_a_decoder_leaves_the_files_own() {
+        let src = crate::info::tests::patched("two_videos.mkv", b"V_VP9", 2, b"XXX");
+        let p = open_video(src, 1);
+        assert_eq!(p.info().video_streams().count(), 2);
+        assert_eq!(p.info().video, Some(0));
+        run(&p, 5.0, |_, f| f.is_some());
+        assert_eq!(p.current_frame().map(|f| f.width), Some(160));
     }
 }

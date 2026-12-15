@@ -5,6 +5,7 @@ use fp_core::format::{StereoLayout, VideoFormat};
 use fp_core::language::Tag;
 use fp_core::source::SubtitleFile;
 use fp_library::PickedSubtitles;
+use fp_media::info::Transfer;
 use fp_media::subtitle::SubBitmap;
 use fp_media::{MediaInfo, StreamInfo};
 use fp_sources::urlutil::last_segment;
@@ -218,6 +219,54 @@ fn named(s: &StreamInfo) -> Option<String> {
         .code
         .and_then(crate::ui::language_name)
         .or_else(|| s.title.clone())
+}
+
+/// A video track as the picker lists it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct VideoRow {
+    pub stream: usize,
+    pub title: String,
+    pub detail: String,
+}
+
+/// The video tracks the file gives to choose from, labelled; none when it
+/// has only one. The name is the track's title, else its language, else its
+/// place in the list; a language all the tracks share says nothing.
+pub fn video_rows(info: &MediaInfo) -> Vec<VideoRow> {
+    let tracks: Vec<&StreamInfo> = info.video_streams().collect();
+    if tracks.len() < 2 {
+        return Vec::new();
+    }
+    let code = |s: &StreamInfo| Tag::parse(s.language.as_deref().unwrap_or("")).code;
+    let languages_differ = tracks.iter().any(|s| code(s) != code(tracks[0]));
+    (1..)
+        .zip(&tracks)
+        .map(|(number, s)| {
+            let language = code(s)
+                .filter(|_| languages_differ)
+                .and_then(crate::ui::language_name);
+            let titled = s.title.clone().filter(|t| !t.trim().is_empty());
+            let mut names = titled.into_iter().chain(language);
+            let title = names
+                .next()
+                .unwrap_or_else(|| tr!("tracks-video-track", number = number));
+            let (width, height) = crate::ui::player::video_size(s);
+            let mut detail: Vec<String> = names.collect();
+            detail.push(crate::ui::player::video_codec(s));
+            detail.push(format!("{width}×{height}"));
+            if s.hints.stereo.is_some_and(|l| l != StereoLayout::Mono) {
+                detail.push("3D".into());
+            }
+            if s.transfer != Transfer::Sdr {
+                detail.push("HDR".into());
+            }
+            VideoRow {
+                stream: s.index,
+                title,
+                detail: detail.join(" · "),
+            }
+        })
+        .collect()
 }
 
 /// What tells an embedded subtitle stream apart besides its name.
@@ -454,6 +503,7 @@ mod tests {
             mvc: false,
             mv_hevc: false,
             frame_sequential: false,
+            hints: Default::default(),
             sample_rate: 0,
             channels: 0,
             ambisonic: false,
@@ -495,6 +545,58 @@ mod tests {
     }
 
     use SubtitleMode::{Always, Automatic, Off};
+
+    #[test]
+    fn video_tracks_are_named_by_what_tells_them_apart() {
+        let track = |index, title: Option<&str>, language| StreamInfo {
+            codec: "hevc".into(),
+            title: title.map(str::to_string),
+            width: 3840,
+            height: 1600,
+            ..stream(index, StreamKind::Video, language)
+        };
+        let rows = |streams: Vec<StreamInfo>| -> Vec<(usize, String, String)> {
+            let mut info = video(None, Vec::new());
+            info.streams = streams;
+            video_rows(&info)
+                .into_iter()
+                .map(|r| (r.stream, r.title, r.detail))
+                .collect()
+        };
+        let row = |i, title: &str, detail: &str| (i, title.to_string(), detail.to_string());
+        assert_eq!(rows(vec![track(0, Some("Film"), None)]), [], "no choice");
+        let eng = Some("eng");
+        assert_eq!(
+            rows(vec![track(0, None, eng), track(2, None, eng)]),
+            [
+                row(0, "Track 1", "HEVC · 3840×1600"),
+                row(2, "Track 2", "HEVC · 3840×1600"),
+            ],
+            "a shared language says nothing"
+        );
+        assert_eq!(
+            rows(vec![
+                track(0, None, eng),
+                track(1, Some("Titles"), Some("jpn"))
+            ]),
+            [
+                row(0, "English", "HEVC · 3840×1600"),
+                row(1, "Titles", "Japanese · HEVC · 3840×1600"),
+            ]
+        );
+        let mut hdr = track(0, Some("2D"), None);
+        hdr.transfer = Transfer::Pq;
+        let mut packed = track(1, Some("3D"), None);
+        (packed.width, packed.mv_hevc) = (7680, true);
+        packed.hints.stereo = Some(StereoLayout::SideBySide);
+        assert_eq!(
+            rows(vec![hdr, packed]),
+            [
+                row(0, "2D", "HEVC · 3840×1600 · HDR"),
+                row(1, "3D", "MV-HEVC · 3840×1600 · 3D"),
+            ]
+        );
+    }
 
     #[test]
     fn subtitles_turn_off_and_back_on() {

@@ -67,6 +67,7 @@ impl App {
                     self.services.opener.clone(),
                     playback.request.source_id.clone(),
                     playback.request.location.clone(),
+                    playback.player.info().video,
                 ));
             }
             if let Some(preview) = playback.trickplay.as_mut() {

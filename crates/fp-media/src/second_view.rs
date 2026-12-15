@@ -11,6 +11,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// Blu-ray's PIDs for MVC's base view and second view.
 pub(crate) const BASE_PID: i32 = 0x1011;
 pub(crate) const SECOND_PID: i32 = 0x1012;
+/// Ultra HD Blu-ray's PID for Dolby Vision's enhancement layer, whose base
+/// layer has [`BASE_PID`].
+pub(crate) const ENHANCEMENT_PID: i32 = 0x1015;
 
 const CHUNK: u64 = 1 << 20;
 /// How far apart (90 kHz ticks) the unit wanted and the one at hand may be

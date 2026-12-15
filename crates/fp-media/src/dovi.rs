@@ -352,11 +352,29 @@ fn signed16(v: u32) -> f32 {
 /// encodes), its Dolby Vision configuration does: RPUs and a base layer
 /// compatible with nothing else.
 pub(crate) fn ipt_stream(par: &ff::AVCodecParameters) -> bool {
-    if par.color_space == ff::AVCOL_SPC_IPT_C2 {
-        return true;
-    }
+    par.color_space == ff::AVCOL_SPC_IPT_C2
+        || configuration(par).is_some_and(|c| c.rpu && c.compatible_with == 0)
+}
+
+/// Whether a stream is the enhancement layer of dual-layer Dolby Vision,
+/// its base layer in a stream of its own.
+pub(crate) fn enhancement_layer(par: &ff::AVCodecParameters) -> bool {
+    configuration(par).is_some_and(|c| c.enhancement && !c.base)
+}
+
+/// What a stream's Dolby Vision configuration says it holds.
+struct Configuration {
+    rpu: bool,
+    enhancement: bool,
+    base: bool,
+    /// What else its base layer shows right as; 0 is nothing.
+    compatible_with: u8,
+}
+
+fn configuration(par: &ff::AVCodecParameters) -> Option<Configuration> {
     // SAFETY: the parameters' side data; an AVDOVIDecoderConfigurationRecord
-    // has rpu_present_flag at byte 4 and dv_bl_signal_compatibility_id at 7.
+    // has rpu_present_flag, el_present_flag, bl_present_flag and
+    // dv_bl_signal_compatibility_id at bytes 4 to 7.
     unsafe {
         let sd = ff::av_packet_side_data_get(
             par.coded_side_data,
@@ -364,10 +382,15 @@ pub(crate) fn ipt_stream(par: &ff::AVCodecParameters) -> bool {
             ff::AV_PKT_DATA_DOVI_CONF,
         );
         if sd.is_null() || (*sd).data.is_null() || (*sd).size < 8 {
-            return false;
+            return None;
         }
         let record = std::slice::from_raw_parts((*sd).data, 8);
-        record[4] == 1 && record[7] == 0
+        Some(Configuration {
+            rpu: record[4] == 1,
+            enhancement: record[5] == 1,
+            base: record[6] == 1,
+            compatible_with: record[7],
+        })
     }
 }
 
@@ -506,6 +529,24 @@ mod tests {
             // SAFETY: parameters of ours, freed after.
             unsafe {
                 assert_eq!(ipt_stream(&*p), ipt, "{color_space} {record:?}");
+                ff::avcodec_parameters_free(&mut p);
+            }
+        }
+    }
+
+    #[test]
+    fn an_enhancement_layer_is_known_by_its_configuration() {
+        // Version, profile and level, then RPU, enhancement layer and base
+        // layer present, and what the base layer is compatible with.
+        for (record, layer) in [
+            ([1, 0, 7, 6, 1, 1, 0, 6], true),
+            ([1, 0, 7, 6, 1, 1, 1, 6], false),
+            ([1, 0, 8, 6, 1, 0, 1, 1], false),
+        ] {
+            let mut p = params(ff::AVCOL_SPC_UNSPECIFIED, Some(record));
+            // SAFETY: allocated above, freed once.
+            unsafe {
+                assert_eq!(enhancement_layer(&*p), layer, "{record:?}");
                 ff::avcodec_parameters_free(&mut p);
             }
         }
