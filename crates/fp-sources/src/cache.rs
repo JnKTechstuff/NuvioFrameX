@@ -180,8 +180,6 @@ struct State {
     moved: bool,
     /// Blocks the reader moved on since the last read aside.
     aside_idle: u64,
-    /// The block a reader is waiting for.
-    waiting: Option<u64>,
     /// Blocks a waiting reader fetched itself because nothing was bringing
     /// them (see [`ORPHAN_WAIT`]): a safety net that should never be needed.
     rescues: u64,
@@ -275,7 +273,6 @@ impl<F: RangeFetch> CachedSource<F> {
                     left: None,
                     moved: false,
                     aside_idle: 0,
-                    waiting: None,
                     rescues: 0,
                 }),
                 loaded: Condvar::new(),
@@ -329,9 +326,7 @@ fn request_blocks(run: u64, longest: u64) -> u64 {
 /// Blocks ready and not reached yet, up to the block a long request delivers
 /// next. Others further on are left over from before a jump.
 fn unread(st: &State, frontier: u64) -> usize {
-    // A reader waiting for a block is there, wherever it was last noted:
-    // the request bringing that block mustn't wait for room behind it.
-    let reader = st.waiting.unwrap_or(st.last_block.unwrap_or(0));
+    let reader = st.last_block.unwrap_or(0);
     st.blocks
         .iter()
         .filter(|(i, s)| **i > reader && **i < frontier && matches!(s, Slot::Ready { .. }))
@@ -521,18 +516,9 @@ impl<F: RangeFetch> Inner<F> {
                     *used = tick;
                     let data = data.clone();
                     st.stats.hits += 1;
-                    if st.waiting == Some(index) {
-                        st.waiting = None;
-                    }
                     return Ok(data);
                 }
                 Some(Slot::Loading) => {
-                    if st.waiting != Some(index) {
-                        st.waiting = Some(index);
-                        // A request may be waiting for room the reader has
-                        // in fact moved on from.
-                        self.wake.notify_all();
-                    }
                     let (next, timeout) = self
                         .loaded
                         .wait_timeout(st, ORPHAN_WAIT)
@@ -552,19 +538,11 @@ impl<F: RangeFetch> Inner<F> {
                             "{}: block {index} was left loading with no request for it; fetching it",
                             self.fetcher.describe()
                         );
-                        if st.waiting == Some(index) {
-                            st.waiting = None;
-                        }
                         st.rescues += 1;
                         break;
                     }
                 }
-                None => {
-                    if st.waiting == Some(index) {
-                        st.waiting = None;
-                    }
-                    break;
-                }
+                None => break,
             }
         }
         st.blocks.insert(index, Slot::Loading);
