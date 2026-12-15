@@ -141,6 +141,10 @@ impl LibraryConfig {
     }
 }
 
+fn on() -> bool {
+    true
+}
+
 /// An HTTP(S) autoindex server or a WebDAV share.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct HttpConfig {
@@ -156,9 +160,9 @@ pub struct HttpConfig {
     /// home NAS boxes).
     #[serde(default)]
     pub insecure_tls: bool,
-    /// Download several parts of a video at once: much faster on some
-    /// servers, slower on others, so it's off unless chosen.
-    #[serde(default)]
+    /// Read several parts of a playing video at once over separate
+    /// connections: on unless turned off, as some servers get slower.
+    #[serde(default = "on")]
     pub parallel_downloads: bool,
 }
 
@@ -179,6 +183,10 @@ pub struct DlnaConfig {
     /// `urn:schemas-upnp-org:service:ContentDirectory:1`.
     #[serde(default)]
     pub service_type: Option<String>,
+    /// Read several parts of a playing video at once over separate
+    /// connections: on unless turned off, as some servers get slower.
+    #[serde(default = "on")]
+    pub parallel_downloads: bool,
 }
 
 /// A DeoVR JSON feed or HereSphere JSON API endpoint.
@@ -195,9 +203,9 @@ pub struct FeedConfig {
     /// Accept invalid TLS certificates.
     #[serde(default)]
     pub insecure_tls: bool,
-    /// Download several parts of a video at once: much faster on some
-    /// servers, slower on others, so it's off unless chosen.
-    #[serde(default)]
+    /// Read several parts of a playing video at once over separate
+    /// connections: on unless turned off, as some servers get slower.
+    #[serde(default = "on")]
     pub parallel_downloads: bool,
     /// Highest video height to pick among the encodings a scene offers
     /// (e.g. 2880 to skip 8K files). `None` picks the best.
@@ -224,6 +232,10 @@ pub struct SmbConfig {
     /// Login; guest access when absent.
     #[serde(default)]
     pub credentials: Option<Credentials>,
+    /// Read several parts of a playing video at once over separate
+    /// connections: on unless turned off, as some servers get slower.
+    #[serde(default = "on")]
+    pub parallel_downloads: bool,
 }
 
 /// A folder on an SFTP (SSH) server.
@@ -254,6 +266,10 @@ pub struct SftpConfig {
     /// first used; a server showing another one is refused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_key: Option<String>,
+    /// Read several parts of a playing video at once over separate
+    /// connections: on unless turned off, as some servers get slower.
+    #[serde(default = "on")]
+    pub parallel_downloads: bool,
 }
 
 impl fmt::Debug for SftpConfig {
@@ -294,6 +310,10 @@ pub struct NfsConfig {
     /// Group ID sent with each request; this process's when absent.
     #[serde(default)]
     pub gid: Option<u32>,
+    /// Read several parts of a playing video at once over separate
+    /// connections: on unless turned off, as some servers get slower.
+    #[serde(default = "on")]
+    pub parallel_downloads: bool,
 }
 
 /// A Jellyfin or Emby media server (MediaBrowser API).
@@ -310,9 +330,9 @@ pub struct MediaBrowserConfig {
     /// Accept invalid TLS certificates.
     #[serde(default)]
     pub insecure_tls: bool,
-    /// Download several parts of a video at once: much faster on some
-    /// servers, slower on others, so it's off unless chosen.
-    #[serde(default)]
+    /// Read several parts of a playing video at once over separate
+    /// connections: on unless turned off, as some servers get slower.
+    #[serde(default = "on")]
     pub parallel_downloads: bool,
     /// Show a library of every library's folders, as they are on the
     /// server's disks, on the server's page.
@@ -350,9 +370,9 @@ pub struct PlexConfig {
     pub auth: Option<crate::plex::auth::PlexCredentials>,
     #[serde(default)]
     pub insecure_tls: bool,
-    /// Download several parts of a video at once: much faster on some
-    /// servers, slower on others, so it's off unless chosen.
-    #[serde(default)]
+    /// Read several parts of a playing video at once over separate
+    /// connections: on unless turned off, as some servers get slower.
+    #[serde(default = "on")]
     pub parallel_downloads: bool,
     /// Show a library of every library's folders, as they are on the
     /// server's disks, on the server's page.
@@ -683,6 +703,7 @@ mod tests {
                 share: "media".into(),
                 path: "vr".into(),
                 credentials: Some(Credentials::new("bob", "hunter2")),
+                parallel_downloads: false,
             }),
             SourceConfig::MediaBrowser(MediaBrowserConfig {
                 id: "mb".into(),
@@ -706,6 +727,7 @@ mod tests {
                 key_file: Some("/home/steamos/.ssh/desktop.ppk".into()),
                 key_passphrase: "hunter2".into(),
                 host_key: Some("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA".into()),
+                parallel_downloads: false,
             }),
         ]
     }
@@ -767,9 +789,19 @@ mod tests {
             unreachable!()
         };
         assert!(
-            !c.parallel_downloads,
-            "off for a source saved before it existed"
+            c.parallel_downloads,
+            "on for a source saved before it existed"
         );
+        let smb = |more: &str| {
+            let saved =
+                format!(r#"{{"type":"smb","id":"s","name":"S","host":"nas","share":"v"{more}}}"#);
+            match serde_json::from_str(&saved).unwrap() {
+                SourceConfig::Smb(c) => c.parallel_downloads,
+                other => panic!("{other:?}"),
+            }
+        };
+        assert!(smb(""));
+        assert!(!smb(r#","parallel_downloads":false"#), "turned off");
     }
 
     #[test]

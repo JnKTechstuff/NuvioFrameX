@@ -1183,6 +1183,7 @@ fn parallel_downloads_read_every_byte_over_http() {
     let f = HttpClient::new(parallel_blocks(Duration::from_secs(5)), None)
         .open(&url)
         .unwrap();
+    f.net().unwrap().set_playing();
     assert!(read_all(&f, 1500) == *data);
     assert!(f.stats().long_requests > 0);
     let opened = connections.load(Ordering::SeqCst);
@@ -1198,6 +1199,7 @@ fn servers_that_cap_their_ranges_are_read_in_full_with_parallel_on() {
         let f = HttpClient::new(parallel_blocks(Duration::from_secs(5)), None)
             .open(&server.url("/x.mp4"))
             .unwrap();
+        f.net().unwrap().set_playing();
         assert!(read_all(&f, 1500) == *data, "cap {cap}");
     }
 }
@@ -1221,6 +1223,7 @@ fn a_200_reply_mid_file_is_rejected_with_parallel_on() {
     let f = HttpClient::new(parallel_blocks(Duration::from_secs(5)), None)
         .open(&server.url("/x.mp4"))
         .unwrap();
+    f.net().unwrap().set_playing();
     let e = read_until_error(&f, &data);
     assert!(e.to_string().contains("range"), "{e}");
 }

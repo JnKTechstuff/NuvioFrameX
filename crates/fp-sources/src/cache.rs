@@ -31,7 +31,7 @@ const GROW_AFTER: u64 = 4;
 /// Blocks left behind the reader when a long request fills the cache: a
 /// demuxer sometimes steps back a little.
 const KEEP_BEHIND: usize = 2;
-/// Requests at once for a source with parallel downloads on.
+/// Requests at once for a source with parallel downloads on, or an SMB share.
 const PARALLEL_REQUESTS: usize = 4;
 /// Most blocks in each of those: short, so a skip leaves little behind.
 const PARALLEL_BLOCKS: u64 = 4;
@@ -64,6 +64,12 @@ pub(crate) trait RangeFetch: Send + Sync + 'static {
     /// short body can't be told from the end of the file.
     fn long_ranges(&self) -> bool {
         false
+    }
+    /// True when several requests may run at once, if asked for
+    /// ([`CacheOptions::parallel_requests`]): one block each without
+    /// [`Self::long_ranges`].
+    fn overlaps(&self) -> bool {
+        self.long_ranges()
     }
     /// Starts one request for `len` bytes at `offset`, read as they arrive.
     fn open_range(&self, _offset: u64, _len: u64) -> io::Result<RangeBody> {
@@ -103,6 +109,14 @@ impl CacheOptions {
             parallel_requests: if on { PARALLEL_REQUESTS } else { 1 },
             ..CacheOptions::default()
         }
+    }
+
+    /// The options for a source with no long requests that takes several at
+    /// once, in the file's order. One block at a time leaves the connection
+    /// idle for each request's round trip: over the Frame's Wi-Fi an SMB
+    /// share gave 29 MB/s that way, and 40 with four at once.
+    pub fn overlapping() -> CacheOptions {
+        CacheOptions::for_downloads(true)
     }
 }
 
@@ -158,8 +172,6 @@ struct State {
     /// ranges or keep failing long ones.
     longest: u64,
     closing: bool,
-    /// A run has reached [`GROW_AFTER`], so this is playback and not a probe.
-    playing: bool,
     /// Blocks held for parallel requests, released when the reader jumps.
     held: HashSet<u64>,
     /// Parallel requests running, even ones a jump has left behind.
@@ -264,7 +276,6 @@ impl<F: RangeFetch> CachedSource<F> {
                     frontier: None,
                     longest: opts.longest_request.max(1) as u64,
                     closing: false,
-                    playing: false,
                     held: HashSet::new(),
                     in_flight: 0,
                     parallel_now: parallel,
@@ -440,7 +451,6 @@ impl<F: RangeFetch> Inner<F> {
                 }
             }
             st.run += index - last.unwrap_or(index);
-            st.playing |= st.run >= GROW_AFTER;
             if st.run >= GROW_AFTER {
                 st.left = None;
             }
@@ -475,7 +485,6 @@ impl<F: RangeFetch> Inner<F> {
         st.moved = false;
         st.in_order = true;
         st.run = st.run.max(GROW_AFTER);
-        st.playing = true;
         st.jumps += 1;
         st.frontier = None;
         self.release_reserved(st);
@@ -624,8 +633,16 @@ impl<F: RangeFetch> Inner<F> {
         })
     }
 
+    /// Whether requests run in parallel for the reader now: after a jump,
+    /// only once it has read on as far as when a video opens. A skip in a
+    /// file with no index looks for its place with many small reads all over
+    /// it, and reading ahead of each made it take twice as long.
+    fn runs_parallel(&self, st: &State) -> bool {
+        self.parallel_on() && st.run >= GROW_AFTER
+    }
+
     fn parallel_on(&self) -> bool {
-        self.parallel > 1 && self.read_ahead && self.fetcher.long_ranges()
+        self.parallel > 1 && self.read_ahead && self.fetcher.overlaps() && self.net.playing()
     }
 
     /// The parallel requests to start for a reader on block `index`, once the
@@ -634,10 +651,15 @@ impl<F: RangeFetch> Inner<F> {
     /// held so a reader that gets there first waits for them.
     fn parallel_jobs(&self, st: &mut State, index: u64) -> Vec<Job> {
         let mut jobs = Vec::new();
-        if !self.parallel_on() || !st.playing {
+        if !self.runs_parallel(st) {
             return jobs;
         }
-        let want = request_blocks(st.run, st.longest.min(PARALLEL_BLOCKS));
+        let longest = if self.fetcher.long_ranges() {
+            st.longest.min(PARALLEL_BLOCKS)
+        } else {
+            1
+        };
+        let want = request_blocks(st.run, longest);
         let size = self.fetcher.size().unwrap_or(0);
         let room = self.room() as u64;
         let free = |st: &State, i: u64| {
@@ -1020,7 +1042,7 @@ fn parallel_worker<F: RangeFetch>(weak: Weak<Inner<F>>, rx: Arc<Mutex<Receiver<J
 
 impl<F: RangeFetch> CachedSource<F> {
     /// Records where the reader is going. With parallel downloads on, requests
-    /// for what follows start now, so a skip doesn't wait for its first block.
+    /// for what follows start now, not once it has the block it is at.
     /// Returns whether this read jumped, and whether it was a read aside
     /// that leaves the read-ahead where it is.
     fn note_position(&self, index: u64) -> (bool, bool) {
@@ -1069,7 +1091,7 @@ impl<F: RangeFetch> CachedSource<F> {
             return;
         }
         let mut st = lock(&inner.state);
-        if inner.parallel_on() && st.playing {
+        if inner.runs_parallel(&st) {
             let jobs = inner.parallel_jobs(&mut st, index);
             drop(st);
             self.send_parallel(jobs);
@@ -1473,6 +1495,9 @@ mod tests {
         }
         fn long_ranges(&self) -> bool {
             self.long
+        }
+        fn overlaps(&self) -> bool {
+            true
         }
         fn open_range(&self, offset: u64, len: u64) -> io::Result<RangeBody> {
             lock(&self.wire.requests).push((offset, len));
@@ -1913,6 +1938,12 @@ mod tests {
         assert_eq!(wire.dropped.load(Ordering::SeqCst), 1);
     }
 
+    /// `s` as a file open in the player.
+    fn playing(s: CachedSource<Long>) -> Arc<CachedSource<Long>> {
+        s.inner.net.set_playing();
+        Arc::new(s)
+    }
+
     fn parallel_source(bytes: u64, cap: Option<u64>, refuse_long: bool) -> LongParts {
         let d = Arc::new(data(bytes as usize));
         let wire = new_wire();
@@ -1927,7 +1958,7 @@ mod tests {
             block_size: BLOCK as usize,
             ..CacheOptions::for_downloads(true)
         };
-        (Arc::new(CachedSource::new(fetcher, &options)), wire, d)
+        (playing(CachedSource::new(fetcher, &options)), wire, d)
     }
 
     #[test]
@@ -1948,7 +1979,7 @@ mod tests {
         let st = lock(&s.inner.state);
         // Once to find the sound, and back.
         assert!(st.jumps <= 3, "{} jumps", st.jumps);
-        assert!(st.playing && st.run >= 55, "run {}", st.run);
+        assert!(st.run >= 55, "run {}", st.run);
         drop(st);
         let long = wire.requests().iter().filter(|r| r.1 > BLOCK).count();
         assert!(
@@ -1978,7 +2009,7 @@ mod tests {
             block_size: block as usize,
             ..CacheOptions::for_downloads(true)
         };
-        let s = Arc::new(CachedSource::new(fetcher, &options));
+        let s = playing(CachedSource::new(fetcher, &options));
         let done = Arc::new(AtomicUsize::new(0));
         let reader = {
             let (s, done, reads) = (s.clone(), done.clone(), reads.to_vec());
@@ -2335,6 +2366,94 @@ mod tests {
         assert!(CacheOptions::for_downloads(true).parallel_requests > 1);
     }
 
+    /// A source with no long requests that takes several at once (SMB), not
+    /// playing yet.
+    fn overlapping(bytes: u64) -> (CachedSource<Long>, Arc<Wire>, Arc<Vec<u8>>) {
+        let d = Arc::new(data(bytes as usize));
+        let wire = new_wire();
+        let fetcher = Long {
+            data: d.clone(),
+            wire: wire.clone(),
+            cap: None,
+            long: false,
+            refuse_long: true,
+        };
+        let options = CacheOptions {
+            block_size: BLOCK as usize,
+            ..CacheOptions::overlapping()
+        };
+        (CachedSource::new(fetcher, &options), wire, d)
+    }
+
+    fn overlapping_source(bytes: u64) -> LongParts {
+        let (s, wire, d) = overlapping(bytes);
+        (playing(s), wire, d)
+    }
+
+    #[test]
+    fn overlapping_requests_bring_every_byte_once_up_to_four_blocks_at_once() {
+        let (s, wire, d) = overlapping_source(200 * BLOCK);
+        wire.pace_ms.store(1, Ordering::SeqCst);
+        assert!(read_range(&s, 0, 200 * BLOCK) == *d);
+        let peak = wire.peak.load(Ordering::SeqCst);
+        assert!((3..=5).contains(&peak), "{peak} at once");
+        let mut requests = wire.requests();
+        requests.sort_unstable();
+        let once: Vec<_> = (0..200).map(|b| (b * BLOCK, BLOCK)).collect();
+        assert!(requests == once, "{requests:?}");
+        assert_eq!(s.stats().long_requests, 0);
+    }
+
+    #[test]
+    fn a_thumbnail_is_read_one_block_at_a_time_and_no_further_than_it_needs() {
+        let (s, wire, d) = overlapping(200 * BLOCK);
+        let s = Arc::new(s);
+        wire.pace_ms.store(1, Ordering::SeqCst);
+        for at in [0, 100, 50] {
+            let (from, to) = (at * BLOCK, (at + 12) * BLOCK);
+            assert!(read_range(&s, from, to) == d[from as usize..to as usize]);
+        }
+        let_it_settle();
+        assert!(wire.peak.load(Ordering::SeqCst) <= 2);
+        let requests = wire.requests().len();
+        assert!(requests <= 3 * 13, "{requests} blocks for 36");
+    }
+
+    #[test]
+    fn overlapping_requests_start_once_playing_and_soon_after_a_skip() {
+        let (s, wire, d) = overlapping_source(200 * BLOCK);
+        assert!(read_range(&s, 0, 3 * BLOCK) == d[..3 * BLOCK as usize]);
+        let_it_settle();
+        let requests = wire.requests();
+        assert!(requests.len() <= 4, "opening: {requests:?}");
+        read_range(&s, 3 * BLOCK, 20 * BLOCK);
+        let (far, to) = (150 * BLOCK, 154 * BLOCK + 100);
+        assert!(read_range(&s, far, to) == d[far as usize..to as usize]);
+        wait_until("what follows the skip is fetched", || {
+            let requests = wire.requests();
+            (155..=158).all(|b| requests.contains(&(b * BLOCK, BLOCK)))
+        });
+    }
+
+    #[test]
+    fn overlapping_requests_follow_the_pictures_past_sound_stored_apart() {
+        let (s, wire, d) = overlapping_source(400 * BLOCK);
+        wire.pace_ms.store(1, Ordering::SeqCst);
+        let (video, sound) = (200 * BLOCK, 5 * BLOCK);
+        let mut buf = [0u8; 300];
+        for step in 0..60u64 {
+            let at = video + step * BLOCK;
+            assert!(read_range(&s, at, at + BLOCK) == d[at as usize..(at + BLOCK) as usize]);
+            let a = sound + step * 200;
+            assert_eq!(s.read_at(a, &mut buf).unwrap(), buf.len());
+            assert!(buf[..] == d[a as usize..a as usize + buf.len()]);
+        }
+        let jumps = lock(&s.inner.state).jumps;
+        assert!(jumps <= 3, "{jumps} jumps");
+        let peak = wire.peak.load(Ordering::SeqCst);
+        assert!(peak >= 3, "{peak} at once");
+    }
+
     #[test]
     fn with_parallel_on_opening_stays_one_block_at_a_time() {
         let (s, wire, d) = parallel_source(200 * BLOCK, None, false);
@@ -2374,15 +2493,41 @@ mod tests {
     }
 
     #[test]
-    fn a_skip_goes_parallel_straight_away() {
+    fn a_skip_goes_parallel_once_it_reads_on() {
         let (s, wire, d) = parallel_source(200 * BLOCK, None, false);
         read_range(&s, 0, 20 * BLOCK);
-        let far = 150 * BLOCK;
-        assert!(read_range(&s, far, far + 100) == d[far as usize..far as usize + 100]);
+        let (far, to) = (150 * BLOCK, 154 * BLOCK + 100);
+        assert!(read_range(&s, far, to) == d[far as usize..to as usize]);
         wait_until("what follows the skip is fetched", || {
             let requests = wire.requests();
-            (151..=154).all(|b| requests.contains(&(b * BLOCK, BLOCK)))
+            (155..=158).all(|b| {
+                requests
+                    .iter()
+                    .any(|r| (r.0..r.0 + r.1).contains(&(b * BLOCK)))
+            })
         });
+    }
+
+    #[test]
+    fn looking_for_a_place_in_a_file_without_an_index_reads_little_ahead() {
+        for (s, wire, d) in [
+            parallel_source(400 * BLOCK, None, false),
+            overlapping_source(400 * BLOCK),
+        ] {
+            read_range(&s, 0, 20 * BLOCK);
+            let_it_settle();
+            let before = wire.requests().len();
+            // Every other read runs on into the next block.
+            let places = [200, 100, 300, 150, 250, 225, 240, 230];
+            for (i, b) in places.into_iter().enumerate() {
+                let at = b * BLOCK + if i % 2 == 0 { 7 } else { BLOCK - 400 };
+                assert!(read_range(&s, at, at + 900) == d[at as usize..at as usize + 900]);
+                let_it_settle();
+            }
+            let requests = wire.requests()[before..].to_vec();
+            assert!(requests.iter().all(|r| r.1 == BLOCK), "{requests:?}");
+            assert!(requests.len() <= 2 * places.len(), "{requests:?}");
+        }
     }
 
     #[test]

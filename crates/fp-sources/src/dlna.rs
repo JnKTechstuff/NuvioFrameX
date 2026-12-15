@@ -90,6 +90,7 @@ impl DlnaDevice {
             location: self.location.clone(),
             control_url: self.control_url.clone(),
             service_type: self.service_type.clone(),
+            parallel_downloads: true,
         }
     }
 }
@@ -621,7 +622,13 @@ impl DlnaSource {
             id: config.id.clone(),
             name: config.name.clone(),
             location: config.location.clone(),
-            client: HttpClient::new(HttpOptions::default(), None),
+            client: HttpClient::new(
+                HttpOptions {
+                    cache: crate::cache::CacheOptions::for_downloads(config.parallel_downloads),
+                    ..HttpOptions::default()
+                },
+                None,
+            ),
             control: Mutex::new(control),
             parents: Mutex::new(HashMap::new()),
             aliases: Mutex::new(HashMap::new()),
@@ -1028,6 +1035,7 @@ mod tests {
             location: "http://192.168.1.10:8200/rootDesc.xml".into(),
             control_url: None,
             service_type: None,
+            parallel_downloads: true,
         })
         .unwrap();
         assert_eq!(

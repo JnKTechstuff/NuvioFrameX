@@ -926,7 +926,7 @@ impl Default for SourceForm {
             key_files: None,
             key_locked: None,
             insecure_tls: false,
-            parallel_downloads: false,
+            parallel_downloads: true,
             folders_library: false,
             nfs_uid: String::new(),
             nfs_gid: String::new(),

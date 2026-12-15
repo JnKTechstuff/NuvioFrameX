@@ -1284,6 +1284,7 @@ mod tests {
                 location: "http://dlna.invalid/desc.xml".into(),
                 control_url: None,
                 service_type: None,
+                parallel_downloads: true,
             }),
             SourceConfig::Smb(fp_sources::SmbConfig {
                 id: "smb".into(),
@@ -1293,6 +1294,7 @@ mod tests {
                 share: "videos".into(),
                 path: String::new(),
                 credentials: None,
+                parallel_downloads: true,
             }),
             SourceConfig::Sftp(fp_sources::SftpConfig {
                 id: "sftp".into(),
@@ -1304,6 +1306,7 @@ mod tests {
                 key_file: None,
                 key_passphrase: String::new(),
                 host_key: None,
+                parallel_downloads: true,
             }),
             SourceConfig::HereSphere(fp_sources::FeedConfig {
                 id: "hs".into(),

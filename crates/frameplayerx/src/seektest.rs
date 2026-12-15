@@ -399,6 +399,9 @@ fn file_name(location: &str) -> String {
 
 /// Reads from the start as fast as `src` delivers, with no player to wait for.
 fn read_test(src: &dyn ByteSource, secs: f64) -> Result<(), String> {
+    if let Some(net) = src.net() {
+        net.set_playing();
+    }
     let mut buf = vec![0u8; 256 * 1024];
     let t = Instant::now();
     let mut at = 0;

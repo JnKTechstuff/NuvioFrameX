@@ -55,11 +55,23 @@ pub struct NetCounters {
     pub bytes: AtomicU64,
     /// Requests that failed, and SMB connections made again.
     pub retries: AtomicU64,
+    playing: AtomicBool,
     awaiting_first_read: AtomicBool,
     first_read_ms: AtomicU64,
 }
 
 impl NetCounters {
+    /// The file is open in the player, which reads on and on. A thumbnail or
+    /// a look at its details reads a little here and there, and has no use
+    /// for several requests at once.
+    pub fn set_playing(&self) {
+        self.playing.store(true, Ordering::Relaxed);
+    }
+
+    pub fn playing(&self) -> bool {
+        self.playing.load(Ordering::Relaxed)
+    }
+
     /// A skip is starting: the next read at a new place is its first.
     pub fn expect_first_read(&self) {
         self.first_read_ms.store(0, Ordering::Relaxed);

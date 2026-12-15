@@ -268,6 +268,7 @@ fn dlna_description_browse_paging_and_read() {
         location: server.url("/desc.xml"),
         control_url: None,
         service_type: None,
+        parallel_downloads: true,
     }))
     .unwrap();
     let root = src.list(None).unwrap();

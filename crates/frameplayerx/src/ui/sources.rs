@@ -909,6 +909,7 @@ fn dlna_edit_form(ui: &mut egui::Ui, f: &mut SourceForm, id: String) -> Option<S
         r.row(tr!("source-address"), None, |ui| {
             text_field(ui, &mut f.address, address_hint(f.kind), false);
         });
+        parallel_downloads_row(r, f);
         play_all_limit_row(r, f);
     });
     ui.add_space(12.0);
@@ -967,6 +968,7 @@ fn dlna_search(
         }
     } else {
         widgets::rows(ui, |r| {
+            parallel_downloads_row(r, f);
             play_all_limit_row(r, f);
             let limit = form_play_all_limit(f);
             if let Err(e) = &limit {
@@ -987,13 +989,25 @@ fn dlna_search(
                         .inner
                         .clicked()
                     {
-                        save = Some(SourceConfig::Dlna(d.to_config(id.to_string())));
+                        save = Some(SourceConfig::Dlna(fp_sources::DlnaConfig {
+                            parallel_downloads: f.parallel_downloads,
+                            ..d.to_config(id.to_string())
+                        }));
                     }
                 });
             }
         });
     }
     save
+}
+
+/// The Parallel downloads switch of a server's form.
+pub(super) fn parallel_downloads_row(r: &mut widgets::Rows, f: &mut SourceForm) {
+    r.switch(
+        tr!("source-parallel-downloads"),
+        Some(tr!("source-parallel-downloads-on-desc")),
+        &mut f.parallel_downloads,
+    );
 }
 
 /// The form for a server or folder: where it is and how to sign in.
@@ -1055,6 +1069,7 @@ fn server_form(
             r.row(tr!("source-nfs-gid"), None, |ui| {
                 text_field(ui, &mut f.nfs_gid, &default_id(false), false);
             });
+            parallel_downloads_row(r, f);
         } else if !local {
             if is_mb && f.use_quick_connect {
                 quick_connect_rows(r, f, actions);
@@ -1080,14 +1095,10 @@ fn server_form(
                     Some(tr!("source-self-signed-desc")),
                     &mut f.insecure_tls,
                 );
-                r.switch(
-                    tr!("source-parallel-downloads"),
-                    Some(tr!("source-parallel-downloads-play-desc")),
-                    &mut f.parallel_downloads,
-                );
-                if f.kind == SourceKind::MediaBrowser {
-                    folders_library_row(r, f);
-                }
+            }
+            parallel_downloads_row(r, f);
+            if is_mb {
+                folders_library_row(r, f);
             }
         }
         if supports_play_all_limit(f.kind) {
@@ -1387,7 +1398,10 @@ pub fn edit_form(cfg: &SourceConfig) -> SourceForm {
             f.insecure_tls = c.insecure_tls;
             f.parallel_downloads = c.parallel_downloads;
         }
-        SourceConfig::Dlna(c) => f.address = c.location.clone(),
+        SourceConfig::Dlna(c) => {
+            f.address = c.location.clone();
+            f.parallel_downloads = c.parallel_downloads;
+        }
         SourceConfig::Plex(c) => {
             f.address = c.url.clone();
             f.insecure_tls = c.insecure_tls;
@@ -1408,6 +1422,7 @@ pub fn edit_form(cfg: &SourceConfig) -> SourceForm {
         SourceConfig::Smb(c) => {
             creds(&c.credentials);
             f.address = fp_sources::smb::smb_url(&c.host, c.port, &c.share, &c.path);
+            f.parallel_downloads = c.parallel_downloads;
         }
         SourceConfig::Sftp(c) => {
             creds(&c.credentials);
@@ -1418,11 +1433,13 @@ pub fn edit_form(cfg: &SourceConfig) -> SourceForm {
                 .map(|p| p.display().to_string())
                 .unwrap_or_default();
             f.key_passphrase = c.key_passphrase.clone();
+            f.parallel_downloads = c.parallel_downloads;
         }
         SourceConfig::Nfs(c) => {
             f.address = fp_sources::nfs::nfs_url(&c.host, c.port, &c.export);
             f.nfs_uid = c.uid.map(|u| u.to_string()).unwrap_or_default();
             f.nfs_gid = c.gid.map(|g| g.to_string()).unwrap_or_default();
+            f.parallel_downloads = c.parallel_downloads;
         }
         SourceConfig::MediaBrowser(c) => {
             creds(&c.credentials);
@@ -1660,6 +1677,7 @@ pub fn build_config(f: &SourceForm, id: String) -> Result<SourceConfig, String> 
                 share,
                 path,
                 credentials,
+                parallel_downloads: f.parallel_downloads,
             })
         }
         SourceKind::Sftp => {
@@ -1698,6 +1716,7 @@ pub fn build_config(f: &SourceForm, id: String) -> Result<SourceConfig, String> 
                 },
                 key_file,
                 host_key: None,
+                parallel_downloads: f.parallel_downloads,
             })
         }
         SourceKind::Nfs => {
@@ -1732,6 +1751,7 @@ pub fn build_config(f: &SourceForm, id: String) -> Result<SourceConfig, String> 
                 port: loc.port,
                 uid: id_field(&f.nfs_uid)?,
                 gid: id_field(&f.nfs_gid)?,
+                parallel_downloads: f.parallel_downloads,
             })
         }
         SourceKind::MediaBrowser => {
@@ -1776,6 +1796,7 @@ pub fn build_config(f: &SourceForm, id: String) -> Result<SourceConfig, String> 
             }
             let mut config = old.clone();
             config.name = name;
+            config.parallel_downloads = f.parallel_downloads;
             if location != old.location {
                 config.location = location;
                 config.control_url = None;
@@ -1875,6 +1896,7 @@ mod tests {
             location: "http://old.example:8200/description/".into(),
             control_url: Some("http://old.example:8200/control/content".into()),
             service_type: Some("urn:schemas-upnp-org:service:ContentDirectory:1".into()),
+            parallel_downloads: false,
         };
         let mut form = edit_form(&SourceConfig::Dlna(saved.clone()));
         assert_eq!(form.address, saved.location);
@@ -1897,6 +1919,7 @@ mod tests {
                 location: "https://new.example:8443/device.xml?instance=2".into(),
                 control_url: None,
                 service_type: None,
+                parallel_downloads: false,
             })
         );
         for address in ["", "ftp://new.example/device.xml", "http://"] {
@@ -2152,6 +2175,7 @@ mod tests {
                 share: "videos".into(),
                 path: "vr".into(),
                 credentials: creds.clone(),
+                parallel_downloads: false,
             }),
             SourceConfig::WebDav(HttpConfig {
                 id: "w".into(),

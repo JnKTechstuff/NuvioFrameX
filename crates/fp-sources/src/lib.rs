@@ -45,6 +45,8 @@ pub mod sftp;
 pub mod sidecar;
 mod sign_in;
 pub mod smb;
+#[cfg(any(feature = "smb", feature = "nfs", feature = "sftp"))]
+mod spread;
 #[cfg(test)]
 #[path = "../tests/common/mod.rs"]
 mod test_server;
