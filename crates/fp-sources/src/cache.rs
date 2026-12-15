@@ -37,6 +37,13 @@ const PARALLEL_REQUESTS: usize = 4;
 const PARALLEL_BLOCKS: u64 = 4;
 /// Requests to finish before a source that backed off tries one more at once.
 const STEP_UP_AFTER: u32 = 16;
+/// Blocks the reader moves on with no read aside before the place read aside
+/// is let go: where a file's index was read once (an MP4 with its index at the
+/// end) rather than a stream read alongside.
+const ASIDE_IDLE_BLOCKS: u64 = 8;
+/// How long a reader waits on a block before checking that something is
+/// still fetching it.
+const ORPHAN_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// Fetches byte ranges from the underlying file.
 pub(crate) trait RangeFetch: Send + Sync + 'static {
@@ -161,6 +168,23 @@ struct State {
     parallel_now: usize,
     /// Requests finished since that was last changed.
     parallel_ok: u32,
+    /// Where a second stream of reads is, apart from the one read ahead for:
+    /// the sound of a video that stores it apart from the pictures (see
+    /// [`Inner::note_position`]).
+    aside: Option<u64>,
+    /// Where the reader was before its last jump, and its run there, until
+    /// it settles where it jumped to.
+    left: Option<(u64, u64)>,
+    /// The reader moved on a block where it is read ahead for since the
+    /// stream read aside last did.
+    moved: bool,
+    /// Blocks the reader moved on since the last read aside.
+    aside_idle: u64,
+    /// The block a reader is waiting for.
+    waiting: Option<u64>,
+    /// Blocks a waiting reader fetched itself because nothing was bringing
+    /// them (see [`ORPHAN_WAIT`]): a safety net that should never be needed.
+    rescues: u64,
 }
 
 struct Inner<F: RangeFetch> {
@@ -247,6 +271,12 @@ impl<F: RangeFetch> CachedSource<F> {
                     in_flight: 0,
                     parallel_now: parallel,
                     parallel_ok: 0,
+                    aside: None,
+                    left: None,
+                    moved: false,
+                    aside_idle: 0,
+                    waiting: None,
+                    rescues: 0,
                 }),
                 loaded: Condvar::new(),
                 wake: Condvar::new(),
@@ -299,7 +329,9 @@ fn request_blocks(run: u64, longest: u64) -> u64 {
 /// Blocks ready and not reached yet, up to the block a long request delivers
 /// next. Others further on are left over from before a jump.
 fn unread(st: &State, frontier: u64) -> usize {
-    let reader = st.last_block.unwrap_or(0);
+    // A reader waiting for a block is there, wherever it was last noted:
+    // the request bringing that block mustn't wait for room behind it.
+    let reader = st.waiting.unwrap_or(st.last_block.unwrap_or(0));
     st.blocks
         .iter()
         .filter(|(i, s)| **i > reader && **i < frontier && matches!(s, Slot::Ready { .. }))
@@ -316,14 +348,20 @@ impl<F: RangeFetch> Inner<F> {
         st.tick += 1;
         let used = st.tick;
         st.blocks.insert(index, Slot::Ready { data, used });
+        // The blocks of a second stream read aside: its last and the one
+        // before, where its reads often start. They are kept on top of the
+        // cache, so they never push out what was read ahead.
+        let aside = st.aside.filter(|_| self.read_ahead);
+        let is_aside = |i: u64| aside.is_some_and(|a| i == a || i + 1 == a);
         let ready = st
             .blocks
-            .values()
-            .filter(|s| matches!(s, Slot::Ready { .. }))
+            .iter()
+            .filter(|(i, s)| matches!(s, Slot::Ready { .. }) && !is_aside(**i))
             .count();
-        if ready > self.max_blocks {
+        let limit = self.max_blocks;
+        if ready > limit {
             let reader = st.last_block.unwrap_or(0);
-            let near = self.max_blocks as u64;
+            let near = limit as u64;
             let victim = st
                 .blocks
                 .iter()
@@ -331,6 +369,7 @@ impl<F: RangeFetch> Inner<F> {
                 .filter_map(|(i, s)| match s {
                     // The block being read and those about to be go last, however long ago
                     // it landed.
+                    Slot::Ready { .. } if is_aside(*i) => None,
                     Slot::Ready { used, .. } => {
                         Some((*i >= reader && *i - reader <= near, *used, *i))
                     }
@@ -346,18 +385,78 @@ impl<F: RangeFetch> Inner<F> {
 
     /// Records where the reader went. A jump ends the run and releases what
     /// was held for the old position, before the reader could wait on it.
-    fn note_position(&self, st: &mut State, index: u64) {
+    ///
+    /// A video whose sound is stored apart from its pictures (an MP4 not
+    /// interleaved) has the demuxer step between the two for every packet,
+    /// and taking each step for a jump would throw away the read-ahead each
+    /// time. So a jump the reader comes straight back from marks where it
+    /// went as a second stream, and reads there (or a block on) are then
+    /// aside: they change nothing. Returns whether this read was aside.
+    fn note_position(&self, st: &mut State, index: u64) -> bool {
         let last = st.last_block;
+        // A demuxer that steps between two places starts each read where its
+        // packet does, often in the block before the one its last read there
+        // ended in: still the same place.
+        let near = |at: u64| index + 1 == at || index == at || index == at + 1;
+        if last.is_some_and(|l| index + 1 == l) {
+            return false;
+        }
         let in_order = last.is_some_and(|l| {
             index == l
                 || index == l + 1
                 || st.frontier.is_some_and(|f| index > l && index <= f)
                 || (index > l && st.held.contains(&index))
         });
+        if !in_order {
+            if let Some(a) = st.aside
+                && near(a)
+            {
+                st.aside = Some(index.max(a));
+                st.aside_idle = 0;
+                if index == a + 1 {
+                    if !st.moved {
+                        self.swap_streams(st, index);
+                        return false;
+                    }
+                    st.moved = false;
+                }
+                return true;
+            }
+            if let Some((before, run)) = st.left
+                && near(before)
+            {
+                // Back from a step aside: carry on where it was. What was
+                // held for read-ahead there is let go, or it would stay
+                // loading with nothing to fetch it.
+                self.release_reserved(st);
+                st.aside = last;
+                st.aside_idle = 0;
+                st.left = None;
+                st.run = run + index.saturating_sub(before);
+                st.in_order = true;
+                st.last_block = Some(index.max(before));
+                return false;
+            }
+        }
         if in_order {
+            let on = index - last.unwrap_or(index);
+            st.moved |= on > 0;
+            if st.aside.is_some() {
+                st.aside_idle += on;
+                if st.aside_idle > ASIDE_IDLE_BLOCKS {
+                    st.aside = None;
+                }
+            }
             st.run += index - last.unwrap_or(index);
             st.playing |= st.run >= GROW_AFTER;
+            if st.run >= GROW_AFTER {
+                st.left = None;
+            }
         } else {
+            // A skip leaves both places: what was read aside is learnt again
+            // where the reader lands.
+            st.aside = None;
+            st.left = last.map(|l| (l, st.run));
             st.run = 0;
             st.jumps += 1;
             st.frontier = None;
@@ -366,6 +465,29 @@ impl<F: RangeFetch> Inner<F> {
         }
         st.in_order = in_order;
         st.last_block = Some(index);
+        if st.streaming {
+            self.wake.notify_all();
+        }
+        false
+    }
+
+    /// The stream read aside moved on a block while the one read ahead for
+    /// stayed put: it is the one that needs reading ahead (the pictures,
+    /// when the sound was found first). What was fetched ahead of the other
+    /// is let go, as on a jump, but the run carries on.
+    fn swap_streams(&self, st: &mut State, index: u64) {
+        st.aside = st.last_block;
+        st.aside_idle = 0;
+        st.last_block = Some(index);
+        st.left = None;
+        st.moved = false;
+        st.in_order = true;
+        st.run = st.run.max(GROW_AFTER);
+        st.playing = true;
+        st.jumps += 1;
+        st.frontier = None;
+        self.release_reserved(st);
+        self.release_held(st);
         if st.streaming {
             self.wake.notify_all();
         }
@@ -402,12 +524,50 @@ impl<F: RangeFetch> Inner<F> {
                     *used = tick;
                     let data = data.clone();
                     st.stats.hits += 1;
+                    if st.waiting == Some(index) {
+                        st.waiting = None;
+                    }
                     return Ok(data);
                 }
                 Some(Slot::Loading) => {
-                    st = self.loaded.wait(st).unwrap_or_else(PoisonError::into_inner);
+                    if st.waiting != Some(index) {
+                        st.waiting = Some(index);
+                        // A request may be waiting for room the reader has
+                        // in fact moved on from.
+                        self.wake.notify_all();
+                    }
+                    let (next, timeout) = self
+                        .loaded
+                        .wait_timeout(st, ORPHAN_WAIT)
+                        .unwrap_or_else(PoisonError::into_inner);
+                    st = next;
+                    // Nothing that could still bring the block is running:
+                    // fetch it here. Fetching twice costs a block; waiting
+                    // on nothing would hang playback.
+                    if timeout.timed_out()
+                        && st.in_flight == 0
+                        && !st.streaming
+                        && st.reserved != Some(index)
+                        && !st.held.contains(&index)
+                        && matches!(st.blocks.get(&index), Some(Slot::Loading))
+                    {
+                        log::debug!(
+                            "{}: block {index} was left loading with no request for it; fetching it",
+                            self.fetcher.describe()
+                        );
+                        if st.waiting == Some(index) {
+                            st.waiting = None;
+                        }
+                        st.rescues += 1;
+                        break;
+                    }
                 }
-                None => break,
+                None => {
+                    if st.waiting == Some(index) {
+                        st.waiting = None;
+                    }
+                    break;
+                }
             }
         }
         st.blocks.insert(index, Slot::Loading);
@@ -884,14 +1044,20 @@ impl<F: RangeFetch> CachedSource<F> {
     /// Records where the reader is going. With parallel downloads on, requests
     /// for what follows start now, so a skip doesn't wait for its first block.
     /// Returns whether this read jumped.
-    fn note_position(&self, index: u64) -> bool {
-        let (jobs, jumped) = {
+    /// Returns whether this read jumped, and whether it was a read aside
+    /// that leaves the read-ahead where it is.
+    fn note_position(&self, index: u64) -> (bool, bool) {
+        let (jobs, jumped, aside) = {
             let mut st = lock(&self.inner.state);
-            self.inner.note_position(&mut st, index);
-            (self.inner.parallel_jobs(&mut st, index), !st.in_order)
+            if self.inner.note_position(&mut st, index) {
+                (Vec::new(), false, true)
+            } else {
+                let jobs = self.inner.parallel_jobs(&mut st, index);
+                (jobs, !st.in_order, false)
+            }
         };
         self.send_parallel(jobs);
-        jumped
+        (jumped, aside)
     }
 
     fn send_parallel(&self, jobs: Vec<Job>) {
@@ -990,7 +1156,7 @@ impl<F: RangeFetch> ByteSource for CachedSource<F> {
                 break;
             }
             let index = pos / bs;
-            let jumped = self.note_position(index);
+            let (jumped, aside) = self.note_position(index);
             let first_read = (jumped && self.inner.net.take_first_read()).then(Instant::now);
             let block = match self.inner.block(index) {
                 Ok(b) => b,
@@ -1001,7 +1167,9 @@ impl<F: RangeFetch> ByteSource for CachedSource<F> {
             if let Some(at) = first_read {
                 self.inner.net.set_first_read(at.elapsed());
             }
-            self.note_access(index);
+            if !aside {
+                self.note_access(index);
+            }
             let within = (pos - index * bs) as usize;
             if within >= block.len() {
                 break; // past the end of a short (final) block
@@ -1269,6 +1437,8 @@ mod tests {
         peak: AtomicUsize,
         /// Time each read of a request takes.
         pace_ms: AtomicUsize,
+        /// Bytes single fetches have sent.
+        fetched: AtomicUsize,
     }
 
     impl Wire {
@@ -1315,6 +1485,7 @@ mod tests {
             self.wire.leave();
             let start = (offset as usize).min(self.data.len());
             let end = (start + len).min(self.data.len());
+            self.wire.fetched.fetch_add(end - start, Ordering::SeqCst);
             Ok(self.data[start..end].to_vec())
         }
         fn size(&self) -> Option<u64> {
@@ -1412,6 +1583,7 @@ mod tests {
             active: AtomicUsize::new(0),
             peak: AtomicUsize::new(0),
             pace_ms: AtomicUsize::new(0),
+            fetched: AtomicUsize::new(0),
         })
     }
 
@@ -1693,7 +1865,7 @@ mod tests {
     }
 
     #[test]
-    fn two_alternating_readers_stay_one_block_at_a_time() {
+    fn two_alternating_readers_read_ahead_for_one_and_aside_for_the_other() {
         let (s, wire, d) = long_source(400);
         for i in 0..60u64 {
             for base in [0, 300 * BLOCK] {
@@ -1701,9 +1873,17 @@ mod tests {
                 assert!(read_range(&s, at, at + 2048) == d[at as usize..at as usize + 2048]);
             }
         }
-        assert!(wire.requests().iter().all(|r| r.1 == BLOCK));
-        assert_eq!(s.stats().long_requests, 0);
-        assert_eq!(wire.dropped.load(Ordering::SeqCst), 0);
+        // The second reads aside, a block at a time, each block once.
+        let second: Vec<_> = wire
+            .requests()
+            .into_iter()
+            .filter(|r| r.0 >= 300 * BLOCK)
+            .collect();
+        assert!(second.iter().all(|r| r.1 == BLOCK), "{second:?}");
+        let mut starts: Vec<_> = second.iter().map(|r| r.0).collect();
+        starts.dedup();
+        assert_eq!(starts.len(), second.len(), "{second:?}");
+        assert!(lock(&s.inner.state).jumps <= 2);
     }
 
     #[test]
@@ -1771,6 +1951,337 @@ mod tests {
             ..CacheOptions::for_downloads(true)
         };
         (Arc::new(CachedSource::new(fetcher, &options)), wire, d)
+    }
+
+    #[test]
+    fn sound_stored_apart_from_the_pictures_leaves_the_read_ahead_alone() {
+        let (s, wire, d) = parallel_source(400 * BLOCK, None, false);
+        let video = 200 * BLOCK;
+        let sound = 5 * BLOCK;
+        let mut buf = [0u8; 300];
+        // The demuxer steps over for a little sound for every block of
+        // pictures from the start, slowly moving on through it.
+        for step in 0..60u64 {
+            let at = video + step * BLOCK;
+            assert!(read_range(&s, at, at + BLOCK) == d[at as usize..(at + BLOCK) as usize]);
+            let a = sound + step * 200;
+            assert_eq!(s.read_at(a, &mut buf).unwrap(), buf.len());
+            assert!(buf[..] == d[a as usize..a as usize + buf.len()]);
+        }
+        let st = lock(&s.inner.state);
+        // Once to find the sound, and back.
+        assert!(st.jumps <= 3, "{} jumps", st.jumps);
+        assert!(st.playing && st.run >= 55, "run {}", st.run);
+        drop(st);
+        let long = wire.requests().iter().filter(|r| r.1 > BLOCK).count();
+        assert!(
+            long >= 4,
+            "the pictures are read ahead: {:?}",
+            wire.requests()
+        );
+        // The sound being read stays in memory.
+        let again = wire.requests().iter().filter(|r| r.0 == sound).count();
+        assert_eq!(again, 1, "{:?}", wire.requests());
+    }
+
+    /// What replaying `reads` (offset, length) against a cache with
+    /// `block`-byte blocks took: bytes of the file read, bytes over the wire,
+    /// and jumps. Fails if a read waits 10 s.
+    fn replay(reads: &[(u64, usize)], block: u64) -> (u64, u64, u64) {
+        let size = reads.iter().map(|r| r.0 + r.1 as u64).max().unwrap() + 64 * block;
+        let wire = new_wire();
+        let fetcher = Long {
+            data: Arc::new(vec![7u8; size as usize]),
+            wire: wire.clone(),
+            cap: None,
+            long: true,
+            refuse_long: false,
+        };
+        let options = CacheOptions {
+            block_size: block as usize,
+            ..CacheOptions::for_downloads(true)
+        };
+        let s = Arc::new(CachedSource::new(fetcher, &options));
+        let done = Arc::new(AtomicUsize::new(0));
+        let reader = {
+            let (s, done, reads) = (s.clone(), done.clone(), reads.to_vec());
+            std::thread::spawn(move || {
+                let mut seen = HashSet::new();
+                let mut buf = vec![0u8; reads.iter().map(|r| r.1).max().unwrap()];
+                for (off, len) in &reads {
+                    let n = s.read_at(*off, &mut buf[..*len]).unwrap();
+                    for g in off / 1024..=(off + n as u64 - 1) / 1024 {
+                        seen.insert(g);
+                    }
+                    done.fetch_add(1, Ordering::SeqCst);
+                }
+                seen.len() as u64 * 1024
+            })
+        };
+        let mut last = (0, Instant::now());
+        while !reader.is_finished() {
+            std::thread::sleep(Duration::from_millis(20));
+            let n = done.load(Ordering::SeqCst);
+            if n != last.0 {
+                last = (n, Instant::now());
+            } else if last.1.elapsed() > Duration::from_secs(10) {
+                let st = lock(&s.inner.state);
+                panic!(
+                    "stuck at read {n} {:?}: last {:?} aside {:?} left {:?} in flight {} held {:?}",
+                    reads[n], st.last_block, st.aside, st.left, st.in_flight, st.held
+                );
+            }
+        }
+        let file = reader.join().unwrap();
+        wait_until("requests finish", || {
+            let st = lock(&s.inner.state);
+            st.in_flight == 0 && !st.streaming
+        });
+        let wire_bytes =
+            wire.sent.load(Ordering::SeqCst) as u64 + wire.fetched.load(Ordering::SeqCst) as u64;
+        let st = lock(&s.inner.state);
+        // The rescue of a block left loading is only a safety net: a replay
+        // that needs it has found a block that nothing was fetching.
+        assert_eq!(
+            st.rescues, 0,
+            "blocks left loading with nothing fetching them"
+        );
+        (file, wire_bytes, st.jumps)
+    }
+
+    /// Reads as FFmpeg makes them in an MP4 whose sound is stored apart
+    /// from its pictures, scaled down from a trace of an 8K video (1 MiB
+    /// blocks, 256 KiB reads): the sound found first, then for each picture
+    /// a read there and one of the sound, each starting at its packet.
+    fn stepping_reads(steps: u64) -> Vec<(u64, usize)> {
+        let (sound, video) = (2 * BLOCK + 100, 160 * BLOCK);
+        let read = BLOCK as usize / 4;
+        let mut reads: Vec<(u64, usize)> = (0..8).map(|i| (sound + i * 4, read)).collect();
+        for step in 0..steps {
+            reads.push((video + step * 540, read));
+            reads.push((sound + 32 + step * 4, read));
+        }
+        reads
+    }
+
+    #[test]
+    fn a_demuxer_stepping_between_sound_and_pictures_fetches_each_byte_once() {
+        let (file, wire, jumps) = replay(&stepping_reads(2000), BLOCK);
+        assert!(jumps <= 4, "{jumps} jumps");
+        // What the read-ahead holds past the last read is all that comes
+        // over twice or for nothing.
+        let ahead = (PARALLEL_REQUESTS * PARALLEL_BLOCKS as usize + 2 * KEEP_BEHIND) as u64 * BLOCK;
+        assert!(
+            wire <= file + ahead,
+            "{wire} bytes over the wire for {file} read"
+        );
+    }
+
+    #[test]
+    fn coming_back_from_the_sound_lets_go_of_the_block_held_there() {
+        let (s, _, _) = long_source(400);
+        let mut st = lock(&s.inner.state);
+        let (pictures, sound) = (200, 5);
+        s.inner.note_position(&mut st, pictures);
+        // Two reads of the sound hold its next block for read-ahead.
+        s.inner.note_position(&mut st, sound);
+        s.inner.note_position(&mut st, sound);
+        assert!(s.inner.next_job(&mut st, sound).is_some());
+        s.inner.note_position(&mut st, pictures);
+        assert!(s.inner.next_job(&mut st, pictures).is_some());
+        let loading: Vec<u64> = st
+            .blocks
+            .iter()
+            .filter(|(_, b)| matches!(b, Slot::Loading))
+            .map(|(i, _)| *i)
+            .collect();
+        assert_eq!(loading, [pictures + 1]);
+    }
+
+    /// Replays a `--trace-reads` log named by FPX_TRACE with 1 MiB blocks.
+    #[test]
+    #[ignore]
+    fn replay_a_read_trace() {
+        let Ok(path) = std::env::var("FPX_TRACE") else {
+            return;
+        };
+        let reads: Vec<(u64, usize)> = std::fs::read_to_string(path)
+            .unwrap()
+            .lines()
+            .filter_map(|l| {
+                let at = l.split(" at ").nth(1)?;
+                let mut w = at.split_whitespace();
+                let off: u64 = w.next()?.parse().ok()?;
+                w.next()?;
+                let len: usize = w.next()?.parse().ok()?;
+                Some((off, len))
+            })
+            .collect();
+        let (file, wire, jumps) = replay(&reads, 1 << 20);
+        println!(
+            "{} reads, {jumps} jumps: file {} MiB, wire {} MiB ({:.2} per byte)",
+            reads.len(),
+            file >> 20,
+            wire >> 20,
+            wire as f64 / file as f64
+        );
+    }
+
+    #[test]
+    fn pictures_found_after_the_sound_take_over_the_read_ahead() {
+        let (s, wire, d) = parallel_source(400 * BLOCK, None, false);
+        let sound = 5 * BLOCK;
+        let check = |at: u64, len: usize| {
+            let mut b = vec![0u8; len];
+            assert_eq!(s.read_at(at, &mut b).unwrap(), len);
+            assert!(b[..] == d[at as usize..at as usize + len]);
+        };
+        // The sound first, enough to be read ahead for.
+        for i in 0..6 * 4 {
+            check(sound + i * BLOCK / 4, BLOCK as usize / 4);
+        }
+        // Then, as the demuxer reads: a quarter block of pictures and a
+        // little sound, the sound hardly moving on.
+        let video = 200 * BLOCK;
+        for step in 0..30 * 4u64 {
+            check(video + step * BLOCK / 4, BLOCK as usize / 4);
+            check(sound + 6 * BLOCK + step * 10, 300);
+        }
+        let st = lock(&s.inner.state);
+        assert!(
+            st.last_block.is_some_and(|l| l >= 200),
+            "{:?}",
+            st.last_block
+        );
+        drop(st);
+        let long = wire
+            .requests()
+            .iter()
+            .filter(|r| r.0 >= video && r.1 > BLOCK)
+            .count();
+        assert!(
+            long >= 3,
+            "the pictures are read ahead: {:?}",
+            wire.requests()
+        );
+    }
+
+    #[test]
+    fn reads_that_start_back_in_the_block_before_stay_in_place() {
+        // As FFmpeg reads such a file: each step over refills its buffer
+        // from the packet, so a read starts in the block before the one the
+        // last read there ended in.
+        let (s, _, d) = parallel_source(400 * BLOCK, None, false);
+        let check = |at: u64| {
+            let mut b = vec![0u8; BLOCK as usize];
+            assert_eq!(s.read_at(at, &mut b).unwrap(), b.len());
+            assert!(b[..] == d[at as usize..][..b.len()]);
+        };
+        let (sound, video) = (5 * BLOCK + BLOCK / 2, 200 * BLOCK);
+        for step in 0..120u64 {
+            check(video + step * BLOCK / 2);
+            check(sound + step * 20);
+        }
+        let st = lock(&s.inner.state);
+        assert!(st.jumps <= 4, "{} jumps", st.jumps);
+        assert!(
+            st.last_block.is_some_and(|l| l >= 200),
+            "{:?}",
+            st.last_block
+        );
+    }
+
+    #[test]
+    fn a_demuxer_stepping_between_sound_and_pictures_never_hangs() {
+        // As the demuxer reads such a file: a quarter block of pictures,
+        // then a quarter block from where the sound is, which moves on only
+        // a little each time, with the pictures now and then skipping on.
+        let (s, wire, d) = parallel_source(3000 * BLOCK, None, false);
+        wire.pace_ms.store(1, Ordering::SeqCst);
+        let (mut video, mut sound) = (500 * BLOCK, 3 * BLOCK + 300);
+        let q = BLOCK / 4;
+        for step in 0..2000u64 {
+            assert!(read_range(&s, video, video + q) == d[video as usize..][..q as usize]);
+            assert!(read_range(&s, sound, sound + q) == d[sound as usize..][..q as usize]);
+            video += q + if step % 37 == 0 { 3 * BLOCK } else { 0 };
+            sound += 9;
+        }
+    }
+
+    #[test]
+    fn a_block_left_loading_with_nothing_fetching_it_is_fetched_by_its_reader() {
+        let (s, _, d) = parallel_source(100 * BLOCK, None, false);
+        lock(&s.inner.state).blocks.insert(40, Slot::Loading);
+        let at = 40 * BLOCK;
+        assert!(read_range(&s, at, at + BLOCK) == d[at as usize..][..BLOCK as usize]);
+        assert_eq!(lock(&s.inner.state).rescues, 1, "counted as a rescue");
+    }
+
+    #[test]
+    fn an_index_at_the_end_is_let_go_once_playback_moves_on() {
+        // An MP4 with its index at the end: the start, the index, then the
+        // pictures from the start.
+        let (s, wire, d) = parallel_source(400 * BLOCK, None, false);
+        read_range(&s, 0, 100);
+        let end = 398 * BLOCK;
+        assert!(read_range(&s, end, end + 2 * BLOCK) == d[end as usize..][..2 * BLOCK as usize]);
+        let asked_at_end = |w: &Wire| w.requests().iter().filter(|r| r.0 >= end).count();
+        let before = asked_at_end(&wire);
+        assert!(read_range(&s, 0, 40 * BLOCK) == d[..40 * BLOCK as usize]);
+        let st = lock(&s.inner.state);
+        assert!(st.aside.is_none(), "the index is let go: {:?}", st.aside);
+        assert!(st.held.iter().all(|i| *i > 30), "{:?}", st.held);
+        drop(st);
+        assert_eq!(
+            asked_at_end(&wire),
+            before,
+            "nothing more is fetched at the end"
+        );
+    }
+
+    #[test]
+    fn a_skip_lets_go_of_the_sound_and_learns_it_again_where_it_lands() {
+        let (s, _, d) = parallel_source(800 * BLOCK, None, false);
+        let check = |at: u64, len: u64| {
+            assert!(read_range(&s, at, at + len) == d[at as usize..][..len as usize]);
+        };
+        let (sound, video) = (5 * BLOCK, 200 * BLOCK);
+        for step in 0..40u64 {
+            check(video + step * BLOCK / 2, BLOCK);
+            check(sound + step * 20, 300);
+        }
+        assert_eq!(lock(&s.inner.state).aside, Some(5));
+        // A skip: the pictures and the sound both move on.
+        let (sound, video) = (60 * BLOCK, 600 * BLOCK);
+        check(video, BLOCK);
+        {
+            let st = lock(&s.inner.state);
+            assert!(st.aside.is_none(), "the old sound is let go");
+            assert!(st.held.iter().all(|i| *i >= 600), "{:?}", st.held);
+        }
+        for step in 0..40u64 {
+            check(sound + step * 20, 300);
+            check(video + (step + 1) * BLOCK / 2, BLOCK);
+        }
+        let st = lock(&s.inner.state);
+        assert_eq!(st.aside, Some(60));
+        assert!(
+            st.last_block.is_some_and(|l| l >= 600),
+            "{:?}",
+            st.last_block
+        );
+        assert!(st.held.iter().all(|i| *i >= 600), "{:?}", st.held);
+    }
+
+    #[test]
+    fn a_skip_while_playing_still_moves_the_read_ahead() {
+        let (s, _, d) = parallel_source(400 * BLOCK, None, false);
+        read_range(&s, 0, 30 * BLOCK);
+        let far = 300 * BLOCK;
+        assert!(read_range(&s, far, far + 20 * BLOCK) == d[far as usize..][..20 * BLOCK as usize]);
+        let st = lock(&s.inner.state);
+        assert_eq!(st.last_block, Some(319));
+        assert!(st.aside.is_none() && st.left.is_none());
     }
 
     #[test]
