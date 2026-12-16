@@ -98,6 +98,7 @@ pub fn evidence_label(e: fp_core::format::Evidence) -> &'static str {
         Evidence::User => tr!("evidence-user"),
         Evidence::Metadata => tr!("evidence-metadata"),
         Evidence::FileName => tr!("evidence-file-name"),
+        Evidence::Picture => tr!("evidence-picture"),
         Evidence::AspectRatio => tr!("evidence-shape"),
         Evidence::Default => tr!("evidence-default"),
     }

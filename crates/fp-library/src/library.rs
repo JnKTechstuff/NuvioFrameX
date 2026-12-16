@@ -735,13 +735,17 @@ pub(crate) fn set_user_format_conn(
         "UPDATE media SET user_format = ?2, projection_kind = ?3, stereo = ?4 WHERE id = ?1",
         params![id.0, json_opt(format)?, kind, stereo],
     )?;
-    let crop =
-        |f: Option<&VideoFormat>| ThumbnailCrop::for_format(f.unwrap_or(&rec.detected.format));
-    // The worker makes its pictures again, showing the new part of the frame.
-    if crop(format) != crop(rec.user_format.as_ref()) {
+    remake_pictures(conn, &rec, format.unwrap_or(&rec.detected.format))
+}
+
+/// Has the worker make `rec`'s pictures again when `format`, the one it now
+/// plays in, shows another part of the frame.
+fn remake_pictures(conn: &Connection, rec: &MediaRecord, format: &VideoFormat) -> Result<()> {
+    let before = ThumbnailCrop::for_format(&rec.effective_format().format);
+    if ThumbnailCrop::for_format(format) != before {
         conn.execute(
             "UPDATE media SET probed = 0, resume_thumbnail_at = NULL WHERE id = ?1",
-            [id.0],
+            [rec.id.0],
         )?;
     }
     Ok(())
@@ -1086,7 +1090,8 @@ impl Library {
     /// Stores the format found when the video was opened, unless the one
     /// stored has stronger evidence (a probe found metadata, or the source
     /// declared it). Server videos are probed only when the worker gets to
-    /// them, so until then this is all that corrects their format.
+    /// them, so until then this is all that corrects their format. Pictures
+    /// made from a wrong guess are made again.
     pub fn set_detected(&self, id: MediaId, detected: DetectedFormat) -> Result<()> {
         self.in_tx(|c| {
             let rec = get_conn(c, id)?.ok_or(Error::MediaNotFound(id))?;
@@ -1106,7 +1111,11 @@ impl Library {
                     stereo
                 ],
             )?;
-            Ok(())
+            remake_pictures(
+                c,
+                &rec,
+                rec.user_format.as_ref().unwrap_or(&detected.format),
+            )
         })
     }
 

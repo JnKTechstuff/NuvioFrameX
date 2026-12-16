@@ -792,17 +792,25 @@ Videos of a source locked with a PIN are left out until it is unlocked.
 ## Video formats
 
 The format is picked automatically from, in order: your own choice for that
-file, the file's spherical/stereo metadata, the file name, and the picture's
-shape. File-name tags understood include `_180`, `_360`, `_LR`/`_SBS`,
-`_TB`/`_OU`/`_HTAB`, `_RL`, `_FISHEYE190`, `_MKX200`, `_MKX220`, `_VRCA220`,
-`_EAC`, `_2D`, `_3D`. VR180 videos are recognised from their metadata
-(VR180 cameras, YouTube VR180 downloads) or from names like
-`Trip_VR180.mp4`, `Beach_180_LR.mp4` or `clip_180x180_3dh.mp4`.
+file, the file's spherical/stereo metadata, the file name, the picture
+itself, and the picture's shape. File-name tags understood include `_180`,
+`_360`, `_LR`/`_SBS`, `_TB`/`_OU`/`_HTAB`, `_RL`, `_FISHEYE190`, `_MKX200`,
+`_MKX220`, `_VRCA220`, `_EAC`, `_2D`, `_3D`. VR180 videos are recognised
+from their metadata (VR180 cameras, YouTube VR180 downloads) or from names
+like `Trip_VR180.mp4`, `Beach_180_LR.mp4` or `clip_180x180_3dh.mp4`.
 
 Movie shapes (16:9, 4:3, 1.85, scope) and portrait phone clips play on a
 flat screen, and full side-by-side or over/under 3D movies (3840x1080,
 1920x2160) as flat 3D. A video nothing identifies starts as 180° side by
 side; Settings › Playback › **Default format** picks another.
+
+When only its shape says what a video is, FramePlayerX also compares the two
+halves of a few of its frames: both show the same scene in side-by-side and
+top/bottom 3D. It does so just after the video starts, and switches if the
+shape was misleading: to 3D for a half side-by-side film without a tag, to a
+flat screen for a 2D film in 2:1, or to 180° for a YouTube VR180 download that
+lost its metadata. The answer is kept, so the video opens right the next
+time. Videos in your library get it along with their thumbnails.
 
 Videos are shown as their file says: a phone clip stored sideways stands
 upright, and anamorphic video (DVDs, anamorphic lenses) is widened to its

@@ -1610,6 +1610,7 @@ format-3d-frame-sequential = 3D frame sequential
 evidence-user = your choice
 evidence-metadata = from file metadata
 evidence-file-name = from the file name
+evidence-picture = from the picture
 evidence-shape = guessed from the shape
 evidence-default = default
 

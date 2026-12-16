@@ -14,7 +14,7 @@ use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use fp_core::format::{ContainerHints, resolve};
+use fp_core::format::{ContainerHints, DetectedFormat, Evidence, resolve};
 use fp_core::{StereoLayout, VideoFormat};
 
 use crate::error::{Error, Result};
@@ -75,10 +75,18 @@ pub trait MediaProber: Send + Sync {
     /// Container and stream information for `location` (path or URL).
     fn probe(&self, location: &str) -> Result<ProbeInfo>;
 
+    /// The format a few of the video's frames show
+    /// ([`fp_core::halves::Halves`]), `None` when they add nothing to what
+    /// its metadata says. Asked for between its [`probe`](Self::probe) and
+    /// its thumbnail, of a video nothing else identifies.
+    fn format_by_picture(&self, _location: &str) -> Result<Option<DetectedFormat>> {
+        Ok(None)
+    }
+
     /// One frame near `at_seconds`, cropped as asked, scaled to fit within
     /// `max_width` × `max_height` keeping its aspect ratio. Larger results
     /// are scaled down by the worker. A video's thumbnail is asked for
-    /// right after its [`probe`](Self::probe).
+    /// right after what is asked about it above.
     fn thumbnail(
         &self,
         location: &str,
@@ -244,14 +252,31 @@ fn process_one(
     let info = prober.probe(&rec.location)?;
     // Detect from the file name only, so a URL's query string cannot add
     // format tokens.
-    let resolved = resolve(None, info.hints, &rec.file_name(), info.width, info.height);
+    let name = rec.file_name();
+    let hints = match rec.detected.evidence {
+        Evidence::Metadata => info.hints.with_projection_of(&rec.detected.format),
+        _ => info.hints,
+    };
+    let resolved = resolve(None, hints, &name, info.width, info.height);
     // Evidence orders strongest first: keep a stronger earlier detection
     // (e.g. a format declared by a DeoVR feed) over a weaker new guess.
-    let detected = if resolved.evidence <= rec.detected.evidence {
+    let mut detected = if resolved.evidence <= rec.detected.evidence {
         resolved
     } else {
         rec.detected
     };
+    let makes_thumbnail = rec.thumbnail_url.is_none() && options.thumbnails;
+    // A thumbnail shows one eye, so it must be known whether there are two.
+    // Other videos are looked at when they are opened.
+    let untold = detected.evidence > Evidence::Picture || hints.may_be_vr180(&name);
+    if makes_thumbnail && rec.user_format.is_none() && untold {
+        match prober.format_by_picture(&rec.location) {
+            Ok(Some(found)) => detected = found,
+            Err(Error::Cancelled) => return Err(Error::Cancelled),
+            // A video that can't be decoded says so for its thumbnail.
+            Ok(None) | Err(_) => {}
+        }
+    }
     let duration = info
         .duration
         .filter(|d| d.is_finite() && *d > 0.0)
@@ -264,7 +289,7 @@ fn process_one(
     let mut thumb_error = None;
     if rec.thumbnail_url.is_none() && !options.thumbnails {
         thumbnail = rec.thumbnail.clone();
-    } else if rec.thumbnail_url.is_none() {
+    } else if makes_thumbnail {
         let probed = MediaRecord {
             detected,
             ..rec.clone()
@@ -606,7 +631,6 @@ mod tests {
     use crate::image::jpeg_size;
     use crate::library::MediaUpsert;
     use fp_core::Projection;
-    use fp_core::format::{DetectedFormat, Evidence};
     use fp_core::source::{Entry, EntryKind};
     use std::collections::{HashMap, HashSet};
     use std::sync::Mutex;
@@ -616,6 +640,7 @@ mod tests {
     #[derive(Default)]
     struct FakeProber {
         infos: HashMap<String, ProbeInfo>,
+        pictures: HashMap<String, DetectedFormat>,
         broken_thumbnails: HashSet<String>,
         calls: Mutex<Vec<(String, f64, ThumbnailCrop)>>,
         /// Thumbnail calls from this one on are cancelled.
@@ -658,6 +683,10 @@ mod tests {
                 .get(location)
                 .cloned()
                 .ok_or_else(|| Error::Probe(format!("cannot open {location}")))
+        }
+
+        fn format_by_picture(&self, location: &str) -> Result<Option<DetectedFormat>> {
+            Ok(self.pictures.get(location).copied())
         }
 
         fn thumbnail(
@@ -1047,6 +1076,45 @@ mod tests {
             prober.crops_for("/v/wide.mp4")[2..],
             [ThumbnailCrop::Full; 2]
         );
+    }
+
+    #[test]
+    fn the_picture_decides_only_when_nothing_else_does() {
+        let tmp = tempfile::tempdir().unwrap();
+        let lib = Library::open_in_memory().unwrap();
+        let halves = DetectedFormat {
+            format: VideoFormat::new(Projection::Flat, StereoLayout::HalfSideBySide),
+            evidence: Evidence::Picture,
+        };
+        let mut prober = FakeProber::default();
+        let mut add = |name: &str| {
+            let location = format!("/v/{name}");
+            prober = std::mem::take(&mut prober).with(
+                &location,
+                1920,
+                1080,
+                100.0,
+                ContainerHints::default(),
+            );
+            prober.pictures.insert(location.clone(), halves);
+            lib.upsert(&MediaUpsert::new(&location, "local"))
+                .unwrap()
+                .id
+        };
+        let (untold, named, picked) = (add("Film 3D.mkv"), add("Film 2D.mkv"), add("Film.mkv"));
+        lib.set_user_format(picked, Some(VideoFormat::default()))
+            .unwrap();
+        run(&lib, &prober, &opts(tmp.path()));
+
+        let detected = |id| lib.get(id).unwrap().unwrap().detected;
+        assert_eq!(detected(untold), halves);
+        assert_eq!(
+            prober.crops_for("/v/Film 3D.mkv"),
+            [ThumbnailCrop::LeftEyeStretched]
+        );
+        assert_eq!(detected(named).evidence, Evidence::FileName);
+        assert_eq!(detected(picked).evidence, Evidence::AspectRatio);
+        assert_eq!(prober.crops_for("/v/Film.mkv"), [ThumbnailCrop::Full]);
     }
 
     #[test]

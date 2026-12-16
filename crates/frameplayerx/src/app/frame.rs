@@ -1299,6 +1299,13 @@ impl App {
     ) -> (Option<Arc<VideoFrame>>, VideoParams, bool) {
         if let Some(p) = &mut self.playback {
             p.poll_backdrop();
+            let was_flat = p.format.projection == Projection::Flat;
+            if p.poll_format(&self.services.library) {
+                if !was_flat {
+                    p.place_flat(self.offsets.main[0]);
+                }
+                self.ui.invalidate();
+            }
         }
         let shown = self
             .playback
@@ -1452,13 +1459,15 @@ impl App {
             self.cinema = Cinema::default();
         }
         self.cinema.showing = showing;
-        // Once the video plays, so the second read doesn't hold up its start.
+        // Once the video plays, so a second read doesn't hold up its start.
         if frame.is_some()
             && let Some(p) = &mut self.playback
-            && p.wants_backdrop(&self.settings.default_view)
         {
-            let duration = p.player.duration();
-            p.backdrop.start(self.services.opener.clone(), duration);
+            p.search_format(&self.services.opener);
+            if p.wants_backdrop(&self.settings.default_view) {
+                let duration = p.player.duration();
+                p.backdrop.start(self.services.opener.clone(), duration);
+            }
         }
         (frame, video, passthrough)
     }

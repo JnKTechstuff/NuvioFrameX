@@ -104,6 +104,7 @@ pub(crate) fn evidence_str(evidence: Evidence) -> &'static str {
         Evidence::User => "user",
         Evidence::Metadata => "metadata",
         Evidence::FileName => "file_name",
+        Evidence::Picture => "picture",
         Evidence::AspectRatio => "aspect_ratio",
         Evidence::Default => "default",
     }
@@ -114,6 +115,7 @@ fn parse_evidence(s: &str) -> Evidence {
         "user" => Evidence::User,
         "metadata" => Evidence::Metadata,
         "file_name" => Evidence::FileName,
+        "picture" => Evidence::Picture,
         "aspect_ratio" => Evidence::AspectRatio,
         _ => Evidence::Default,
     }
@@ -516,6 +518,7 @@ mod tests {
             Evidence::User,
             Evidence::Metadata,
             Evidence::FileName,
+            Evidence::Picture,
             Evidence::AspectRatio,
             Evidence::Default,
         ] {

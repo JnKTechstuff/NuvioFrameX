@@ -1111,6 +1111,7 @@ format-3d-frame-sequential = 3D フレームシーケンシャル
 evidence-user = あなたの選択
 evidence-metadata = ファイルのメタデータから
 evidence-file-name = ファイル名から
+evidence-picture = 映像から
 evidence-shape = 縦横比から推測
 evidence-default = 既定
 remote-title = FramePlayerX リモコン

@@ -1201,6 +1201,7 @@ format-3d-frame-sequential = 3D klatka po klatce
 evidence-user = twój wybór
 evidence-metadata = z metadanych pliku
 evidence-file-name = z nazwy pliku
+evidence-picture = z obrazu
 evidence-shape = odgadnięty z kształtu
 evidence-default = domyślny
 remote-title = Pilot FramePlayerX
