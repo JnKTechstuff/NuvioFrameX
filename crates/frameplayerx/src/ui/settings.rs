@@ -734,7 +734,7 @@ fn video_position(ui: &mut egui::Ui, v: &mut View) {
     // Whatever the background here: a video can pick the aurora or a cinema
     // of its own.
     heading(ui, tr!("settings-dimming"));
-    note(ui, tr!("settings-dimming-desc"));
+    note(ui, tr!("settings-dimming-both-desc"));
     ui.add_space(6.0);
     super::player::house_lights(ui, &mut v.settings.house_lights);
 }
@@ -886,6 +886,7 @@ fn passthrough(ui: &mut egui::Ui, v: &mut View) {
                 Some(tr!("settings-show-room-desc")),
                 &mut s.passthrough,
             );
+            super::player::dim_room(r, &mut s.room_dim);
         } else {
             r.row(
                 tr!("settings-show-room"),

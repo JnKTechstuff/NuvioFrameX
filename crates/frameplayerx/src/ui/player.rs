@@ -1602,6 +1602,16 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
                         picture_tab(ui, &mut pb.settings, standard);
                     }
                     4 => {
+                        // Round a flat video only, and for every one, as the
+                        // room is the same.
+                        if pb.format.projection == Projection::Flat
+                            && v.settings.passthrough
+                            && v.passthrough_available
+                        {
+                            widgets::section_label(ui, tr!("settings-your-room"));
+                            widgets::rows(ui, |r| dim_room(r, &mut v.settings.room_dim));
+                            ui.add_space(14.0);
+                        }
                         widgets::section_label(ui, tr!("settings-passthrough-videos"));
                         ui.label(
                             RichText::new(tr!("adjust-passthrough-desc")).color(theme::TEXT_2),
@@ -2576,6 +2586,22 @@ fn glow_rows(
             }
         }
     });
+}
+
+/// How much darker your room gets round a flat video while it plays.
+pub(super) fn dim_room(r: &mut widgets::Rows, dim: &mut f32) {
+    let mut percent = *dim * 100.0;
+    if r.slider(
+        tr!("settings-dim-room"),
+        Some(tr!("settings-dim-room-desc")),
+        &mut percent,
+        0.0..=100.0,
+        0.0,
+        "%",
+        0,
+    ) {
+        *dim = percent / 100.0;
+    }
 }
 
 /// How much of the aurora's or a cinema's light stays on while a video

@@ -817,6 +817,14 @@ fn screen_glow_stays_off_over_passthrough_and_without_a_video() {
     assert_eq!(px(&passthrough, x, y), [0; 3]);
     assert_eq!(alpha(&passthrough, x, y), 0);
     assert_eq!(centre(&passthrough), centre(&lit));
+
+    // Partly black, it dims the room and leaves the picture as it is.
+    p.background = [0.0, 0.0, 0.0, 0.6];
+    let [dimmed, _] = render(&mut r, &mut e, Some(&f), &p, &[]);
+    assert_eq!(px(&dimmed, x, y), [0; 3]);
+    assert!(alpha(&dimmed, x, y).abs_diff(153) <= 1);
+    assert_eq!(centre(&dimmed), centre(&lit));
+    assert_eq!(alpha(&dimmed, SIZE / 2, SIZE / 2), 255);
     e.destroy(&r);
 }
 

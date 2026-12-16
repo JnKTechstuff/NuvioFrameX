@@ -150,6 +150,9 @@ pub struct Settings {
     pub presets: Vec<Preset>,
     /// Show the real world around flat screens and the UI.
     pub passthrough: bool,
+    /// How much darker it looks while a flat video plays, 1 being black. It
+    /// dims as fast as the house lights go down.
+    pub room_dim: f32,
     pub screen_glow: ScreenGlow,
     /// A flat video's black bars are cropped off its screen.
     pub crop_bars: bool,
@@ -398,6 +401,7 @@ impl Default for Settings {
             default_view: ViewSettings::default(),
             presets: Vec::new(),
             passthrough: false,
+            room_dim: 0.0,
             screen_glow: ScreenGlow::default(),
             crop_bars: false,
             house_lights: HouseLights::default(),
@@ -563,6 +567,7 @@ impl Settings {
                         *crate::km_bindings::POINTER_SPEED_RANGE.start(),
                         *crate::km_bindings::POINTER_SPEED_RANGE.end(),
                     );
+                    s.room_dim = s.room_dim.clamp(0.0, 1.0);
                     s.house_lights.playing = s.house_lights.playing.clamp(0.0, 1.0);
                     s.house_lights.dim_secs = s
                         .house_lights
@@ -765,8 +770,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("fp-lights-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("settings.json");
-        std::fs::write(&path, r#"{"house_lights": {"playing": 2, "dim_secs": 0}}"#).unwrap();
+        std::fs::write(
+            &path,
+            r#"{"room_dim": 2, "house_lights": {"playing": 2, "dim_secs": 0}}"#,
+        )
+        .unwrap();
         let s = Settings::load(&path);
+        assert_eq!(s.room_dim, 1.0);
         assert_eq!(s.house_lights.playing, 1.0);
         assert_eq!(s.house_lights.dim_secs, *HOUSE_LIGHTS_DIM_SECS.start());
         // Saved before they existed: as the room was lit then.
