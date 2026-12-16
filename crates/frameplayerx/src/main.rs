@@ -681,12 +681,12 @@ fn run_xr(args: &Args) -> Result<(), Error> {
                 log::info!("{line}");
             }
             log::info!("eye pictures {}", renderer.take_eye_frames());
-            let undrawn = session.take_undrawn();
-            if undrawn != fp_xr::session::Undrawn::default() {
+            let skipped = session.take_skipped();
+            if skipped != fp_xr::session::Skipped::default() {
                 log::info!(
-                    "frames with nothing to draw for: {} SteamVR said not to draw, {} without a head pose",
-                    undrawn.told,
-                    undrawn.no_pose
+                    "frames skipped by SteamVR: {} it said not to draw, {} without a head pose",
+                    skipped.told,
+                    skipped.no_pose
                 );
             }
             if let Some(line) = renderer.focus_line() {

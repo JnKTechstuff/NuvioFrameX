@@ -1,0 +1,9 @@
+{
+  "kind": "fix",
+  "en": "The picture, the menus and passthrough no longer flash black when the headset thinks for a moment that you've taken it off.",
+  "de": "Das Bild, die Menüs und Passthrough werden nicht mehr kurz schwarz, wenn das Headset einen Moment lang glaubt, du hättest es abgenommen.",
+  "es": "La imagen, los menús y el passthrough ya no parpadean en negro cuando el visor cree por un momento que te lo has quitado.",
+  "fr": "L’image, les menus et le passthrough ne clignotent plus en noir lorsque le casque croit un instant que vous l’avez retiré.",
+  "ja": "ヘッドセットが一瞬「外された」と判断したときに、映像・メニュー・パススルーが一瞬黒くなることがなくなりました。",
+  "zh-CN": "头显一时误以为你已将其摘下时，画面、菜单和透视不再闪黑。"
+}
