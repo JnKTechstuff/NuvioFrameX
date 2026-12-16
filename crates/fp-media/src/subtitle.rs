@@ -267,8 +267,14 @@ pub(crate) fn decode_packet(dec: &mut Decoder, pkt: &Packet) -> Option<Cue> {
 }
 
 /// Loads every cue from a subtitle file (SRT, ASS, VTT, SUP) or from the
-/// first subtitle stream of any container.
-pub fn load_file(src: Arc<dyn ByteSource>, name: &str) -> Result<Subtitles> {
+/// first subtitle stream of any container. `language` is the file's tag,
+/// which helps read one that isn't in UTF-8.
+pub fn load_file(
+    src: Arc<dyn ByteSource>,
+    name: &str,
+    language: Option<&str>,
+) -> Result<Subtitles> {
+    let src = crate::subtitle_text::as_utf8(src, language);
     let mut input = Input::open(src, name, Arc::new(AtomicBool::new(false)))?;
     let idx = input
         .best_stream(ff::AVMEDIA_TYPE_SUBTITLE)
@@ -360,7 +366,7 @@ mod tests {
     #[test]
     fn loads_srt_file() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/subs.srt");
-        let cues = load_file(Arc::new(FileSource::open(&path).unwrap()), "subs.srt")
+        let cues = load_file(Arc::new(FileSource::open(&path).unwrap()), "subs.srt", None)
             .unwrap()
             .cues;
         assert_eq!(cues.len(), 2);
@@ -379,7 +385,7 @@ mod tests {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/data")
             .join(name);
-        load_file(Arc::new(FileSource::open(&path).unwrap()), name).unwrap()
+        load_file(Arc::new(FileSource::open(&path).unwrap()), name, None).unwrap()
     }
 
     #[test]
@@ -433,9 +439,13 @@ mod tests {
     #[test]
     fn mp4_text_subtitles_decode() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/mov_text.mp4");
-        let cues = load_file(Arc::new(FileSource::open(&path).unwrap()), "mov_text.mp4")
-            .unwrap()
-            .cues;
+        let cues = load_file(
+            Arc::new(FileSource::open(&path).unwrap()),
+            "mov_text.mp4",
+            None,
+        )
+        .unwrap()
+        .cues;
         let texts: Vec<_> = cues
             .iter()
             .map(|c| (c.start, c.end, c.text.as_str()))
@@ -457,7 +467,7 @@ with break"
     #[test]
     fn a_picture_shows_until_cleared_or_replaced() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/pgs.mkv");
-        let cues = load_file(Arc::new(FileSource::open(&path).unwrap()), "pgs.mkv")
+        let cues = load_file(Arc::new(FileSource::open(&path).unwrap()), "pgs.mkv", None)
             .unwrap()
             .cues;
         let times: Vec<_> = cues.iter().map(|c| (c.start, c.end)).collect();
@@ -519,9 +529,13 @@ with break"
     fn loads_embedded_mkv_subtitles() {
         let path =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/hevc10_tb.mkv");
-        let cues = load_file(Arc::new(FileSource::open(&path).unwrap()), "hevc10_tb.mkv")
-            .unwrap()
-            .cues;
+        let cues = load_file(
+            Arc::new(FileSource::open(&path).unwrap()),
+            "hevc10_tb.mkv",
+            None,
+        )
+        .unwrap()
+        .cues;
         assert_eq!(cues.len(), 2);
         assert_eq!(cues[1].text, "Second line\nwith break");
         assert!((cues[1].end - 1.9).abs() < 1e-3, "{}", cues[1].end);

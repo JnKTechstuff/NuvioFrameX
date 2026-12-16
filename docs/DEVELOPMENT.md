@@ -397,7 +397,10 @@ server's resume point (`Entry::resume`) wins over the database's.
 **Subtitles.** `frameplayerx/src/subtitles.rs` picks the track a video starts
 with, from the Subtitles setting and the tracks' languages
 (`fp_core::language` reads `ara`, `pt-BR`, `de.forced`). The player decodes
-embedded tracks itself; files are loaded whole. Text cues are set by
+embedded tracks itself; files are loaded whole, their text turned into
+UTF-8 first (`fp_media::subtitle_text`: `chardetng` finds the encoding and
+`encoding_rs` decodes it), as FFmpeg drops each line that isn't. Text cues
+are set by
 cosmic-text (`ui/subtitle_text.rs`) with the system's fonts, loaded on a
 thread at startup, so every script is shaped; egui sets them until then.
 ASS and SSA tracks keep each event line as FFmpeg's decoder gives it

@@ -1251,7 +1251,8 @@ pub fn read_subtitle_file(
     file: &SubtitleFile,
 ) -> Result<fp_media::subtitle::Subtitles, String> {
     let read = opener.open(&file.location).and_then(|s| {
-        fp_media::subtitle::load_file(s, &last_segment(&file.location)).map_err(|e| e.to_string())
+        fp_media::subtitle::load_file(s, &last_segment(&file.location), file.language.as_deref())
+            .map_err(|e| e.to_string())
     });
     if let Err(e) = &read {
         log::warn!("subtitles {}: {e}", file.location);
