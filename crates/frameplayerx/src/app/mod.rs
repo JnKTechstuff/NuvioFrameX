@@ -311,8 +311,9 @@ pub struct App {
     /// Where the aurora's floor is centred and which way its tiles run:
     /// where you stood and faced at the last recenter, level.
     surroundings: Option<(Vec3, Quat)>,
-    /// The aurora's house lights round the open video (see `lights_at`).
-    aurora_lights: f32,
+    /// The house lights of the aurora or your room round the open video (see
+    /// `lights_at`).
+    background_lights: f32,
     /// The flat screen as last drawn (see [`Renderer::screen_shape`]).
     screen_shape: Option<Vec3>,
     panel_drag: Option<PanelDrag>,
@@ -543,7 +544,7 @@ impl App {
             corner_hover: None,
             floor_shown: None,
             surroundings: None,
-            aurora_lights: 1.0,
+            background_lights: 1.0,
             screen_shape: None,
             panel_drag: None,
             adjust_hold: None,

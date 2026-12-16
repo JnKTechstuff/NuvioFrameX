@@ -54,6 +54,15 @@ fn lights_at(lights: f32, state: PlayerState, has_frame: bool, dt: f32, dim_secs
     }
 }
 
+/// How opaque the black over your room is, dimmed by `dim` with the house
+/// lights at `lights`. The eyes take half the light for far more than half
+/// as bright, so the light goes down by the screen's gamma: at 0.5 the room
+/// looks half as bright.
+fn room_shade(dim: f32, lights: f32) -> f32 {
+    let bright = 1.0 - dim.clamp(0.0, 1.0) * (1.0 - lights);
+    1.0 - bright.powf(2.2)
+}
+
 impl App {
     /// Forward becomes where the head faces, and the browse panel comes
     /// back in front, wherever it was moved. A flat screen comes back in
@@ -1326,6 +1335,9 @@ impl App {
                 .is_some_and(|p| p.format.alpha_pack_scale().is_some());
         let passthrough =
             input.passthrough_available && ((self.settings.passthrough && flat_or_none) || keyed);
+        // Round a flat video your room dims as a cinema does while it plays;
+        // behind a keyed or masked one it is the scene.
+        let dims_room = passthrough && !keyed;
         if passthrough {
             video.background = [0.0; 4];
         }
@@ -1354,7 +1366,7 @@ impl App {
         let anchor_rot = anchor.to_scale_rotation_translation().1;
         let player = self.picture_anchor(anchor, false);
         let mut showing = false;
-        let lit = self.aurora_lights;
+        let lit = self.background_lights;
         let dim_secs = self.settings.house_lights.dim_secs;
         // With no video they hold while the next opens, as while one
         // buffers, else come up as when one stops.
@@ -1363,17 +1375,19 @@ impl App {
         } else {
             PlayerState::Ended
         };
-        self.aurora_lights = lights_at(lit, between, false, input.dt, dim_secs);
+        self.background_lights = lights_at(lit, between, false, input.dt, dim_secs);
         if let Some(a) = &mut video.aurora {
-            a.lights = self.aurora_lights;
+            a.lights = self.background_lights;
         }
         if let (Some(p), Some(mut s)) = (&self.playback, shown) {
             frame = p.player.current_frame();
-            // The aurora's lights go down as a cinema's do while it plays.
-            if let Some(a) = &mut video.aurora {
-                self.aurora_lights =
+            // They go down as a cinema's do while it plays.
+            if video.aurora.is_some() || dims_room {
+                self.background_lights =
                     lights_at(lit, p.player.state(), frame.is_some(), input.dt, dim_secs);
-                a.lights = self.aurora_lights;
+            }
+            if let Some(a) = &mut video.aurora {
+                a.lights = self.background_lights;
             }
             video.format = p.format;
             let height = if p.format.projection == Projection::Flat {
@@ -1430,6 +1444,9 @@ impl App {
         } else {
             self.subs.visible = false;
             self.hide_styled(renderer);
+        }
+        if dims_room {
+            video.background[3] = room_shade(self.settings.room_dim, self.background_lights);
         }
         if !showing {
             self.cinema = Cinema::default();
@@ -2276,6 +2293,15 @@ mod tests {
             eye_picture(S::Mono, (1920, 1080), 1.0, 90),
             ((1080, 1920), (1080, 1920))
         );
+    }
+
+    #[test]
+    fn your_room_dims_as_dark_as_it_looks() {
+        assert_eq!(room_shade(0.0, 0.0), 0.0, "untouched at 0%");
+        assert_eq!(room_shade(1.0, 0.0), 1.0, "black at 100%");
+        assert_eq!(room_shade(1.0, 1.0), 0.0, "back with the lights up");
+        assert!((room_shade(0.5, 0.0) - 0.782).abs() < 1e-3);
+        assert_eq!(room_shade(0.5, 0.5), room_shade(0.25, 0.0));
     }
 
     #[test]

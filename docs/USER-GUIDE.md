@@ -1073,8 +1073,9 @@ picked there, **Lights while playing** and **Dimming time** set how much of
 the aurora's or the cinema's light stays on while a video plays, down to
 0%, where even the stars and the exit signs go out and only the screen
 shows, and how long the lights take to go down, from 0.5 to 10 seconds.
-They apply to every video that plays with the aurora or in a cinema and to
-nothing else, and the lights still come up quickly when you pause.
+They apply to every video that plays with the aurora or in a cinema, and
+the lights still come up quickly when you pause. If you dim your room (see
+[Passthrough videos](#passthrough-videos)), it takes the same Dimming time.
 
 The cinema doesn't show while your room does, or for a chroma-keyed video.
 
@@ -1656,6 +1657,13 @@ bar, then the glasses tab) makes part of a video see-through so your room
 shows behind it. The **Room** button (the armchair) on the bar shows your
 room around a flat video's screen; on a side-by-side 180° or fisheye
 video it turns the video's own mask on and off.
+
+If your room is too bright for dark scenes, **Dim your room** makes it
+darker round a flat video while it plays, down to black at 100%, and it
+comes back when you pause. It's in Settings › **Passthrough**, and at the top of the
+adjust panel's Passthrough tab while your room shows, and holds for every
+video. Your room isn't dimmed behind a video whose background is taken out,
+by its own mask or a chroma key.
 
 ### Videos with their own mask (`_alpha`)
 
