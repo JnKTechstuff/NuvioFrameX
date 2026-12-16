@@ -16,11 +16,13 @@
   <meta property="og:image" content="https://frameplayerx.org.uk/media/og.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="FramePlayerX's playback controls over a 180° beach video">
+  <meta property="og:image:alt" content="FramePlayerX's control bar over a 360° ride through the Alps, with a cow beside the road">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="preload" href="/fonts/Inter-Regular.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="preload" href="/fonts/Inter-Bold.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="/media/film.webp" as="image" type="image/webp" fetchpriority="high">
   <link rel="stylesheet" href="/site.css">
+  <script src="/film.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -68,7 +70,12 @@
           </ul>
         </div>
         <div class="hero-shot">
-          <img src="/media/player.webp" alt="FramePlayerX's control bar and the Adjust panel's position settings floating over a 180° 3D beach video, seen in the headset" width="1400" height="887" fetchpriority="high">
+          <div class="film">
+            <video id="film" width="1920" height="1080" poster="/media/film.webp" preload="none" controls playsinline aria-label="A 51-second film of FramePlayerX, with music and no speech: a 360° ride through the Alps picked in the library, two cinemas, the sources and formats it plays, and 8K video">
+              <source src="/media/film.mp4" type="video/mp4">
+            </video>
+            <button id="film-play" class="film-play" type="button" aria-label="Play the film" hidden><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6 3.8v12.4a.8.8 0 0 0 1.2.7l10-6.2a.8.8 0 0 0 0-1.4l-10-6.2A.8.8 0 0 0 6 3.8z"/></svg></button>
+          </div>
         </div>
       </div>
     </section>
@@ -99,11 +106,11 @@
         <h2 id="tour-title">A look around</h2>
         <div class="tour">
           <figure>
-            <img src="/media/cinema.webp" alt="The Luxe cinema in FramePlayerX from the sixth row, with a beach at sunset on its wide screen, neon lights by the exits and rows of leather recliners" width="1650" height="1045" loading="lazy" decoding="async">
-            <figcaption><strong>A cinema for flat videos</strong> The Luxe from the sixth row, or the Classic, a stadium hall with red velvet seats. The house lights dim as the film starts. <a href="/features#cinema-title">The cinema</a></figcaption>
+            <img src="/media/cinema.webp" alt="A cinema in FramePlayerX: rows of brown leather recliners, neon lights along the dark walls, and golden dunes on the wide screen" width="1650" height="1045" loading="lazy" decoding="async">
+            <figcaption><strong>A cinema for flat videos</strong> Leather recliners under neon lights, or a stadium hall with red velvet seats. The house lights dim as the film starts. <a href="/features#cinema-title">The cinema</a></figcaption>
           </figure>
           <figure>
-            <img src="/media/jellyfin.webp" alt="A Jellyfin server in FramePlayerX: its libraries, and the latest VR videos with their formats" width="1650" height="1045" loading="lazy" decoding="async">
+            <img src="/media/jellyfin.webp" alt="A Jellyfin server in FramePlayerX: its libraries of films, 3D films and VR videos, and the videos to continue watching" width="1650" height="1045" loading="lazy" decoding="async">
             <figcaption><strong>Your media server</strong> Jellyfin, Emby and Plex with their transcoding, watch state and preview pictures, and SMB and NFS shares, DLNA and DeoVR or HereSphere servers too. <a href="/features#sources-title">Where videos come from</a></figcaption>
           </figure>
           <figure>
@@ -211,6 +218,7 @@
           <li><a href="https://github.com/remotesojourner/frameplayerx/blob/main/LICENSE">Licence</a></li>
         </ul>
       </div>
+      <p class="credits">In the film and pictures: an Alps ride by <a href="https://www.youtube.com/watch?v=57bicze2rFU">ImRidingNow</a> (<a href="https://creativecommons.org/licenses/by/3.0/">CC BY</a>), cut and turned to face the cows; <a href="https://durian.blender.org/">Sintel</a> and <a href="https://peach.blender.org/">Big Buck Bunny</a> (CC BY 3.0), <a href="https://studio.blender.org/films/spring/">Spring</a> and <a href="https://studio.blender.org/films/cosmos-laundromat/">Cosmos Laundromat</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>), © Blender Foundation; panoramas by <a href="https://polyhaven.com/">Poly Haven</a> (CC0).</p>
       <p class="fine">FramePlayerX is built with extensive help from Claude Code. It's an independent project, not affiliated with or endorsed by Valve. Steam and Steam Frame are trademarks of Valve Corporation.</p>
     </div>
   </footer>

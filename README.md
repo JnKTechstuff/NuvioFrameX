@@ -133,7 +133,7 @@ FramePlayerX began as a fork of [FramePlayer](https://github.com/yellkell/framep
 - The DeoVR remote API, the DeoVR feed and the HereSphere API come from those players; FramePlayerX implements them so the servers and phone apps made for them work with it
 - [FFmpeg](https://ffmpeg.org) and [dav1d](https://code.videolan.org/videolan/dav1d) decode the video, and the libraries and fonts in [Technology Stack](#technology-stack) do much of the rest. FramePlayerX uses code of FFmpeg licensed under the LGPL 2.1 or later; where to download its source, and every bundled component with its licence, is in [packaging/licenses](packaging/licenses/THIRD-PARTY.txt)
 - The Luxe cinema's recliners are [Recliner Brown_Leather](https://sketchfab.com/3d-models/recliner-brown-leather-4e3e06cf74fe48c8b7472a3549f6b5d2) by [Puneet Sharma](https://sketchfab.com/Eshi_Nito), licensed under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/)
-- The pictures and videos in the screenshots are AI-generated
+- The videos in the screenshots are [a ride through the Alps](https://www.youtube.com/watch?v=57bicze2rFU) by ImRidingNow ([CC BY](https://creativecommons.org/licenses/by/3.0/), cut and turned); [Sintel](https://durian.blender.org/) and [Big Buck Bunny](https://peach.blender.org/) (CC BY 3.0), [Spring](https://studio.blender.org/films/spring/) and [Cosmos Laundromat](https://studio.blender.org/films/cosmos-laundromat/) (CC BY 4.0), © Blender Foundation; and panoramas from [Poly Haven](https://polyhaven.com/) (CC0)
 
 ### Players that inspired FramePlayerX
 
@@ -184,13 +184,13 @@ If I come across a new idea or receive a suggestion that fits a VR video player 
 
 ## Screenshots
 
-| Home | Player & adjustments |
+| Home | Player |
 | :---: | :---: |
-| ![Home screen](assets/screenshots/home-watched.png) | ![Player and adjustments](assets/screenshots/player.png) |
+| ![Home screen](assets/screenshots/home-watched.png) | ![The control bar over a 360° video](assets/screenshots/player.jpg) |
+| **Cinema: the Luxe** | **Cinema: the Classic** |
+| ![Leather recliners under neon lights](assets/screenshots/cinema-luxe.jpg) | ![Red velvet seats and wall lamps](assets/screenshots/cinema-classic.jpg) |
 | **Video library** | **Jellyfin server** |
 | ![Video library](assets/screenshots/library.png) | ![Jellyfin server](assets/screenshots/jellyfin.png) |
-| **Local folders** | **Video details** |
-| ![Local folders](assets/screenshots/library-folders.png) | ![Video details](assets/screenshots/details.png) |
 | **Up next queue** | **Controller settings** |
 | ![Up next queue](assets/screenshots/up-next.png) | ![Controller settings](assets/screenshots/settings-controller.png) |
 
