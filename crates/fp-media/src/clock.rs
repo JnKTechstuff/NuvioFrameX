@@ -11,6 +11,7 @@ struct State {
     at: Instant,
     speed: f64,
     running: bool,
+    manual: bool,
 }
 
 pub struct Clock {
@@ -25,6 +26,7 @@ impl Default for Clock {
                 at: Instant::now(),
                 speed: 1.0,
                 running: false,
+                manual: false,
             }),
         }
     }
@@ -37,7 +39,7 @@ impl Clock {
 
     pub fn now(&self) -> f64 {
         let s = *self.lock();
-        if s.running {
+        if s.running && !s.manual {
             s.base + s.at.elapsed().as_secs_f64() * s.speed
         } else {
             s.base
@@ -59,10 +61,25 @@ impl Clock {
     }
 
     fn rebase(s: &mut State) {
-        if s.running {
+        if s.running && !s.manual {
             s.base += s.at.elapsed().as_secs_f64() * s.speed;
         }
         s.at = Instant::now();
+    }
+
+    /// Locks the clock to explicit [`Self::step_manual`] ticks instead of wall
+    /// time (for offline video capture where rendering is slower than real time).
+    pub fn set_manual(&self, manual: bool) {
+        let mut s = self.lock();
+        Self::rebase(&mut s);
+        s.manual = manual;
+    }
+
+    pub fn step_manual(&self, dt: f64) {
+        let mut s = self.lock();
+        if s.manual && s.running {
+            s.base += dt * s.speed;
+        }
     }
 
     pub fn pause(&self) {
@@ -104,5 +121,21 @@ mod tests {
         let p = c.now();
         std::thread::sleep(Duration::from_millis(20));
         assert_eq!(c.now(), p);
+    }
+
+    #[test]
+    fn manual_clock_advances_only_on_steps() {
+        let c = Clock::default();
+        c.set(1.0);
+        c.set_manual(true);
+        c.resume();
+        std::thread::sleep(Duration::from_millis(30));
+        assert_eq!(c.now(), 1.0);
+        c.step_manual(1.0 / 30.0);
+        c.step_manual(1.0 / 30.0);
+        assert!((c.now() - (1.0 + 2.0 / 30.0)).abs() < 1e-9);
+        c.pause();
+        c.step_manual(0.5);
+        assert!((c.now() - (1.0 + 2.0 / 30.0)).abs() < 1e-9);
     }
 }
