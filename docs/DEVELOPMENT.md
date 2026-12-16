@@ -712,6 +712,12 @@ blender -b --factory-startup --python tools/cinema/make_cinema.py -- \
   --out "$PWD/crates/fp-render/rooms/luxe" --export
 ```
 
+Before simplifying the recliner, the generator takes out its remote
+control, the cable and all that is hidden inside, which hold 39% of the
+model's triangles, so the cushions get them. `--seats-only` with `--export`
+makes only the recliners again, in a few minutes, and leaves the rest of
+the room as it is.
+
 Each room folder holds `cinema.bin`, `cinema-hall.jpg`, `props.jpg`,
 `detail.png` and `params.json`. `cinema.bin` is `FPXC` version 4: meshes
 each drawn at a list of places, such as one seat at every seat, textured

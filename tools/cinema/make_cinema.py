@@ -21,6 +21,7 @@ import bmesh
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
 
 # Each room's size and layout; configure() makes one the module's layout.
 # FIRST_ROW is the front edge of the first row's platform and FIRST_FLOOR its
@@ -467,6 +468,52 @@ def build_end_standard(mats, collection):
 SEAT_MODEL = None
 
 
+def clean_up(chair):
+    """Makes the downloaded recliner fit to simplify, so the triangles go to
+    the cushions: without the remote control, its cable, other parts too
+    small to see and what is hidden inside, which hold 39% of them, and with
+    the seams it comes split along joined, as they would tear open."""
+    bm = bmesh.new()
+    bm.from_mesh(chair.data)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+    left = set(bm.faces)
+    small = []
+    while left:
+        part, stack = [], [left.pop()]
+        while stack:
+            face = stack.pop()
+            part.append(face)
+            for near in {f for e in face.edges for f in e.link_faces} & left:
+                left.discard(near)
+                stack.append(near)
+        points = [v.co for f in part for v in f.verts]
+        lo = Vector((min(p[i] for p in points) for i in range(3)))
+        hi = Vector((max(p[i] for p in points) for i in range(3)))
+        # The round buttons on the sides stay: they cover a hole.
+        button = ((lo + hi) / 2 - Vector((math.copysign(0.44, lo.x), -0.36, 0.375))).length < 0.03
+        if sorted(hi - lo)[1] < 0.105 and not button:
+            small += part
+    bmesh.ops.delete(bm, geom=small, context="FACES")
+    # What shows: faces from whose middle a straight line gets out, and
+    # those round them.
+    tree = BVHTree.FromBMesh(bm)
+    around = []
+    for i in range(96):
+        z = 1.0 - (i + 0.5) / 96 * 1.3
+        r, a = math.sqrt(max(0.0, 1.0 - z * z)), i * 2.399963
+        around.append(Vector((r * math.cos(a), r * math.sin(a), z)))
+    shows = set()
+    for face in bm.faces:
+        at = face.calc_center_median() + face.normal * 1e-4
+        if any(d.dot(face.normal) > 0.0 and tree.ray_cast(at, d)[0] is None for d in around):
+            shows.add(face)
+    for _ in range(3):
+        shows |= {f for face in shows for v in face.verts for f in v.link_faces}
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f not in shows], context="FACES")
+    bm.to_mesh(chair.data)
+    bm.free()
+
+
 def build_recliner(mats, collection):
     """The downloaded recliner as one mesh, at its real size: turned to face
     +y, its front edge at the origin's y, standing on z = 0."""
@@ -494,15 +541,7 @@ def build_recliner(mats, collection):
     chair.data.transform(Matrix.Translation((-(lo.x + hi.x) / 2, -hi.y, -lo.z)))
     for m in chair.data.materials:
         m.name = "Recliner leather"
-        nodes, links, bsdf = nodes_of(m)
-        # Its brown is so dark that baked it reads as black.
-        colour = bsdf.inputs["Base Color"].links
-        if colour:
-            lift = nodes.new("ShaderNodeVectorMath")
-            lift.operation = "SCALE"
-            lift.inputs["Scale"].default_value = 2.0
-            links.new(colour[0].from_socket, lift.inputs[0])
-            links.new(lift.outputs["Vector"], bsdf.inputs["Base Color"])
+    clean_up(chair)
     for c in chair.users_collection:
         c.objects.unlink(chair)
     collection.objects.link(chair)
@@ -510,16 +549,16 @@ def build_recliner(mats, collection):
 
 
 # Each seat kind: its builder; the builder of the standard closing a block's
-# right end (none where seats have their own armrests); how much of its detail
-# the nearer and further copies keep; how far the nearer copy's bake looks for
-# the full seat's surface (cage, ray; metres); whether that copy keeps the
-# model's own texture layout rather than a new one; and whether its baked
-# light keeps the shine, which leather needs.
+# right end (none where seats have their own armrests); the share of its
+# triangles the nearer copies keep, and of those the further ones; how far the
+# nearer copy's bake looks for the full seat's surface (cage, ray; metres); and
+# whether it is leather (leather_texture), which keeps the model's own texture
+# layout.
 SEAT_KINDS = {
     "chair": dict(build=build_chair, end=build_end_standard, near=0.1, far=0.3,
-                  reach=(0.03, 0.08), own_layout=False, shine=False),
-    "recliner": dict(build=build_recliner, end=None, near=0.05, far=0.15,
-                     reach=(0.05, 0.12), own_layout=True, shine=True),
+                  reach=(0.03, 0.08), leather=False),
+    "recliner": dict(build=build_recliner, end=None, near=0.0866, far=0.4,
+                     reach=None, leather=True),
 }
 
 
@@ -1069,6 +1108,15 @@ DETAIL = {
 }
 
 
+# How much brighter than the model's the recliner's leather is, which is so
+# dark that it reads as black; what its red, green and blue are then
+# multiplied by; and how much of its shine is baked in. Baked, the shine stays
+# put as the viewer moves: worked out in the player instead, it flickered.
+LEATHER_LIFT = 3.2
+LEATHER_TINT = (1.03, 1.0, 0.84)
+LEATHER_SHINE = 0.075
+
+
 def origin():
     return Vector((0.0, eye_y(ORIGIN_ROW), FLOORS[ORIGIN_ROW] + EYE_HEIGHT))
 
@@ -1122,11 +1170,11 @@ def bake_into(image):
         nodes.active = node
 
 
-def bake(active, image, kind, samples, sources=(), reach=(0.03, 0.08), shine=False):
-    """Bakes `kind` (COMBINED light, DIFFUSE colour or NORMAL) into `image`,
-    from `sources` if any, looking `reach` (cage, ray; metres) for them.
-    The light leaves out glossy reflections unless `shine`: they change with
-    where you look from, though leather looks flat without them."""
+def bake(active, image, kind, samples, sources=(), reach=(0.03, 0.08)):
+    """Bakes `kind` (COMBINED light, LIGHT without the surfaces' own colour,
+    SHINE, DIFFUSE colour or NORMAL) into `image`, from `sources` if any,
+    looking `reach` (cage, ray; metres) for them. Only SHINE has glossy
+    reflections: they change with where you look from."""
     bake_into(image)
     select([*sources, active], active)
     scene = bpy.context.scene
@@ -1140,18 +1188,18 @@ def bake(active, image, kind, samples, sources=(), reach=(0.03, 0.08), shine=Fal
     # The seat and the end standard share an image: keep what each baked.
     settings.use_clear = False
     # The colour pass is the surfaces' colour alone.
-    lit = kind == "COMBINED"
+    lit = kind in ("COMBINED", "LIGHT", "SHINE")
     settings.use_pass_direct = settings.use_pass_indirect = lit
     settings.use_pass_color = not lit
     settings.use_pass_diffuse = settings.use_pass_emit = True
-    settings.use_pass_glossy = lit and shine
+    settings.use_pass_glossy = False
     settings.use_pass_transmission = False
     settings.normal_space = "OBJECT"
-    bpy.ops.object.bake(type=kind)
+    bpy.ops.object.bake(type={"LIGHT": "DIFFUSE", "SHINE": "GLOSSY"}.get(kind, kind))
     print("Baked", kind.lower(), "of", active.name, flush=True)
 
 
-def baked(name, size, parts, samples, path, quality, reach=(0.03, 0.08), shine=False):
+def baked(name, size, parts, samples, path, quality, reach=(0.03, 0.08)):
     """Bakes the light on `parts`, (object, sources) pairs sharing one
     texture, and writes it to `path` denoised. Path tracing leaves grain
     that baking keeps; the surfaces' colour and direction, baked alongside,
@@ -1161,14 +1209,15 @@ def baked(name, size, parts, samples, path, quality, reach=(0.03, 0.08), shine=F
         image = bpy.data.images.new(f"{name} {kind.lower()}", size, size, alpha=False,
                                     float_buffer=True)
         for obj, sources in parts:
-            bake(obj, image, kind, n, sources, reach, shine)
+            bake(obj, image, kind, n, sources, reach)
         passes.append(image)
     denoise(*passes, path, quality)
 
 
-def denoise(noisy, albedo, normal, path, quality):
-    """Writes `noisy` as a JPEG after Open Image Denoise, run by the
-    compositor of a scene made for it."""
+def denoise(noisy, albedo, normal, path, quality=None):
+    """Writes `noisy` after Open Image Denoise, run by the compositor of a
+    scene made for it: as a JPEG or, for a `path` ending in .exr, as the
+    light itself. `albedo` may be None."""
     main = bpy.context.scene
     scene = bpy.data.scenes.new("Denoise")
     scene.render.engine = "BLENDER_WORKBENCH"
@@ -1192,7 +1241,8 @@ def denoise(noisy, albedo, normal, path, quality):
     oidn = nodes.new("CompositorNodeDenoise")
     oidn.inputs["HDR"].default_value = True
     links.new(source(noisy), oidn.inputs["Image"])
-    links.new(source(albedo), oidn.inputs["Albedo"])
+    if albedo:
+        links.new(source(albedo), oidn.inputs["Albedo"])
     # A baked normal is stored as 0.5 + n / 2.
     unpack = nodes.new("ShaderNodeVectorMath")
     unpack.operation = "MULTIPLY_ADD"
@@ -1203,10 +1253,61 @@ def denoise(noisy, albedo, normal, path, quality):
     links.new(oidn.outputs["Image"], nodes.new("NodeGroupOutput").inputs["Image"])
     scene.compositing_node_group = tree
     bpy.ops.render.render(scene=scene.name)
-    scene.render.image_settings.file_format = "JPEG"
-    scene.render.image_settings.quality = quality
+    if path.suffix == ".exr":
+        scene.render.image_settings.file_format = "OPEN_EXR"
+    else:
+        scene.render.image_settings.file_format = "JPEG"
+        scene.render.image_settings.quality = quality
     bpy.data.images["Render Result"].save_render(str(path), scene=scene)
     print("Denoised", path.name, flush=True)
+
+
+def pixels(image):
+    """`image`'s red, green and blue."""
+    width, height = image.size
+    flat = np.empty(width * height * 4, np.float32)
+    image.pixels.foreach_get(flat)
+    return flat.reshape(height, width, 4)[..., :3].copy()
+
+
+def leather_texture(seat, path, size=2048):
+    """Writes a leather seat's texture: its colour in the room's light, with
+    a little of its shine. The light is denoised apart from the colour, which
+    stays as sharp as the model's."""
+    def layer(kind, samples):
+        image = bpy.data.images.new(f"Seat {kind.lower()}", size, size, alpha=False,
+                                    float_buffer=True)
+        bake(seat, image, kind, samples)
+        return image
+
+    def clean(kind, samples):
+        noisy = layer(kind, samples)
+        exr = path.with_name(f"{kind.lower()}.exr")
+        denoise(noisy, None, normal, exr)
+        result = pixels(bpy.data.images.load(str(exr)))
+        exr.unlink()
+        return result
+
+    normal = layer("NORMAL", 16)
+    light, shine = clean("LIGHT", 512), clean("SHINE", 512)
+    colour = pixels(layer("DIFFUSE", 16))
+    # The leather, not the cup holders: less mottled than the model's, and a
+    # warmer brown.
+    leather = (colour.max(-1) < 0.06) & (colour[..., 0] > 1.4 * colour[..., 1])
+    mean = colour[leather].mean(0)
+    colour[leather] = (mean + (colour[leather] - mean) * 0.5) * np.array(LEATHER_TINT, np.float32)
+    # Squared, the shine is a few soft highlights rather than a haze.
+    lit = light * colour * LEATHER_LIFT + shine * shine * LEATHER_SHINE
+    lit = np.where(lit > 0.5, 1.0 - 0.5 * np.exp(1.0 - 2.0 * lit), lit)
+    srgb = np.where(lit <= 0.0031308, 12.92 * lit, 1.055 * lit ** (1 / 2.4) - 0.055)
+    picture = bpy.data.images.new("Leather", size, size, alpha=False)
+    rgba = np.ones((size, size, 4), np.float32)
+    rgba[..., :3] = srgb
+    picture.pixels.foreach_set(rgba.ravel())
+    picture.filepath_raw = str(path)
+    picture.file_format = "JPEG"
+    picture.save(quality=95)
+    print("Wrote", path.name, flush=True)
 
 
 def detail_texture(path, size=512, seed=11):
@@ -1329,7 +1430,30 @@ def mesh_record(obj, texture, cull, near, far, instances, offset):
     return head + body
 
 
-def export(out, mats, chair, end, seats):
+def seat_records(near, far):
+    """The nearer and the further copies of a seat."""
+    positions = list(seat_positions())
+    return [mesh_record(near, 1, 1, 0.0, NEAR_DETAIL, positions, False),
+            mesh_record(far, 1, 1, NEAR_DETAIL, 1e9, positions, False)]
+
+
+def replace_seats(path, records):
+    """Writes `records` over the seats in the room file `path`, keeping the
+    rest as it was baked."""
+    data = path.read_bytes()
+    count, detail = struct.unpack_from("<II", data, 8)
+    at, kept = 16, []
+    for _ in range(count):
+        texture, _, _, _, vertices, indices, places = struct.unpack_from("<IIffIII", data, at)
+        size = 28 + 24 * vertices + 4 * indices + 16 * places
+        if texture != 1:
+            kept.append(data[at:at + size])
+        at += size
+    records = kept + records
+    path.write_bytes(b"FPXC" + struct.pack("<III", 4, len(records), detail) + b"".join(records))
+
+
+def export(out, mats, chair, end, seats, seats_only):
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     use_gpu(scene)
@@ -1339,6 +1463,16 @@ def export(out, mats, chair, end, seats):
     scene.world.color = (0, 0, 0)
     work = bpy.data.collections.new("Export")
     scene.collection.children.link(work)
+    kind = SEAT_KINDS[SEAT]
+    if seats_only:
+        if not kind["leather"]:
+            sys.exit("--seats-only is for leather seats, which this room doesn't have")
+        source = bpy.data.objects[f"Seat {ORIGIN_ROW * SEATS + middle_column()}"]
+        leather_texture(source, out / "props.jpg")
+        near = decimated(source, "Seat near", kind["near"], work)
+        replace_seats(out / "cinema.bin",
+                      seat_records(near, decimated(near, "Seat far", kind["far"], work)))
+        return
     # The shell: everything but the seats, as one mesh.
     room = bpy.data.collections["Room"]
     # Lettering is its own mesh, drawn after the room: it lies all but on the
@@ -1351,7 +1485,6 @@ def export(out, mats, chair, end, seats):
     lettering = join(words, "Lettering")
     lettering.data.uv_layers.new(name="UV")
     # Lighter seats for the player; a chair's detail comes from the full one.
-    kind = SEAT_KINDS[SEAT]
     near_ratio, far_ratio = kind["near"], kind["far"]
     source = bpy.data.objects[f"Seat {ORIGIN_ROW * SEATS + middle_column()}"]
     near = decimated(source, "Seat near", near_ratio, work)
@@ -1367,17 +1500,19 @@ def export(out, mats, chair, end, seats):
         seat_parts.append((end_bake, ()))
     bpy.context.view_layer.update()
     unwrap([shell], 0.002)
-    if not kind["own_layout"]:
+    if not kind["leather"]:
         unwrap(props, 0.004)
     baked("Shell", 4096, [(shell, ())], 512, out / "cinema-hall.jpg", 95)
-    baked("Seats", 2048, seat_parts, 512, out / "props.jpg", 95, kind["reach"], kind["shine"])
+    if kind["leather"]:
+        near.hide_render = True
+        leather_texture(source, out / "props.jpg")
+    else:
+        baked("Seats", 2048, seat_parts, 512, out / "props.jpg", 95, kind["reach"])
     far = decimated(near, "Seat far", far_ratio, work)
-    positions = list(seat_positions())
     records = [
         mesh_record(shell, 0, 0, 0.0, 1e9, [tuple(origin())], True),
         mesh_record(lettering, 0, 0, 0.0, 1e9, [tuple(origin())], True),
-        mesh_record(near, 1, 1, 0.0, NEAR_DETAIL, positions, False),
-        mesh_record(far, 1, 1, NEAR_DETAIL, 1e9, positions, False),
+        *seat_records(near, far),
     ]
     if end:
         records.append(mesh_record(end_bake, 1, 1, 0.0, 1e9, list(end_positions()), False))
@@ -1404,6 +1539,9 @@ def main():
     parser.add_argument("--preview", action="store_true")
     parser.add_argument("--export", action="store_true",
                         help="bake and write the player's room files into DIR")
+    parser.add_argument("--seats-only", action="store_true",
+                        help="with --export, make the leather seats again in the room files "
+                             "already in DIR, and leave the rest")
     parser.add_argument("--frame", type=Path, help="a 16:9 picture for the screen in previews")
     parser.add_argument("--room", choices=tuple(ROOMS), default="classic")
     parser.add_argument("--seat-model", type=Path,
@@ -1435,7 +1573,7 @@ def main():
     if args.preview:
         preview(args.out, args.frame, args.scheme, [s for s in args.shots.split(",") if s])
     if args.export:
-        export(args.out, mats, chair, end, seats)
+        export(args.out, mats, chair, end, seats, args.seats_only)
 
 
 if __name__ == "__main__":
