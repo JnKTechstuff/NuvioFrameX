@@ -946,16 +946,15 @@ impl App {
             None => (anchor, [0.0, 0.0]),
         };
         let kb_anchor = place_around(kb_from, ky, kp, 0.0, 0.0);
+        let (keys_below, empty) = self.keyboard_strip(kb_target);
         self.panels[KEYBOARD].pose = if kb_target == Some(TRACKS) {
             let bar = &self.panels[BAR];
-            bar.pose
-                * Mat4::from_translation(Vec3::new(
-                    0.0,
-                    -(bar.size.y + self.panels[KEYBOARD].size.y) / 2.0,
-                    0.03,
-                ))
+            let below = (bar.size.y + self.panels[KEYBOARD].size.y) / 2.0 - empty;
+            bar.pose * Mat4::from_translation(Vec3::new(0.0, -below, 0.03))
         } else {
+            // The keys stay put whether or not suggestions show over them.
             place(kb_anchor, 0.0, 0.95, -0.55, 35.0)
+                * Mat4::from_translation(Vec3::new(0.0, keys_below, 0.0))
         };
         // From the same point as the library panel, so it stays in the room or
         // follows along with the menus.
@@ -1160,44 +1159,7 @@ impl App {
         }
         // Paint the keyboard first so a pressed key's text reaches its target
         // panel and paints on the same frame.
-        if let Some(target) = kb_target {
-            let mut events = Vec::new();
-            let mut close = false;
-            // The whole keyboard, or with a keyboard connected Show keyboard
-            // alone, the only part rays stop on.
-            let full = self.floating_keyboard_wanted();
-            if full != self.panels[KEYBOARD].solid.is_none() {
-                self.panels[KEYBOARD].request_repaint();
-            }
-            let (mut show, mut solid) = (false, None);
-            let shift = &mut self.ui.keyboard_shift;
-            let symbols = &mut self.ui.keyboard_symbols;
-            if self.panels[KEYBOARD].needs_paint() {
-                let r = self.panels[KEYBOARD].paint(renderer, input.time, |ctx| {
-                    if full {
-                        let (e, c) = ui::keyboard::keyboard(ctx, shift, symbols);
-                        events = e;
-                        close = c;
-                    } else {
-                        (show, solid) = ui::keyboard::show_keyboard(ctx);
-                    }
-                });
-                if let Err(e) = r {
-                    log::error!("painting the keyboard: {e}");
-                }
-                self.panels[KEYBOARD].solid = if full { None } else { solid };
-            }
-            if show {
-                self.ui.keyboard_anyway = true;
-                self.panels[KEYBOARD].request_repaint();
-            }
-            for e in events {
-                self.panels[target].push(e);
-            }
-            if close {
-                self.panels[target].push(escape());
-            }
-        }
+        self.paint_keyboard(renderer, input.time, kb_target);
         let devices = self.services.haptic_statuses();
         let passthrough_available = input.passthrough_available;
         let mut painted = [false; 9];

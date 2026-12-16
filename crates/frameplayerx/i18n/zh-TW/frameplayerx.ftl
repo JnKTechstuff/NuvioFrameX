@@ -26,6 +26,8 @@ settings-language = 語言
 settings-language-automatic = 自動：{ $language }
 settings-language-automatic-chip = 自動
 settings-language-desc = 「自動」會使用 Steam 所設定的語言。
+settings-keyboard = 鍵盤
+settings-keyboard-desc = 「自動」會使用上面的語言。長按字母可顯示帶有重音符號的字母。
 settings-interface-size = 介面大小
 settings-interface-size-desc = 所有面板上的文字與按鈕。
 settings-clock-24-hour = 24 小時制
@@ -1144,6 +1146,7 @@ remote-not-sent = 未傳送：{ $error }
 remote-position = { $position }/{ $duration }
 keyboard-space = 空白鍵
 keyboard-show = 顯示鍵盤
+keyboard-failed = 該鍵盤無法啟動，因此使用英文鍵盤
 
 source-kind-plex-desc = Plex Media Server
 plex-sign-in = 使用代碼連結

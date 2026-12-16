@@ -22,6 +22,7 @@ mod folder_playback;
 mod gaze;
 mod hands_free;
 mod image_cache;
+mod ime;
 mod jobs;
 mod km_bindings;
 mod libraries;

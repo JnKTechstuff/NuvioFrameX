@@ -13,6 +13,7 @@ pub mod feeds;
 pub mod folders;
 pub mod icons;
 pub mod keyboard;
+pub mod keyboard_layouts;
 pub mod km_settings;
 pub mod library;
 pub mod local;
@@ -1017,6 +1018,7 @@ pub struct UiState {
     pub languages_open: bool,
     /// The interface's languages are listed in Settings › General.
     pub interface_languages_open: bool,
+    pub keyboards_open: bool,
     pub history: LibraryGrid,
     /// "Clear history" was pressed once: pressing again within a few
     /// seconds clears it.
@@ -1120,9 +1122,7 @@ pub struct UiState {
     pub scrub: Option<f64>,
     /// The volume before muting from the control bar.
     pub unmute_volume: Option<f32>,
-    pub keyboard_shift: bool,
-    /// The keyboard shows its symbols page.
-    pub keyboard_symbols: bool,
+    pub keyboard: keyboard::Keyboard,
     /// Show keyboard was pressed while a keyboard with letter keys is
     /// connected: the floating keyboard shows anyway, until no text field
     /// is being typed in.
@@ -1160,6 +1160,7 @@ impl Default for UiState {
             km_status: Default::default(),
             languages_open: false,
             interface_languages_open: false,
+            keyboards_open: false,
             history: LibraryGrid::history(),
             clear_armed: None,
             history_off_asked: false,
@@ -1213,8 +1214,7 @@ impl Default for UiState {
             toast: None,
             scrub: None,
             unmute_volume: None,
-            keyboard_shift: false,
-            keyboard_symbols: false,
+            keyboard: Default::default(),
             keyboard_anyway: false,
             about: Vec::new(),
         }

@@ -1,6 +1,6 @@
 //! Plex source setup: account linking, server choice and a tested manual token.
 
-use super::sources::{address_hint, name_hint, text_field};
+use super::sources::{address_hint, name_field, name_hint, text_field};
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind};
 use super::{Action, SourceForm};
@@ -224,7 +224,7 @@ pub fn form(
         r.row(
             tr!("source-name"),
             Some(tr!("source-name-desc-server")),
-            |ui| text_field(ui, &mut f.name, name_hint(f.kind), false),
+            |ui| name_field(ui, &mut f.name, name_hint(f.kind)),
         );
         r.row(tr!("source-sign-in-with"), None, |ui| {
             if widgets::chip(ui, tr!("plex-token"), f.plex.manual).clicked() {
