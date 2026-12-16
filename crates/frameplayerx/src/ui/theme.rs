@@ -350,7 +350,10 @@ mod tests {
             include_str!("keyboard.rs"),
             include_str!("widgets.rs"),
         ] {
-            used.extend(src.chars().filter(|c| !c.is_ascii()));
+            // Not the tests: they type Chinese and Japanese, whose fonts come
+            // with SteamOS and aren't on every machine.
+            let drawn = src.split("#[cfg(test)]").next().unwrap_or(src);
+            used.extend(drawn.chars().filter(|c| !c.is_ascii()));
         }
         let icons = include_str!("icons.rs");
         for line in icons.lines() {
