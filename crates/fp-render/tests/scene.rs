@@ -1012,6 +1012,143 @@ fn brightness_and_saturation_controls() {
     e.destroy(&r);
 }
 
+/// `frame`'s colour at the centre under `settings`.
+fn centre_with(
+    r: &mut Renderer,
+    e: &mut OffscreenEyes,
+    frame: &Arc<fp_media::VideoFrame>,
+    settings: ViewSettings,
+) -> [u8; 3] {
+    let p = params(Projection::EQUIRECT_360, StereoLayout::Mono, settings);
+    centre(&render(r, e, Some(frame), &p, &[])[0])
+}
+
+/// The linear light of an 8-bit level of the eye target.
+fn light_of(level: u8) -> f32 {
+    let c = level as f32 / 255.0;
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+#[test]
+fn exposure_doubles_the_light_and_keeps_black_white_and_the_detail_between() {
+    let Some((mut r, mut e)) = setup() else {
+        return;
+    };
+    let mut at = |level: u8, exposure: f32| {
+        let grey = frame(64, 64, move |_, _| [level; 3]);
+        let settings = ViewSettings {
+            exposure,
+            ..Default::default()
+        };
+        centre_with(&mut r, &mut e, &grey, settings)[1]
+    };
+    let (dark, up, down) = (at(80, 0.0), at(80, 1.0), at(80, -1.0));
+    let ratio = |a: u8, b: u8| light_of(a) / light_of(b);
+    assert!((ratio(up, dark) - 2.0).abs() < 0.1, "{dark} to {up}");
+    assert!((ratio(down, dark) - 0.5).abs() < 0.05, "{dark} to {down}");
+    assert!(at(0, 2.0) <= 1, "black stays black");
+    assert!(at(255, 2.0) >= 253, "white stays white");
+    // Clipped, all but the first would be white.
+    let bright = [160, 190, 220, 250].map(|l| at(l, 1.0));
+    assert!(bright.windows(2).all(|w| w[0] < w[1]), "{bright:?}");
+    e.destroy(&r);
+}
+
+#[test]
+fn tv_gamma_shows_standard_video_at_2_4() {
+    let Some((mut r, mut e)) = setup() else {
+        return;
+    };
+    for level in [0u8, 40, 90, 150, 210, 255] {
+        let grey = frame(64, 64, move |_, _| [level; 3]);
+        let settings = ViewSettings {
+            gamma: fp_core::view::TV_GAMMA,
+            ..Default::default()
+        };
+        let got = centre_with(&mut r, &mut e, &grey, settings);
+        let want = srgb([(level as f32 / 255.0).powf(2.4); 3]);
+        assert!(near(got, want, 3), "{level}: {got:?} != {want:?}");
+    }
+    e.destroy(&r);
+}
+
+#[test]
+fn warmth_and_tint_colour_the_light_without_changing_how_bright_it_is() {
+    let Some((mut r, mut e)) = setup() else {
+        return;
+    };
+    let grey = frame(64, 64, |_, _| [110; 3]);
+    let luma = |c: [u8; 3]| {
+        let [r, g, b] = c.map(light_of);
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    };
+    let mut at = |warmth, tint| {
+        let settings = ViewSettings {
+            warmth,
+            tint,
+            ..Default::default()
+        };
+        centre_with(&mut r, &mut e, &grey, settings)
+    };
+    let neutral = at(0.0, 0.0);
+    assert!(neutral[0].abs_diff(neutral[2]) <= 2, "{neutral:?}");
+    let (warm, cool) = (at(1.0, 0.0), at(-1.0, 0.0));
+    assert!(warm[0] > warm[1] && warm[1] > warm[2], "warm {warm:?}");
+    assert!(cool[0] < cool[1] && cool[1] < cool[2], "cool {cool:?}");
+    let (pink, green) = (at(0.0, 1.0), at(0.0, -1.0));
+    assert!(pink[0] > pink[1] && pink[2] > pink[1], "pink {pink:?}");
+    assert!(
+        green[1] > green[0] && green[1] > green[2],
+        "green {green:?}"
+    );
+    for c in [warm, cool, pink, green] {
+        let share = luma(c) / luma(neutral);
+        assert!((share - 1.0).abs() < 0.06, "{c:?}: {share} of the light");
+    }
+    // White can't be brighter than the screen: it takes the colour instead.
+    let white = frame(64, 64, |_, _| [255; 3]);
+    let warm = ViewSettings {
+        warmth: 1.0,
+        ..Default::default()
+    };
+    let white = centre_with(&mut r, &mut e, &white, warm);
+    assert!(white[0] >= 253 && white[2] < 220, "{white:?}");
+    e.destroy(&r);
+}
+
+#[test]
+fn exposure_lights_an_hdr_scene_before_its_tone_curve() {
+    use fp_render::hdr::{DEFAULT_PEAK, nits_from_pq, tone_map};
+    let Some((mut r, mut e)) = setup() else {
+        return;
+    };
+    for exposure in [-1.0f32, 0.0, 1.0] {
+        let settings = ViewSettings {
+            exposure,
+            ..Default::default()
+        };
+        let p = params(Projection::EQUIRECT_360, StereoLayout::Mono, settings);
+        let gain = exposure.exp2();
+        for code in [0.3, 0.5, 0.65] {
+            let f = pq_frame(64, 32, false, move |_, _| [code; 3]);
+            // Measured only frames later, so at the default peak.
+            let got = centre(&render(&mut r, &mut e, Some(&f), &p, &[])[0]);
+            let nits = nits_from_pq(level(code)) * gain;
+            let want = srgb(tone_map([nits; 3], DEFAULT_PEAK * gain));
+            assert!(
+                near(got, want, 3),
+                "exposure {exposure}, {code}: {got:?} != {want:?}"
+            );
+            render(&mut r, &mut e, None, &p, &[]);
+        }
+    }
+    e.destroy(&r);
+}
+
 /// A 10-bit PQ frame of `rgb(u, v)`, PQ-coded R'G'B' (BT.2020 when `wide`).
 fn pq_frame(
     w: u32,

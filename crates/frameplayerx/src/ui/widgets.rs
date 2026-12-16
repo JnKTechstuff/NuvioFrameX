@@ -938,6 +938,17 @@ impl<'a> Rows<'a> {
         desc: Option<&str>,
         control: impl FnOnce(&mut Ui) -> R,
     ) -> R {
+        self.row_beside(title, desc, None, control)
+    }
+
+    /// A [`row`](Self::row) with something small right after its title.
+    pub fn row_beside<R>(
+        &mut self,
+        title: &str,
+        desc: Option<&str>,
+        beside: Option<&mut dyn FnMut(&mut Ui)>,
+        control: impl FnOnce(&mut Ui) -> R,
+    ) -> R {
         self.next_row(|ui| {
             // Text on the left and the control on the right, both
             // centred on the row's height.
@@ -963,11 +974,24 @@ impl<'a> Rows<'a> {
                 ui.allocate_exact_size(Vec2::new(w, text_h.max(ROW_MIN_HEIGHT)), Sense::hover());
             let mut y = rect.center().y - text_h / 2.0;
             let p = ui.painter();
-            let title_h = title_g.size().y;
+            let (title_w, title_h) = (title_g.size().x, title_g.size().y);
             p.galley(Pos2::new(rect.left(), y), title_g, theme::TEXT);
             y += title_h + 3.0;
             if let Some(g) = desc_g {
                 p.galley(Pos2::new(rect.left(), y), g, theme::TEXT_2);
+            }
+            if let Some(beside) = beside {
+                let at = Rect::from_min_max(
+                    Pos2::new(rect.left() + title_w + CONTROL_GAP, rect.top()),
+                    Pos2::new(rect.left() + text_w, rect.bottom()),
+                );
+                beside(
+                    &mut ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(at)
+                            .layout(Layout::left_to_right(Align::Center)),
+                    ),
+                );
             }
             let control_rect = Rect::from_min_max(
                 Pos2::new(rect.left() + text_w + CONTROL_GAP, rect.top()),

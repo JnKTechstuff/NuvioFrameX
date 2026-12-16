@@ -54,7 +54,8 @@ struct Params {
     // x: clockwise quarter turns that show the frame upright; y: 1 in a
     // cinema
     display: vec4<u32>,
-    // HDR, as PQ codes: x the scene's peak, y the screen's white
+    // The tone curve, as PQ codes: x the brightest the picture gets, an HDR
+    // scene's peak or SDR's white with `light` on it; y the screen's white
     hdr: vec4<f32>,
     // A Q10C picture's overlapping bands (planes_tp10.wgsl), luma then
     // chroma: x first-row step, y rows, z the plane's rows, w count
@@ -105,6 +106,9 @@ struct Params {
     // The angles from the gaze, radians, past which it shades 2x2 pixels
     // (x), then 4x4 (y)
     fovea_zones: vec4<f32>,
+    // Exposure, Warmth and Tint (src/params.rs): xyz what they multiply
+    // linear red, green and blue by, w the largest of the three
+    light: vec4<f32>,
 };
 
 struct PushConstants {
@@ -751,13 +755,17 @@ fn shown(rgb: vec3<f32>) -> vec3<f32> {
     if (transfer == 1u || transfer == 2u) {
         var nits = hdr_nits(rgb, transfer, wide);
         if (wide) { nits = gamut_compress(nits); }
-        lin = tone_map(nits);
+        lin = tone_map(nits * params.light.rgb);
     } else {
         lin = srgb_to_linear(rgb);
         if (wide) {
             lin = gamut_compress(bt2020_to_709(lin));
             lin = lin / max(max3(lin), 1.0);
         }
+        lin *= params.light.rgb;
+        // Lit past the screen's white, it takes HDR's tone curve, so the
+        // bright parts keep their detail and hue.
+        if (params.light.w > 1.0) { lin = tone_map(lin * 203.0); }
     }
 
     // Picture adjustments, applied in a perceptual (gamma) space.

@@ -2213,7 +2213,7 @@ impl Renderer {
             });
             (p.fill.z, p.fill.w) = (depth[0], depth[1]);
         }
-        p.hdr = params::hdr_levels(self.hdr_peak.peak_nits());
+        p.hdr = params::hdr_levels(&p, self.hdr_peak.peak_nits());
         // Screen glow, round a flat screen on an opaque background: not in a
         // cinema, nor over passthrough or a chroma key. Its measurements
         // also find the bars a flat video's crop takes.

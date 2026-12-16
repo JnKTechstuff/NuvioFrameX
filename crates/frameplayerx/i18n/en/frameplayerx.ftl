@@ -525,10 +525,18 @@ adjust-swap-eyes-desc = For left/right swapped files.
 adjust-interlaced = Interlaced
 adjust-interlaced-desc = For video with comb lines.
 adjust-format-3d-blu-ray = A 3D Blu-ray's two eyes are decoded together, so it plays in the format the disc gives.
+adjust-exposure = Exposure
 adjust-brightness = Brightness
 adjust-contrast = Contrast
 adjust-saturation = Saturation
+# Short: a slider's name. How blue or orange the picture is.
+adjust-warmth = Warmth
+# Short: a slider's name. How green or pink the picture is.
+adjust-tint = Tint
 adjust-gamma = Gamma
+# Short: a button beside Gamma that sets it as on a TV (a gamma of 2.4), with its tooltip below.
+adjust-gamma-tv = TV 2.4
+adjust-gamma-tv-tip = TV gamma (BT.1886, 2.4): darker shadows, as on a TV
 adjust-sharpen = Sharpen
 adjust-save = Save for this video
 adjust-keep = Keep for this session

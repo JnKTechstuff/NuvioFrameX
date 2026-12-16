@@ -79,6 +79,9 @@ pub(crate) struct SceneParams {
     /// The angles from the gaze, radians, past which it shades 2x2 pixels
     /// (x), then 4x4 (y).
     pub fovea_zones: Vec4,
+    /// Exposure, Warmth and Tint ([`light`]): what they multiply linear red,
+    /// green and blue by, and w the largest of the three.
+    pub light: Vec4,
 }
 
 /// Sets `p` up for a Q10C picture of `height` rows sampled where it lies
@@ -98,15 +101,61 @@ pub(crate) fn sample_tp10(
     p.tp10_uv = bands(chroma, height.div_ceil(2));
 }
 
-/// The shader's `hdr`: an HDR scene peaking at `peak` nits on the screen's
-/// white, both PQ-coded.
-pub(crate) fn hdr_levels(peak: f32) -> Vec4 {
+/// The shader's `hdr` for `p`'s picture: the brightest it gets once `light`
+/// is on it, an HDR scene's measured `peak` (nits) or an SDR video's white,
+/// and the screen's white, both PQ-coded.
+pub(crate) fn hdr_levels(p: &SceneParams, peak: f32) -> Vec4 {
+    let peak = if p.extra.y > 0.5 {
+        peak
+    } else {
+        crate::hdr::SDR_WHITE
+    };
     Vec4::new(
-        crate::hdr::pq_from_nits(peak),
+        crate::hdr::pq_from_nits(peak * p.light.w),
         crate::hdr::pq_from_nits(crate::hdr::SDR_WHITE),
         0.0,
         0.0,
     )
+}
+
+/// The daylight a picture is taken to be balanced for, and how far Warmth
+/// moves it each way, in mireds (a million over kelvins, even steps of which
+/// look even): to 4000 K at its warmest and about 17,000 K at its coolest,
+/// the range [`daylight`] holds for.
+const NEUTRAL_MIREDS: f32 = 1e6 / 6504.0;
+const WARMTH_MIREDS: f32 = 250.0 - NEUTRAL_MIREDS;
+/// How far Tint turns green up or down at its ends, stops.
+const TINT_STOPS: f32 = 0.5;
+
+/// Daylight of `mireds` as linear BT.709 with a luma of 1 (CIE's daylight
+/// locus).
+fn daylight(mireds: f32) -> Vec3 {
+    let k = mireds / 1000.0;
+    let x = if mireds >= 1e6 / 7000.0 {
+        0.244_063 + 0.099_11 * k + 2.967_8 * k * k - 4.607 * k * k * k
+    } else {
+        0.237_04 + 0.247_48 * k + 1.901_8 * k * k - 2.006_4 * k * k * k
+    };
+    let y = -3.0 * x * x + 2.87 * x - 0.275;
+    let (x, z) = (x / y, (1.0 - x - y) / y);
+    Vec3::new(
+        3.240_97 * x - 1.537_38 - 0.498_61 * z,
+        -0.969_24 * x + 1.875_97 + 0.041_56 * z,
+        0.055_63 * x - 0.203_98 + 1.056_97 * z,
+    )
+}
+
+/// The shader's `light`. Warmth and Tint leave a grey's luma as it was.
+fn light(s: &ViewSettings) -> Vec4 {
+    if (s.exposure, s.warmth, s.tint) == (0.0, 0.0, 0.0) {
+        return Vec4::ONE;
+    }
+    let white = daylight(NEUTRAL_MIREDS + s.warmth.clamp(-1.0, 1.0) * WARMTH_MIREDS)
+        / daylight(NEUTRAL_MIREDS);
+    let white = white * Vec3::new(1.0, (-TINT_STOPS * s.tint).exp2(), 1.0);
+    let luma = white.dot(Vec3::new(0.2126, 0.7152, 0.0722));
+    let light = white * (s.exposure.exp2() / luma);
+    light.extend(light.max_element())
 }
 
 /// Everything about the video that the projection pass needs, other than
@@ -512,7 +561,7 @@ pub(crate) fn build(
     let aurora = video
         .aurora
         .filter(|_| kind == 0 && cinema.is_none() && video.background[3] >= 1.0);
-    SceneParams {
+    let mut p = SceneParams {
         inv_view_proj,
         correction,
         anchor_inv: Mat4::from_quat(video.anchor.inverse()),
@@ -554,7 +603,7 @@ pub(crate) fn build(
         ),
         viewer: glam::vec3(0.0, s.height, -s.forward).extend(SPHERE_RADIUS),
         display: [turns, cinema.is_some() as u32, 0, 0],
-        hdr: hdr_levels(crate::hdr::DEFAULT_PEAK),
+        hdr: Vec4::ZERO,
         tp10: Vec4::ZERO,
         tp10_uv: Vec4::ZERO,
         focus: Vec4::ZERO,
@@ -583,7 +632,10 @@ pub(crate) fn build(
         }),
         fovea: Vec4::ZERO,
         fovea_zones: Vec4::ZERO,
-    }
+        light: light(s),
+    };
+    p.hdr = hdr_levels(&p, crate::hdr::DEFAULT_PEAK);
+    p
 }
 
 /// Chroma (BT.709 Cb, Cr) of an sRGB-encoded colour, as the shader computes it
@@ -604,6 +656,46 @@ mod tests {
     /// on a 0.3 m rake.
     const CENTRE: Vec3 = Vec3::new(0.0, 1.2, -6.5);
     const SEATS: [[f32; 3]; 3] = [[0.0, -0.3, -2.5], [0.0, 0.0, 0.0], [0.0, 0.3, 2.5]];
+
+    #[test]
+    fn exposure_warmth_and_tint_change_the_light() {
+        let of = |exposure, warmth, tint| {
+            light(&ViewSettings {
+                exposure,
+                warmth,
+                tint,
+                ..Default::default()
+            })
+        };
+        let luma = |l: Vec4| l.truncate().dot(Vec3::new(0.2126, 0.7152, 0.0722));
+        assert_eq!(of(0.0, 0.0, 0.0), Vec4::ONE);
+        assert!(of(1.0, 0.0, 0.0).abs_diff_eq(Vec4::splat(2.0), 1e-5));
+        assert!(of(-2.0, 0.0, 0.0).abs_diff_eq(Vec4::splat(0.25), 1e-5));
+        for (warmth, tint) in [
+            (1.0, 0.0),
+            (-1.0, 0.0),
+            (0.0, 1.0),
+            (0.0, -1.0),
+            (1.0, -1.0),
+        ] {
+            let l = of(0.0, warmth, tint);
+            assert!((luma(l) - 1.0).abs() < 1e-5, "{warmth} {tint}: {l}");
+            assert!(l.min_element() > 0.0, "{warmth} {tint}: {l}");
+            assert_eq!(l.w, l.truncate().max_element());
+        }
+        // Each step of Warmth is redder and less blue than the last, through
+        // both halves of the daylight formula.
+        for i in -10..10 {
+            let (a, b) = (
+                of(0.0, i as f32 / 10.0, 0.0),
+                of(0.0, (i + 1) as f32 / 10.0, 0.0),
+            );
+            assert!(a.x < b.x && a.z > b.z, "{i}: {a} then {b}");
+        }
+        let (green, pink) = (of(0.0, 0.0, -1.0), of(0.0, 0.0, 1.0));
+        assert!(green.y > 1.0 && green.x < 1.0 && green.z < 1.0, "{green}");
+        assert!(pink.y < 1.0 && pink.x > 1.0 && pink.z > 1.0, "{pink}");
+    }
 
     #[test]
     fn the_aurora_dims_as_a_cinemas_house_lights() {
