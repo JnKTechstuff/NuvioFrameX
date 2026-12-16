@@ -1,5 +1,6 @@
 //! Sources: the list, the browser each kind gets, adding one, PINs.
 
+use super::keyboard::latin_field;
 use super::page::{self, Card, Go};
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
@@ -503,6 +504,7 @@ fn pin_form(ui: &mut egui::Ui, v: &mut View) {
                 .font(theme::font(Weight::Regular, 17.0))
                 .desired_width(220.0),
         );
+        latin_field(&r);
         value.retain(|c| c.is_ascii_digit());
         r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
     };
@@ -793,12 +795,13 @@ fn play_all_limit_row(rows: &mut widgets::Rows<'_>, form: &mut SourceForm) {
         |ui| {
             widgets::switch(ui, &mut form.limit_play_all);
             if form.limit_play_all {
-                ui.add(
+                let field = ui.add(
                     egui::TextEdit::singleline(&mut form.play_all_limit)
                         .margin(egui::Margin::symmetric(12, 9))
                         .font(theme::font(Weight::Regular, 17.0))
                         .desired_width(104.0),
                 );
+                latin_field(&field);
             }
         },
     );
@@ -819,7 +822,7 @@ fn library_form(
         r.row(
             tr!("source-name"),
             Some(tr!("source-name-desc-folder")),
-            |ui| text_field(ui, &mut f.name, name_hint(f.kind), false),
+            |ui| name_field(ui, &mut f.name, name_hint(f.kind)),
         );
         r.row(tr!("sources-folder"), None, |ui| {
             text_field(ui, &mut f.address, address_hint(f.kind), false);
@@ -904,7 +907,7 @@ fn dlna_edit_form(ui: &mut egui::Ui, f: &mut SourceForm, id: String) -> Option<S
         r.row(
             tr!("source-name"),
             Some(tr!("source-name-desc-server")),
-            |ui| text_field(ui, &mut f.name, name_hint(f.kind), false),
+            |ui| name_field(ui, &mut f.name, name_hint(f.kind)),
         );
         r.row(tr!("source-address"), None, |ui| {
             text_field(ui, &mut f.address, address_hint(f.kind), false);
@@ -1031,7 +1034,7 @@ fn server_form(
         r.row(
             tr!("source-name"),
             Some(tr!("source-name-desc-server")),
-            |ui| text_field(ui, &mut f.name, name_hint(f.kind), false),
+            |ui| name_field(ui, &mut f.name, name_hint(f.kind)),
         );
         r.row(
             if local {
@@ -1143,7 +1146,18 @@ fn default_id(user: bool) -> String {
     if user { uid } else { gid }.to_string()
 }
 
+/// A field for an address, a user name or a password.
 pub(super) fn text_field(ui: &mut egui::Ui, value: &mut String, hint: &str, masked: bool) {
+    let field = form_field(ui, value, hint, masked);
+    latin_field(&field);
+}
+
+/// A field for a name, in any language.
+pub(super) fn name_field(ui: &mut egui::Ui, value: &mut String, hint: &str) {
+    form_field(ui, value, hint, false);
+}
+
+fn form_field(ui: &mut egui::Ui, value: &mut String, hint: &str, masked: bool) -> egui::Response {
     const EYE: f32 = 36.0;
     let id = ui.next_auto_id().with("eye");
     let mut eye = Eye::of(ui, id, value, masked);
@@ -1180,6 +1194,7 @@ pub(super) fn text_field(ui: &mut egui::Ui, value: &mut String, hint: &str, mask
     if masked {
         ui.data_mut(|d| d.insert_temp(id, eye));
     }
+    field
 }
 
 /// A password field's eye, which shows what was typed in it. A password

@@ -141,6 +141,9 @@ pub struct Settings {
     /// The interface's language, one of [`crate::i18n::LANGUAGES`]; none
     /// follows Steam's.
     pub language: Option<String>,
+    /// The on-screen keyboard's language, one of the same; none follows the
+    /// interface's.
+    pub keyboard: Option<String>,
     /// The time shows on a 24-hour clock (22:05), else a 12-hour one
     /// (10:05 PM).
     pub clock_24_hour: bool,
@@ -397,6 +400,7 @@ impl Default for Settings {
                 .unwrap_or("en")
                 .to_string(),
             language: None,
+            keyboard: None,
             clock_24_hour: false,
             default_view: ViewSettings::default(),
             presets: Vec::new(),
@@ -551,6 +555,14 @@ impl Settings {
         self.language
             .clone()
             .unwrap_or_else(|| crate::i18n::automatic().to_string())
+    }
+
+    /// The on-screen keyboard's language: the one picked, else the
+    /// interface's.
+    pub fn keyboard_language(&self) -> String {
+        self.keyboard
+            .clone()
+            .unwrap_or_else(|| self.interface_language())
     }
 
     /// Loads settings, falling back to defaults (and logging why) when the

@@ -26,6 +26,8 @@ settings-language = Sprache
 settings-language-automatic = Automatisch: { $language }
 settings-language-automatic-chip = Automatisch
 settings-language-desc = Automatisch folgt der Sprache, auf die Steam eingestellt ist.
+settings-keyboard = Tastatur
+settings-keyboard-desc = Automatisch folgt der Sprache oben. Halten Sie einen Buchstaben gedrückt, um seine Akzente zu sehen.
 settings-interface-size = Größe der Oberfläche
 settings-interface-size-desc = Text und Schaltflächen auf allen Panels.
 settings-clock-24-hour = 24-Stunden-Uhr
@@ -1211,6 +1213,7 @@ remote-position = { $position } von { $duration }
 keyboard-space = Leerzeichen
 # A button under a text field, while a Bluetooth or USB keyboard is connected: brings up the on-screen keyboard.
 keyboard-show = Tastatur zeigen
+keyboard-failed = Diese Tastatur konnte nicht gestartet werden, daher ist sie auf Englisch
 
 source-kind-plex-desc = Plex Media Server
 plex-sign-in = Mit Code verknüpfen

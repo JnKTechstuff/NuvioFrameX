@@ -17,6 +17,7 @@
 //! | `mouse-move DX DY` | move the virtual mouse pointer by DX, DY counts |
 //! | `mouse-click [left\|right\|middle\|back\|forward]` | press and release a mouse button |
 //! | `wheel DY [DX]` | turn the mouse scroll wheel |
+//! | `keyboard LANGUAGE [TYPED [CHOICE ...]]` | show the on-screen keyboard of a language (`de`, `zh-TW`), as if TYPED were being composed and the CHOICEs offered for it |
 //! | `km-devices [NAMES]` | list connected keyboard/mouse names in Settings › Controls |
 //! | `look-at PANEL X Y` | turn the head to a panel's fractional X, Y: with hands-free navigation, its dot goes there |
 //! | `foveation off/low/high` | set Settings › General › Display › Foveated rendering |
@@ -622,6 +623,23 @@ impl Sim {
                     Some("high") => Foveation::High,
                     _ => return Err("foveation needs off, low or high".into()),
                 };
+            }
+            Some("keyboard") => {
+                let language = parts.get(1).copied().unwrap_or("en");
+                let typed = parts.get(2).copied().unwrap_or_default();
+                let choices: Vec<_> = parts.iter().skip(3).map(ToString::to_string).collect();
+                self.app.settings.keyboard = Some(language.to_string());
+                let keyboard = &mut self.app.ui.keyboard;
+                keyboard.enter(keyboard.field);
+                keyboard.preview = true;
+                keyboard.composing = crate::ime::Composing {
+                    typed: typed.replace('_', " "),
+                    more: !choices.is_empty(),
+                    choices,
+                    ..Default::default()
+                };
+                self.app.repaint_all();
+                self.run_frames(3)?;
             }
             Some("subtitles") => {
                 use crate::settings::SubtitleMode;

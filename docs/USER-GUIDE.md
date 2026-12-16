@@ -1628,11 +1628,37 @@ Text fields bring up a keyboard below the panel you type in, and a click in
 the text puts the cursor there. The eye in a password field shows what you
 typed; a password saved earlier is never shown, only replaced. **#+=**
 switches it to symbols (`! # $ % ( ) [ ] { }` and the rest) and **abc**
-back. While a Bluetooth or USB keyboard is connected, the floating keyboard
+back.
+
+The keyboard is in the app's language: **Settings › General › Keyboard**
+picks another. Hold a letter for its accents, then let go over the one you
+want, or press it. In German, French, Chinese and Japanese, **EN** switches
+to the English keyboard, and the key in its place switches back.
+
+- **Simplified Chinese** types in Pinyin and **Traditional Chinese** in
+  Zhuyin. The characters your typing may stand for show over the keys: press
+  one, or the space bar for the lit one.
+- **Japanese** types in Latin letters. The space bar (**変換**) turns the
+  kana into words to choose from, and Enter types what shows.
+- In fields for an address, a user name or a password, all three start on
+  the English keyboard.
+
+They use the input methods SteamOS has for Steam's own keyboard; on a system
+without them, the keyboard is in English. The Japanese one remembers the
+words you choose, on the headset (`~/.anthy`).
+
+While a Bluetooth or USB keyboard is connected, the floating keyboard
 stays hidden behind a **Show keyboard** button, which brings it up for that
 field, and typing goes straight into the field, without setting off
 single-key playback shortcuts. It types in the layout chosen in Desktop
 Mode, dead keys included (´ then e types é), and `Esc` leaves the field.
+
+With the Chinese or Japanese keyboard set, a connected one types those too,
+with the suggestions beside **Show keyboard**. The space bar and the number
+keys pick one (in Zhuyin, press `↓` first, as its letters are on the number
+keys), `PgUp` and `PgDn` turn the page, `Esc` clears what you were typing,
+and `Ctrl + Space` switches to English and back.
+
 You can also type on your phone through the [web remote](#remote-control).
 
 ### Hands-free navigation
@@ -1755,7 +1781,7 @@ FramePlayerX comes in English, German, Spanish, French, Polish, Japanese,
 and Simplified and Traditional Chinese. **Settings › General › Language**
 starts on **Automatic**, which follows the language Steam is set to
 (English when Steam's isn't one of these); choose one to keep it whatever
-Steam's is.
+Steam's is. The on-screen keyboard follows it ([Typing](#typing)).
 Server names, titles and other text from your servers show as they come.
 
 The translations started as machine drafts, so some wording is likely to be

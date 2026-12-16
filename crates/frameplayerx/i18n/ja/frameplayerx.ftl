@@ -26,6 +26,8 @@ settings-language = 言語
 settings-language-automatic = 自動：{ $language }
 settings-language-automatic-chip = 自動
 settings-language-desc = 自動にすると Steam で設定した言語に従います。
+settings-keyboard = キーボード
+settings-keyboard-desc = 自動にすると上の言語に従います。文字を長押しするとアクセント付きの文字が表示されます。
 settings-interface-size = 表示サイズ
 settings-interface-size-desc = すべてのパネルの文字とボタン。
 settings-clock-24-hour = 24 時間表示
@@ -1148,6 +1150,7 @@ remote-position = { $position } / { $duration }
 keyboard-space = スペース
 # A button under a text field, while a Bluetooth or USB keyboard is connected: brings up the on-screen keyboard.
 keyboard-show = キーボードを表示
+keyboard-failed = このキーボードを起動できなかったため、英語になっています
 
 source-kind-plex-desc = Plex Media Server
 plex-sign-in = コードで連携

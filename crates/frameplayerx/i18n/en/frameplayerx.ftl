@@ -61,6 +61,9 @@ settings-language-automatic = Automatic: { $language }
 # Short: a chip, the choice that follows Steam's language.
 settings-language-automatic-chip = Automatic
 settings-language-desc = Automatic follows the language Steam is set to.
+# Under Language: the on-screen keyboard's language, picked like the interface's.
+settings-keyboard = Keyboard
+settings-keyboard-desc = Automatic follows the language above. Hold a letter for its accents.
 settings-interface-size = Interface size
 settings-interface-size-desc = Text and buttons on every panel.
 settings-clock-24-hour = 24-hour clock
@@ -1666,6 +1669,8 @@ remote-position = { $position } of { $duration }
 keyboard-space = space
 # A button under a text field, while a Bluetooth or USB keyboard is connected: brings up the on-screen keyboard.
 keyboard-show = Show keyboard
+# A short message when the Chinese or Japanese keyboard can't be used.
+keyboard-failed = That keyboard couldn't start, so it is in English
 
 ## Plex source setup
 

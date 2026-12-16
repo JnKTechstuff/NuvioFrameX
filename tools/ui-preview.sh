@@ -434,6 +434,12 @@ frames 8
 panel keyboard keyboard-symbols
 click
 frames 3
+# Another language's, and one that offers characters for what is typed.
+keyboard fr
+panel keyboard keyboard-french
+keyboard zh-CN ni_hao 你好 你 拟 尼 呢 泥 妳 妮
+panel keyboard keyboard-suggestions
+keyboard en
 button secondary
 frames 3
 # The player.

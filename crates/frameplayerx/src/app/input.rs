@@ -123,6 +123,9 @@ impl App {
                         text,
                     } => {
                         self.last_activity = Instant::now();
+                        if *pressed && self.compose_key(target, *code, *mods, text.as_deref()) {
+                            continue;
+                        }
                         if *pressed && *code == KeyCode::Escape && mods.is_empty() {
                             self.panels[target].push(escape());
                             continue;
@@ -705,6 +708,61 @@ mod tests {
         };
         let library = Library::open_in_memory().expect("in-memory library");
         App::new(settings, library)
+    }
+
+    /// Focuses a text field on the main panel.
+    fn focus_field(app: &mut App, latin: bool) {
+        app.panels[MAIN].visible = true;
+        let mut typed = String::new();
+        for _ in 0..2 {
+            let raw = app.panels[MAIN].input(0.0);
+            let _ = app.panels[MAIN].ctx.run(raw, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let r = ui.text_edit_singleline(&mut typed);
+                    r.request_focus();
+                    if latin {
+                        ui::keyboard::latin_field(&r);
+                    }
+                });
+            });
+        }
+        assert_eq!(app.keyboard_target(), Some(MAIN));
+    }
+
+    #[test]
+    fn a_real_keyboard_composes_what_the_one_set_does() {
+        let ctrl = Modifiers {
+            ctrl: true,
+            ..Modifiers::NONE
+        };
+        let mut app = test_app();
+        focus_field(&mut app, false);
+        let key = |app: &mut App, code, mods, text| app.compose_key(MAIN, code, mods, text);
+        let none = Modifiers::NONE;
+        assert!(!key(&mut app, KeyCode::N, none, Some("n")), "English");
+
+        app.settings.keyboard = Some("zh-CN".into());
+        app.ui.keyboard.preview = true;
+        assert!(key(&mut app, KeyCode::N, none, Some("n")));
+        assert!(key(&mut app, KeyCode::Enter, none, None));
+        // Shortcuts of the field's, its Esc and selecting are left alone.
+        assert!(!key(&mut app, KeyCode::V, ctrl, None));
+        assert!(!key(&mut app, KeyCode::Escape, none, None));
+        assert!(!key(&mut app, KeyCode::Left, Modifiers::SHIFT, None));
+        app.ui.keyboard.composing.typed = "ni".into();
+        assert!(key(&mut app, KeyCode::Escape, none, None));
+        assert!(key(&mut app, KeyCode::Home, none, None));
+
+        assert!(key(&mut app, KeyCode::Space, ctrl, None));
+        assert!(!key(&mut app, KeyCode::N, none, Some("n")), "English");
+        assert!(key(&mut app, KeyCode::Space, ctrl, None));
+        assert!(key(&mut app, KeyCode::N, none, Some("n")));
+
+        // An address or a password starts in English.
+        focus_field(&mut app, true);
+        assert!(!key(&mut app, KeyCode::N, none, Some("n")));
+        assert!(key(&mut app, KeyCode::Space, ctrl, None));
+        assert!(key(&mut app, KeyCode::N, none, Some("n")));
     }
 
     #[test]

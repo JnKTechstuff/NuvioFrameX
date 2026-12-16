@@ -26,6 +26,8 @@ settings-language = 语言
 settings-language-automatic = 自动：{ $language }
 settings-language-automatic-chip = 自动
 settings-language-desc = 自动会跟随 Steam 所设置的语言。
+settings-keyboard = 键盘
+settings-keyboard-desc = 自动会跟随上面的语言。长按字母可显示带重音符号的字母。
 settings-interface-size = 界面大小
 settings-interface-size-desc = 所有面板上的文字和按钮。
 settings-clock-24-hour = 24 小时制
@@ -1148,6 +1150,7 @@ remote-position = { $position }/{ $duration }
 keyboard-space = 空格
 # A button under a text field, while a Bluetooth or USB keyboard is connected: brings up the on-screen keyboard.
 keyboard-show = 显示键盘
+keyboard-failed = 该键盘无法启动，因此使用英文键盘
 
 source-kind-plex-desc = Plex Media Server
 plex-sign-in = 使用代码关联

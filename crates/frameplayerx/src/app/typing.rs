@@ -1,0 +1,259 @@
+//! The on-screen keyboard: which one shows for the field typed in, and how
+//! what is typed on it gets there.
+
+use super::frame::{escape, key};
+use super::{App, KEYBOARD};
+use crate::evdev::us_qwerty_text;
+use crate::ime::{Ime, Input, Method, Output};
+use crate::km_bindings::{InputBind, KeyCode, Modifiers};
+use crate::ui::keyboard::{self, Press, STRIP};
+use crate::ui::keyboard_layouts::Layout;
+use egui::{Event, Key};
+use fp_render::Renderer;
+
+impl App {
+    /// The keyboard set, and the one that shows for the field typed in on
+    /// `target`: the English one when switched to, or when the field takes
+    /// plain letters and the set one composes characters.
+    pub(super) fn keyboard_layouts(&self, target: usize) -> (&'static Layout, &'static Layout) {
+        let english = Layout::of("en");
+        let state = &self.ui.keyboard;
+        let set = self.settings.keyboard_language();
+        let own = if state.preview {
+            Layout::named(&set)
+        } else {
+            Layout::of(&set)
+        };
+        let method = own.method.as_ref().map(|m| m.method);
+        if method.is_some() && method == self.ime_failed {
+            return (english, english);
+        }
+        let switched = if method.is_some() && keyboard::in_latin_field(&self.panels[target].ctx) {
+            !state.own_in_latin
+        } else {
+            state.english
+        };
+        let shown = if switched && own.switch.is_some() {
+            english
+        } else {
+            own
+        };
+        (own, shown)
+    }
+
+    /// How far the keyboard's keys are below the middle of its panel, which
+    /// has the suggestions over them, and how much of its top shows nothing
+    /// because there are none (metres).
+    pub(super) fn keyboard_strip(&self, target: Option<usize>) -> (f32, f32) {
+        let panel = &self.panels[KEYBOARD];
+        let strip = STRIP / panel.points().y * panel.size.y;
+        let composes = target.is_some_and(|t| self.keyboard_layouts(t).1.method.is_some());
+        (strip / 2.0, if composes { 0.0 } else { strip })
+    }
+
+    /// Paints the keyboard for the field in focus on `target`, if there is
+    /// one, and types what was pressed into it.
+    pub(super) fn paint_keyboard(
+        &mut self,
+        renderer: &mut Renderer,
+        time: f64,
+        target: Option<usize>,
+    ) {
+        let field = target.and_then(|t| self.panels[t].ctx.memory(egui::Memory::focused));
+        if field != self.ui.keyboard.field {
+            self.ui.keyboard.enter(field);
+            if let Some(ime) = &mut self.ime {
+                ime.forget();
+            }
+            self.panels[KEYBOARD].request_repaint();
+        }
+        let Some(target) = target else {
+            return;
+        };
+        // The whole keyboard, or with a keyboard connected Show keyboard and
+        // what is composed on that one, the only part rays stop on.
+        let full = self.floating_keyboard_wanted();
+        let (own, shown) = self.keyboard_layouts(target);
+        let method = shown.method.as_ref().map(|m| m.method);
+        if let Some(method) = method.filter(|_| !self.ui.keyboard.preview) {
+            // Before the first key, as it takes a moment.
+            self.ime(method);
+        }
+        self.take_composed(target);
+        let painted = Some((full, shown.language));
+        if painted != self.ui.keyboard.painted {
+            self.ui.keyboard.painted = painted;
+            self.panels[KEYBOARD].request_repaint();
+        }
+        if !self.panels[KEYBOARD].needs_paint() {
+            return;
+        }
+        let mut presses = Vec::new();
+        let (mut show, mut solid) = (false, None);
+        let state = &mut self.ui.keyboard;
+        let panel = &mut self.panels[KEYBOARD];
+        let r = panel.paint(renderer, time, |ctx| {
+            if full {
+                presses = keyboard::keyboard(ctx, state, shown, own);
+                solid = keyboard::solid(ctx, shown);
+            } else {
+                let beside = keyboard::beside_a_real_one(ctx, state, shown, own);
+                (presses, show, solid) = (beside.presses, beside.show, beside.solid);
+            }
+        });
+        if let Err(e) = r {
+            log::error!("painting the keyboard: {e}");
+        }
+        panel.solid = solid;
+        if show {
+            self.ui.keyboard_anyway = true;
+            self.panels[KEYBOARD].request_repaint();
+        }
+        for press in presses {
+            self.type_press(press, target, method);
+        }
+    }
+
+    /// Types a key of a real keyboard into `target` through the input
+    /// method, if the keyboard set composes characters; false leaves it to
+    /// go there as it is.
+    pub(super) fn compose_key(
+        &mut self,
+        target: usize,
+        code: KeyCode,
+        mods: Modifiers,
+        text: Option<&str>,
+    ) -> bool {
+        let (own, shown) = self.keyboard_layouts(target);
+        let method = shown.method.as_ref().map(|m| m.method);
+        if own.method.is_none() {
+            return false;
+        }
+        if keyboard::SWITCH_KEY == (InputBind::Key { code, mods }) {
+            self.type_press(Press::Switch, target, method);
+            return true;
+        }
+        let Some(method) = method.filter(|_| !mods.ctrl && !mods.alt) else {
+            return false;
+        };
+        let composing = !self.ui.keyboard.composing.typed.is_empty();
+        let input = match code.to_egui_key() {
+            Some(Key::Escape) if composing => Input::Cancel,
+            Some(
+                key @ (Key::Space
+                | Key::Enter
+                | Key::Backspace
+                | Key::ArrowLeft
+                | Key::ArrowRight
+                | Key::ArrowUp
+                | Key::ArrowDown
+                | Key::PageUp
+                | Key::PageDown),
+            ) if composing || !mods.shift => Input::Key(key),
+            // Would move the cursor from under what is being composed.
+            Some(Key::Home | Key::End | Key::Delete | Key::Tab) if composing => return true,
+            _ => {
+                // Zhuyin goes by where the keys are, not by what they type.
+                let us = us_qwerty_text(code, mods, false).filter(|_| method == Method::Zhuyin);
+                let Some(text) = us.or_else(|| text.map(str::to_string)) else {
+                    return false;
+                };
+                let mut chars = text.chars();
+                match (chars.next(), chars.next()) {
+                    (Some(c), None) if c.is_ascii_graphic() => Input::Letter(c),
+                    _ => Input::Text(text),
+                }
+            }
+        };
+        self.feed_ime(method, input);
+        true
+    }
+
+    /// Types one press into `target`, through the input method if the
+    /// keyboard composes.
+    fn type_press(&mut self, press: Press, target: usize, method: Option<Method>) {
+        if press == Press::Switch {
+            let state = &mut self.ui.keyboard;
+            if keyboard::in_latin_field(&self.panels[target].ctx) {
+                state.own_in_latin = !state.own_in_latin;
+            } else {
+                state.english = !state.english;
+            }
+            state.symbols = false;
+            self.panels[KEYBOARD].request_repaint();
+        }
+        let Some(method) = method else {
+            let (events, close) = press.events();
+            for e in events {
+                self.panels[target].push(e);
+            }
+            if close {
+                self.panels[target].push(escape());
+            }
+            return;
+        };
+        let inputs = match press {
+            Press::Letter(c) | Press::Accent(c) => vec![Input::Letter(c)],
+            Press::Text(text) => vec![Input::Text(text)],
+            Press::Key(key) => vec![Input::Key(key)],
+            Press::Pick(choice) => vec![Input::Pick(choice)],
+            Press::Page { next } => vec![Input::Page { next }],
+            Press::Switch => vec![Input::Finish],
+            Press::Close => vec![Input::Finish, Input::Key(Key::Escape)],
+        };
+        for input in inputs {
+            self.feed_ime(method, input);
+        }
+    }
+
+    fn feed_ime(&mut self, method: Method, input: Input) {
+        if self.ui.keyboard.preview || self.ime(method).send(input.clone()) {
+            return;
+        }
+        // It had ended, unused for a while.
+        self.ime = None;
+        self.ui.keyboard.composing = Default::default();
+        self.ime(method).send(input);
+    }
+
+    /// The input method `method`, started if it isn't running.
+    fn ime(&mut self, method: Method) -> &Ime {
+        if self.ime.as_ref().is_some_and(|i| i.method != method) {
+            self.ime = None;
+            self.ui.keyboard.composing = Default::default();
+        }
+        self.ime.get_or_insert_with(|| Ime::start(method))
+    }
+
+    /// Types into `target` what the input method has come up with.
+    fn take_composed(&mut self, target: usize) {
+        let Some(ime) = &self.ime else {
+            return;
+        };
+        let method = ime.method;
+        let on_screen = self.floating_keyboard_wanted();
+        for output in ime.poll() {
+            match output {
+                Output::Text(text) => self.panels[target].push(Event::Text(text)),
+                Output::Key(k) => {
+                    self.panels[target].push(key(k));
+                    if k == Key::Enter && on_screen {
+                        self.panels[target].push(escape());
+                    }
+                }
+                Output::Composing(composing) => {
+                    self.ui.keyboard.composing = composing;
+                    self.panels[KEYBOARD].request_repaint();
+                }
+                Output::Failed(e) => {
+                    log::warn!("{method:?} input method: {e}");
+                    self.ime = None;
+                    self.ime_failed = Some(method);
+                    self.ui.keyboard.composing = Default::default();
+                    self.ui.toast(tr!("keyboard-failed"));
+                    break;
+                }
+            }
+        }
+    }
+}

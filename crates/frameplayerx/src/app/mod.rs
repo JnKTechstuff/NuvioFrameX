@@ -12,6 +12,7 @@ mod seek_preview;
 mod sources;
 mod subtitle_search;
 mod tasks;
+mod typing;
 
 use frame::{escape, key};
 use tasks::Job;
@@ -267,6 +268,10 @@ pub struct App {
     head_pointer: hands_free::HeadPointer,
     evdev: Option<crate::evdev::EvdevReader>,
     injected_km: Vec<crate::evdev::KmEvent>,
+    /// Composes Chinese or Japanese typed on the on-screen keyboard.
+    ime: Option<crate::ime::Ime>,
+    /// One that couldn't start: its keyboard is the English one from then on.
+    ime_failed: Option<crate::ime::Method>,
     mouse: crate::mouse::MousePointer,
     km_controls: crate::mouse::KmControls,
     /// What the panels last heard of Settings › Controls › Hands-free
@@ -461,7 +466,7 @@ impl App {
             floating_panel([1600, 1000], 1.8, 1.25),
             growing_panel(BAR_PX, BAR_PX[0] as f32 * BAR_M_PER_PX, 1.25),
             floating_panel([900, 1020], 0.75, 1.25),
-            growing_panel([1200, 456], 1.0, 1.25),
+            growing_panel([1200, 540], 1.0, 1.25),
             // As fine as the bar it sits on, and growing with it.
             growing_panel(PICKER_PX, PICKER_PX[0] as f32 * BAR_M_PER_PX, 1.25),
             // As fine as the bar it stands in for.
@@ -517,6 +522,8 @@ impl App {
             head_pointer: hands_free::HeadPointer::default(),
             evdev: None,
             injected_km: Vec::new(),
+            ime: None,
+            ime_failed: None,
             mouse: crate::mouse::MousePointer::default(),
             km_controls: crate::mouse::KmControls::default(),
             hands_free_ui: false,
@@ -731,6 +738,10 @@ impl App {
             for p in self.panels.iter_mut() {
                 ui::theme::set_fonts(&p.ctx);
             }
+        }
+        if self.settings.keyboard != self.saved.keyboard {
+            self.ui.keyboard.english = false;
+            self.ime_failed = None;
         }
         if self.settings.image_cache_mb != self.saved.image_cache_mb {
             self.services.images.set_limit(self.settings.image_cache_mb);
