@@ -237,9 +237,7 @@ fn controller(ui: &mut egui::Ui, v: &mut View) {
                 tr!("settings-pointing-slider-desc"),
             ),
         ] {
-            r.row(k, None, |ui| {
-                ui.label(RichText::new(d).color(theme::TEXT_2));
-            });
+            r.info(k, d);
         }
     });
     ui.add_space(6.0);
@@ -962,13 +960,18 @@ fn haptics(ui: &mut egui::Ui, v: &mut View) {
             });
             ui.add_space(8.0);
             ui.horizontal(|ui| {
+                const ADD_HEIGHT: f32 = 44.0;
                 let hint = device_kinds()[v.state.new_device_kind.min(2)].1;
+                let add = tr!("settings-add-device");
+                let add_width = widgets::button_width_sized(ui, Some(icons::PLUS), add, ADD_HEIGHT);
+                let margin = egui::Margin::symmetric(12, 9);
+                let field_width = ui.available_width() - ui.spacing().item_spacing.x - add_width;
                 ui.add(
                     egui::TextEdit::singleline(&mut v.state.new_device)
-                        .margin(egui::Margin::symmetric(12, 9))
+                        .margin(margin)
                         .hint_text(hint)
                         .font(theme::font(Weight::Regular, 17.0))
-                        .desired_width(ui.available_width() - 180.0),
+                        .desired_width(field_width - margin.sum().x),
                 );
                 let text = v.state.new_device.trim().to_string();
                 if ui
@@ -976,9 +979,9 @@ fn haptics(ui: &mut egui::Ui, v: &mut View) {
                         widgets::button_sized(
                             ui,
                             Some(icons::PLUS),
-                            tr!("settings-add-device"),
+                            add,
                             Kind::Secondary,
-                            44.0,
+                            ADD_HEIGHT,
                         )
                     })
                     .inner

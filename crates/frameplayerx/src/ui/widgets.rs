@@ -287,7 +287,12 @@ fn button_layout(ui: &Ui, icon: Option<&str>, label: &str, height: f32) -> Butto
 
 /// How wide [`button`] makes a button.
 pub fn button_width(ui: &Ui, icon: Option<&str>, label: &str) -> f32 {
-    button_layout(ui, icon, label, 48.0).size.x
+    button_width_sized(ui, icon, label, 48.0)
+}
+
+/// How wide [`button_sized`] makes a button.
+pub fn button_width_sized(ui: &Ui, icon: Option<&str>, label: &str, height: f32) -> f32 {
+    button_layout(ui, icon, label, height).size.x
 }
 
 pub fn button_sized(
