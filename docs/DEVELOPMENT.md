@@ -298,8 +298,9 @@ is still known. Browsing retries migration after learning aliases.
 `Library::rewrite_source_locations` updates only locator columns, including
 sidecars, artwork and selected subtitle files, in one source-scoped
 transaction. Media primary keys, user settings and history/playlist
-foreign keys stay intact. A location collision rolls back the whole
-transaction and is logged; rows are never merged or replaced.
+foreign keys stay intact. A row whose new location another row already has
+keeps its own, while the rest of the source moves; rows are never merged or
+replaced.
 
 Jellyfin, Emby and Plex implement `fp_sources::Catalog`, the shared catalog
 query, item and capability contract. `ui/catalog.rs` owns their page stack;
@@ -493,6 +494,34 @@ Each field comes out a picture, timed in a time base half the stream's, and
 `VideoFormat::interlaced` holds the viewer's choice from the Format tab's
 **Interlaced** switch, reaching the player as `PlayerConfig::deinterlace`; a
 change reopens the video, as frame sequential does.
+
+**Telling 3D by the picture.** When only a video's shape says what it is,
+`prober.rs` grabs a few of its frames just after it starts, once it has read
+ahead, and `fp_core::halves` compares their two halves block by block: in
+side by side and top and bottom 3D both show the same scene. It knows
+YouTube's VR180 by the soft black frame round each eye. The answer is kept in
+the database as detected by the picture, so the video opens right the next
+time; the metadata worker asks the same of videos in a library.
+
+**Reading ahead.** `fp-sources/src/cache.rs` serves a playing video's reads
+from a small cache of blocks and fetches the next ones in the background. With
+a source's Parallel downloads on, `spread.rs` spreads them over four
+connections, as one fills only part of the headset's Wi-Fi. When a video's
+sound is stored apart from its pictures, the read-ahead follows the pictures
+and the last blocks read for the sound are kept.
+
+**Keyboards and typing.** `evdev.rs` reads Bluetooth and USB keyboards, mice
+and media remotes from `/dev/input`, with libxkbcommon for the layout set in
+Desktop Mode, and `mouse.rs` and `km_bindings.rs` turn them into the pointer
+and shortcuts. The on-screen keyboard (`ui/keyboard.rs`) takes its keys from
+`ui/keyboard_layouts.rs`, which has one for every interface language; a test
+fails when one is missing. Where a language composes its characters, the keys
+of either kind of keyboard go through `app/typing.rs` to `ime.rs`, which runs
+a private IBus, with a bus and settings of its own, around the input methods
+SteamOS ships (`ibus-pinyin` for Pinyin and Zhuyin, `ibus-anthy` for
+Japanese). The test that types with them is ignored unless asked for, as Anthy
+remembers words in `~/.anthy`. On a system that has them, run it with
+`cargo test -p frameplayerx ime:: -- --include-ignored`.
 
 **Pictures.** A card shows `MediaRecord::picture`: the frame where a partly
 watched video was left off, else its server's picture, else a thumbnail the
