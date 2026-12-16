@@ -248,9 +248,10 @@ where the picture is placed, which follows the head's position), the
 video frame, the subtitle overlay, the cinema, the foveation and the quads
 drawn into the eyes (the subtitle strip, a menu while it fades), each
 panel's picture by its version and within 3 mm of where it was. With them
-all the same, comfort focus off, the eyes within 3 mm and 5° of where
-they were and the gaze within 15° (well inside foveation's 30° of full
-detail), for at most half a second, `Renderer::reuse_eyes` records nothing
+all the same, comfort focus off, the eyes within 3 mm (0.3 mm in a cinema,
+whose nearest seats would jump) and 5° of where they were and the gaze
+within 15° (well inside foveation's 30° of full detail), for at most half
+a second, `Renderer::reuse_eyes` records nothing
 and `XrSession::end_frame` submits the eye images last released again
 with the views they were drawn for; the runtime turns them to where the
 head is (by rotation only, as no depth is submitted). Otherwise

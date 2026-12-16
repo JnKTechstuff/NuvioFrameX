@@ -41,6 +41,9 @@ pub(crate) const SKY_BINDING: u32 = 15;
 /// the runtime turns a picture it shows again to follow the head, but
 /// can't shift it.
 const REUSE_MOVE: f32 = 0.003;
+/// The same in a cinema, whose nearest seats are within a metre: half a pixel
+/// there, where 3 mm made them jump by five.
+const REUSE_MOVE_CINEMA: f32 = 0.0003;
 /// How far the head may turn, in degrees: further, the edge of a picture
 /// shown again would come into view.
 const REUSE_TURN_DEG: f32 = 5.0;
@@ -268,9 +271,9 @@ impl Still {
 }
 
 /// Why the pictures drawn `then` can't be shown `now`, turned to follow
-/// the head, if they can't: too long since, the eyes moved, the head turned
-/// or, when `foveated`, the gaze left their detailed middle.
-fn moved(then: &Still, now: &Still, foveated: bool) -> Option<Redraw> {
+/// the head, if they can't: too long since, the eyes moved by `reach`, the
+/// head turned or, when `foveated`, the gaze left their detailed middle.
+fn moved(then: &Still, now: &Still, reach: f32, foveated: bool) -> Option<Redraw> {
     let looked = match (then.gaze, now.gaze) {
         (Some(a), Some(b)) => a.angle_between(b) >= REUSE_GAZE_DEG.to_radians(),
         (a, b) => a.is_some() != b.is_some(),
@@ -281,7 +284,7 @@ fn moved(then: &Still, now: &Still, foveated: bool) -> Option<Redraw> {
         .eyes
         .iter()
         .zip(&now.eyes)
-        .any(|(a, b)| a.distance(*b) >= REUSE_MOVE)
+        .any(|(a, b)| a.distance(*b) >= reach)
     {
         Some(Redraw::Moved)
     } else if then.forward.angle_between(now.forward) >= REUSE_TURN_DEG.to_radians() {
@@ -2399,6 +2402,11 @@ impl Renderer {
         };
         let still = Still::of(eyes, self.gaze, now);
         let aurora = p.env.x > 0.5 && self.sky.as_ref().is_some_and(|sky| sky.due(now));
+        let reach = if video.cinema.is_some() {
+            REUSE_MOVE_CINEMA
+        } else {
+            REUSE_MOVE
+        };
         let redraw = if want_focus {
             Some(Redraw::Focus)
         } else {
@@ -2406,7 +2414,7 @@ impl Renderer {
                 None => Some(Redraw::First),
                 Some((then, at)) => then
                     .differs(&shows)
-                    .or_else(|| moved(at, &still, self.foveation != Foveation::Off))
+                    .or_else(|| moved(at, &still, reach, self.foveation != Foveation::Off))
                     .or_else(|| aurora.then_some(Redraw::Aurora)),
             }
         };
@@ -3292,8 +3300,18 @@ mod tests {
             at: start + Duration::from_millis(ms),
         };
         let then = at(0.0, 0.0, 0.0, 0);
-        assert_eq!(moved(&then, &at(0.002, 4.0, 12.0, 100), true), None);
-        let why = |x, turn, gaze, ms, foveated| moved(&then, &at(x, turn, gaze, ms), foveated);
+        assert_eq!(
+            moved(&then, &at(0.002, 4.0, 12.0, 100), REUSE_MOVE, true),
+            None
+        );
+        // Too far for a cinema's nearest seats.
+        assert_eq!(
+            moved(&then, &at(0.002, 0.0, 0.0, 100), REUSE_MOVE_CINEMA, true),
+            Some(Redraw::Moved)
+        );
+        let why = |x, turn, gaze, ms, foveated| {
+            moved(&then, &at(x, turn, gaze, ms), REUSE_MOVE, foveated)
+        };
         assert_eq!(why(0.004, 0.0, 0.0, 100, true), Some(Redraw::Moved));
         assert_eq!(why(0.0, 6.0, 0.0, 100, true), Some(Redraw::Turned));
         assert_eq!(why(0.0, 0.0, 20.0, 100, true), Some(Redraw::Looked));

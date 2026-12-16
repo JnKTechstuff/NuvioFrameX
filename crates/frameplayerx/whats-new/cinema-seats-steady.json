@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "In the cinema, the seats near you no longer shift slightly as you move your head while a video is paused.",
+  "de": "Im Kino verrutschen die Sitze in Ihrer Nähe nicht mehr leicht, wenn Sie den Kopf bewegen, während ein Video pausiert ist.",
+  "es": "En el cine, las butacas cercanas ya no se desplazan ligeramente al mover la cabeza con un vídeo en pausa.",
+  "fr": "Au cinéma, les sièges proches de vous ne se décalent plus légèrement quand vous bougez la tête alors qu’une vidéo est en pause.",
+  "pl": "W kinie fotele w pobliżu nie przesuwają się już lekko, gdy poruszasz głową przy wstrzymanym filmie.",
+  "ja": "映画館で、映像の一時停止中に頭を動かすと近くの座席がわずかにずれて見える問題を修正しました。",
+  "zh-CN": "在影院中，视频暂停时移动头部，附近的座椅不再轻微晃动。",
+  "zh-TW": "在電影院中，影片暫停時移動頭部，附近的座椅不再輕微晃動。"
+}
