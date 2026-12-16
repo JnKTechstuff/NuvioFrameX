@@ -87,23 +87,30 @@ pub struct XrSession {
     /// The quad layers of the last frame with [`FrameCtx::eyes`], which one
     /// without them shows again.
     shown_quads: Vec<QuadSubmit>,
-    undrawn: Undrawn,
+    /// When the runtime last said to draw; see [`XrSession::still_shown`].
+    told_to_draw: Option<Instant>,
+    skipped: Skipped,
 }
 
-/// Frames without [`FrameCtx::eyes`], by why
-/// ([`XrSession::take_undrawn`]).
+/// Frames the runtime would have had go without pictures
+/// ([`XrSession::take_skipped`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Undrawn {
-    /// The runtime said not to draw.
+pub struct Skipped {
+    /// It said not to draw.
     pub told: u64,
-    /// The runtime didn't know where the head faces.
+    /// It said to draw but not where the head faces.
     pub no_pose: u64,
 }
+
+/// How long after SteamVR last said to draw the display still shows what it
+/// is sent: it goes off about 5 s after the headset reads as taken off.
+const STILL_SHOWN: Duration = Duration::from_secs(5);
 
 /// One frame in progress.
 pub struct FrameCtx {
     pub state: xr::FrameState,
-    /// Eye cameras for rendering (empty when the runtime says not to render).
+    /// Eye cameras for rendering (empty when there is nothing to draw for;
+    /// see [`XrSession::begin_frame`]).
     pub eyes: Option<[EyeView; 2]>,
     /// Head pose in the play space.
     pub head: Option<(Vec3, Quat)>,
@@ -197,7 +204,8 @@ impl XrSession {
             quads: std::collections::HashMap::new(),
             drawn_views: None,
             shown_quads: Vec::new(),
-            undrawn: Undrawn::default(),
+            told_to_draw: None,
+            skipped: Skipped::default(),
         })
     }
 
@@ -354,6 +362,11 @@ impl XrSession {
     /// Waits for the next frame and locates the views. Draw into
     /// [`XrSession::acquire_eyes`], or show the last eye pictures again,
     /// then call [`XrSession::end_frame`] after submitting GPU work.
+    ///
+    /// SteamVR says not to draw as soon as the headset reads as taken off,
+    /// which a loose fit can set off for a frame or half a second, over and
+    /// over, while the display goes on showing what it is sent. Those frames
+    /// are drawn as any other.
     pub fn begin_frame(&mut self) -> Result<FrameCtx> {
         let state = self.waiter.wait().ctx("xrWaitFrame")?;
         self.stream.begin().ctx("xrBeginFrame")?;
@@ -365,20 +378,26 @@ impl XrSession {
             targets: None,
             views: Vec::new(),
         };
-        if !state.should_render {
-            self.undrawn.told += 1;
-            return Ok(ctx);
+        if state.should_render {
+            self.told_to_draw = Some(Instant::now());
+        } else {
+            self.skipped.told += 1;
+            if !self.still_shown() {
+                return Ok(ctx);
+            }
         }
-        let (flags, views) = self
-            .session
-            .locate_views(
-                xr::ViewConfigurationType::PRIMARY_STEREO,
-                state.predicted_display_time,
-                &self.space,
-            )
-            .ctx("xrLocateViews")?;
+        let located = self.session.locate_views(
+            xr::ViewConfigurationType::PRIMARY_STEREO,
+            state.predicted_display_time,
+            &self.space,
+        );
+        let (flags, views) = match located {
+            // Not asked to draw this frame, so it can go without.
+            Err(_) if !state.should_render => return Ok(ctx),
+            located => located.ctx("xrLocateViews")?,
+        };
         if !flags.contains(xr::ViewStateFlags::ORIENTATION_VALID) || views.len() < 2 {
-            self.undrawn.no_pose += 1;
+            self.skipped.no_pose += u64::from(state.should_render);
             return Ok(ctx);
         }
         if let Ok(loc) = self
@@ -443,9 +462,16 @@ impl XrSession {
         self.drawn_views.is_some()
     }
 
-    /// Frames that gave nothing to draw for since the last call.
-    pub fn take_undrawn(&mut self) -> Undrawn {
-        std::mem::take(&mut self.undrawn)
+    /// Whether the display still shows what it is sent, whatever the
+    /// session's state: the runtime said to draw no more than
+    /// [`STILL_SHOWN`] ago.
+    fn still_shown(&self) -> bool {
+        self.told_to_draw.is_some_and(|t| t.elapsed() < STILL_SHOWN)
+    }
+
+    /// The frames the runtime skipped since the last call.
+    pub fn take_skipped(&mut self) -> Skipped {
+        std::mem::take(&mut self.skipped)
     }
 
     /// Quad layers need RGBA8 sRGB swapchains (the format panels are
@@ -546,7 +572,7 @@ impl XrSession {
 
     /// Releases the images and submits the projection layer, then `quads`
     /// on top of it in order. A frame without [`FrameCtx::eyes`] shows the
-    /// last one's again while the app is in view: for a frame with no layers
+    /// last one's again while it would be seen: for a frame with no layers
     /// SteamVR shows a picture of its own, over passthrough too, and hides
     /// the quads, so a single one flashed everything black.
     pub fn end_frame(&mut self, ctx: FrameCtx, quads: &[QuadSubmit]) -> Result<()> {
@@ -566,10 +592,11 @@ impl XrSession {
             }
             self.drawn_views = Some(ctx.views);
         }
-        let in_view = matches!(
-            self.state,
-            xr::SessionState::VISIBLE | xr::SessionState::FOCUSED
-        );
+        let seen = self.still_shown()
+            || matches!(
+                self.state,
+                xr::SessionState::VISIBLE | xr::SessionState::FOCUSED
+            );
         if ctx.eyes.is_some() {
             self.shown_quads.clear();
             self.shown_quads.extend_from_slice(quads);
@@ -579,7 +606,7 @@ impl XrSession {
         let Some(shown) = self
             .drawn_views
             .as_ref()
-            .filter(|_| ctx.eyes.is_some() || in_view)
+            .filter(|_| ctx.eyes.is_some() || seen)
         else {
             return self
                 .stream
