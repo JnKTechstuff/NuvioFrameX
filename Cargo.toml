@@ -36,8 +36,12 @@ fp-xr-loader = { path = "crates/fp-xr-loader" }
 
 ash = "0.38"
 base64 = "0.23"
+# Subtitle files in the encodings before UTF-8: Firefox's detector and
+# decoder.
+chardetng = "1.0"
 crossbeam-channel = "0.5"
 egui = { version = "0.32.3", features = ["bytemuck"] }
+encoding_rs = "0.8.44"
 getrandom = "0.4"
 glam = "0.33"
 libc = "0.2.190"

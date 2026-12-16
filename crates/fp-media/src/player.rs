@@ -707,7 +707,7 @@ impl Player {
 
     /// Loads an external subtitle file; replaces any previous one.
     pub fn load_subtitles(&self, src: Arc<dyn ByteSource>, name: &str) -> Result<usize> {
-        let subs = subtitle::load_file(src, name)?;
+        let subs = subtitle::load_file(src, name, None)?;
         let n = subs.cues.len();
         self.set_external_subtitles(subs);
         Ok(n)

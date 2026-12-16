@@ -4,6 +4,8 @@
   "de": "3D-Videos in MKV-Dateien zeigen nicht mehr jedes Auge doppelt so breit oder hoch, wenn die Datei die Größe des ganzen Bildes speichert, wie mit MKVToolNix erstellte Dateien.",
   "es": "Los vídeos 3D en archivos MKV ya no muestran cada ojo el doble de ancho o de alto cuando el archivo guarda el tamaño de la imagen completa, como hacen los archivos creados con MKVToolNix.",
   "fr": "Les vidéos 3D en fichiers MKV n’affichent plus chaque œil deux fois trop large ou trop haut quand le fichier enregistre la taille de l’image entière, comme les fichiers créés avec MKVToolNix.",
+  "pl": "Filmy 3D w plikach MKV nie pokazują już obrazu dla każdego oka dwa razy za szerokiego lub za wysokiego, gdy plik podaje rozmiar całego obrazu, jak pliki z MKVToolNix.",
   "ja": "MKV ファイルの 3D 映像で、MKVToolNix で作成したファイルのように画像全体のサイズが記録されている場合でも、片目の映像が 2 倍の幅や高さで表示されなくなりました。",
-  "zh-CN": "当 MKV 文件记录的是整个画面的尺寸（如用 MKVToolNix 制作的文件）时，其中的 3D 视频不再将每只眼的画面显示为两倍宽或两倍高。"
+  "zh-CN": "当 MKV 文件记录的是整个画面的尺寸（如用 MKVToolNix 制作的文件）时，其中的 3D 视频不再将每只眼的画面显示为两倍宽或两倍高。",
+  "zh-TW": "MKV 檔案中的 3D 影片，若檔案記錄的是整個畫面的尺寸（例如以 MKVToolNix 製作的檔案），每隻眼睛的畫面不會再變成兩倍寬或兩倍高。"
 }

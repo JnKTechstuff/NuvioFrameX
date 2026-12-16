@@ -4,6 +4,8 @@
   "de": "Drücken Sie Stil über der Untertitelliste, um Größe, Höhe, Tiefe und Farbe der Untertitel beim Ansehen zu ändern: Weiß, Gelb, Grün, Cyan oder jede Farbe, die Sie mischen. Der Stereo-Tab des Anpassen-Panels, wo Größe, Höhe und Tiefe bisher waren, heißt jetzt VR und erscheint nur bei 3D-Videos in 180° und 360°.",
   "es": "Pulsa Estilo sobre la lista de subtítulos para cambiar su tamaño, altura, profundidad y color mientras ves el vídeo: blanco, amarillo, verde, cian o cualquier color que mezcles. La pestaña Estéreo del panel Ajustar, donde estaban el tamaño, la altura y la profundidad, ahora se llama VR y solo aparece en vídeos 3D de 180° y 360°.",
   "fr": "Appuyez sur Style au-dessus de la liste des sous-titres pour changer leur taille, leur hauteur, leur profondeur et leur couleur pendant que vous regardez : blanc, jaune, vert, cyan ou toute couleur que vous composez. L’onglet Stéréo du panneau Ajuster, où se trouvaient la taille, la hauteur et la profondeur, s’appelle désormais VR et n’apparaît que pour les vidéos 3D en 180° et 360°.",
+  "pl": "Naciśnij Styl nad listą napisów, aby podczas oglądania zmienić ich rozmiar, wysokość, głębię i kolor: biały, żółty, zielony, cyjan lub dowolny własny. Karta Stereo panelu dostosowania, na której wcześniej były rozmiar, wysokość i głębia, nazywa się teraz VR i jest widoczna tylko dla filmów 3D 180° i 360°.",
   "ja": "字幕リストの上の「スタイル」を押すと、視聴中に字幕の大きさ、上下位置、奥行き、色を変えられます。色は白、黄、緑、シアンのほか、好きな色を作れます。大きさ、上下位置、奥行きがあった調整パネルの「ステレオ」タブは「VR」になり、3Dの180°・360°映像でだけ表示されます。",
-  "zh-CN": "按字幕列表上方的“样式”，即可在观看时更改字幕的大小、上下位置、深度和颜色：白色、黄色、绿色、青色，或自己调出的任意颜色。调整面板中原先放大小、上下位置和深度的“立体”标签页现名为“VR”，只在 3D 180° 和 360° 视频中显示。"
+  "zh-CN": "按字幕列表上方的“样式”，即可在观看时更改字幕的大小、上下位置、深度和颜色：白色、黄色、绿色、青色，或自己调出的任意颜色。调整面板中原先放大小、上下位置和深度的“立体”标签页现名为“VR”，只在 3D 180° 和 360° 视频中显示。",
+  "zh-TW": "按字幕清單上方的「樣式」，即可在觀看時變更字幕的大小、高度、深度與顏色：白色、黃色、綠色、青色，或您自行調配的任何顏色。調整面板中原本放置大小、高度與深度的「立體」分頁，現在稱為「VR」，且只在 3D 180° 與 360° 影片中顯示。"
 }

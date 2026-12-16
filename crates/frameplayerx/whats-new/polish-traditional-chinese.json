@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "FramePlayerX now comes in Polish and Traditional Chinese. If Steam is set to one of them, the app follows it; otherwise choose it under Language in Settings › General.",
+  "de": "FramePlayerX gibt es jetzt auch auf Polnisch und in traditionellem Chinesisch. Ist Steam auf eine dieser Sprachen eingestellt, übernimmt die App sie; sonst wählen Sie sie unter „Sprache“ in Einstellungen › Allgemein.",
+  "es": "FramePlayerX ya está disponible en polaco y chino tradicional. Si Steam está en uno de estos idiomas, la app lo sigue; si no, elígelo en Idioma, en Ajustes › General.",
+  "fr": "FramePlayerX existe maintenant en polonais et en chinois traditionnel. Si Steam est réglé sur l’une de ces langues, l’application la suit ; sinon, choisissez-la sous Langue, dans Paramètres › Général.",
+  "pl": "FramePlayerX jest teraz dostępny po polsku i w tradycyjnym chińskim. Jeśli w Steam ustawiono jeden z tych języków, aplikacja go używa; w innym razie wybierz go w sekcji Język w Ustawienia › Ogólne.",
+  "ja": "FramePlayerXがポーランド語と繁体字中国語に対応しました。Steamがどちらかの言語に設定されていればアプリもそれに従います。そうでない場合は、「設定」›「一般」の「言語」で選べます。",
+  "zh-CN": "FramePlayerX 现已提供波兰语和繁体中文。如果 Steam 设为其中一种语言，应用会跟随；否则请在“设置”›“常规”的“语言”中选择。",
+  "zh-TW": "FramePlayerX 現在提供波蘭文與繁體中文。如果 Steam 設為其中一種語言，應用程式會跟著使用；否則請在「設定 › 一般」的「語言」中選擇。"
+}

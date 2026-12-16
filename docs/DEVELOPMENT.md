@@ -87,7 +87,7 @@ What's New lines aren't among them: see [What's New](#whats-new).
 ```bash
 cargo test -p frameplayerx every_translation -- --nocapture   # each file parses, uses only English's ids and arguments; prints how much is translated
 UI_LANGUAGE=pseudo tools/ui-preview.sh /tmp/pseudo   # every screen in a made-up language
-UI_LANGUAGE=de tools/ui-preview.sh /tmp/de           # or es, fr, ja, zh-CN
+UI_LANGUAGE=de tools/ui-preview.sh /tmp/de           # or es, fr, pl, ja, zh-CN, zh-TW
 ```
 
 The made-up language is English with its letters accented and its vowels
@@ -397,7 +397,10 @@ server's resume point (`Entry::resume`) wins over the database's.
 **Subtitles.** `frameplayerx/src/subtitles.rs` picks the track a video starts
 with, from the Subtitles setting and the tracks' languages
 (`fp_core::language` reads `ara`, `pt-BR`, `de.forced`). The player decodes
-embedded tracks itself; files are loaded whole. Text cues are set by
+embedded tracks itself; files are loaded whole, their text turned into
+UTF-8 first (`fp_media::subtitle_text`: `chardetng` finds the encoding and
+`encoding_rs` decodes it), as FFmpeg drops each line that isn't. Text cues
+are set by
 cosmic-text (`ui/subtitle_text.rs`) with the system's fonts, loaded on a
 thread at startup, so every script is shaped; egui sets them until then.
 ASS and SSA tracks keep each event line as FFmpeg's decoder gives it
@@ -866,7 +869,7 @@ before, in plain words. Each `feat`, `fix` and `perf` commit adds a file to
 {
   "kind": "feat",
   "en": "Download videos from your media servers and network shares to the headset or its microSD card, and watch them without a connection. You'll find them under Downloads in Sources.",
-  "de": "…", "es": "…", "fr": "…", "ja": "…", "zh-CN": "…"
+  "de": "…", "es": "…", "fr": "…", "pl": "…", "ja": "…", "zh-CN": "…", "zh-TW": "…"
 }
 ```
 

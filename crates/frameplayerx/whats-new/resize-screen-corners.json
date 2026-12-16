@@ -4,6 +4,8 @@
   "de": "Zeigen Sie bei eingeblendeter Steuerung auf eine Ecke eines flachen Bildschirms, erscheint dort eine Klammer: Greifen Sie sie und bewegen Sie die Hand, um den Bildschirm größer oder kleiner zu machen, ohne das Panel Anpassen zu öffnen.",
   "es": "Con los controles a la vista, apunta cerca de una esquina de una pantalla plana y aparece un marcador: agárralo y mueve la mano para agrandar o reducir la pantalla, sin abrir el panel Ajustar.",
   "fr": "Commandes affichées, pointez près d’un coin d’un écran plat et un repère apparaît : saisissez-le et bougez la main pour agrandir ou réduire l’écran, sans ouvrir le panneau Ajuster.",
+  "pl": "Gdy widać sterowanie, wskaż okolice rogu płaskiego ekranu, a pojawi się narożnik: chwyć go i porusz ręką, aby powiększyć lub pomniejszyć ekran bez otwierania panelu dostosowania.",
   "ja": "コントロール表示中に平面スクリーンの角の近くを指すと、角に印が出ます。グリップでつかんで手を動かすと、「調整」パネルを開かずにスクリーンを大きく・小さくできます。",
-  "zh-CN": "显示控件时，指向平面屏幕的一个角附近，那里会出现一个角标：用握把抓住并移动手，即可放大或缩小屏幕，无需打开“调整”面板。"
+  "zh-CN": "显示控件时，指向平面屏幕的一个角附近，那里会出现一个角标：用握把抓住并移动手，即可放大或缩小屏幕，无需打开“调整”面板。",
+  "zh-TW": "顯示控制項時，指向平面螢幕的角落附近會出現角框：用握持鍵抓住它並移動手部，即可放大或縮小螢幕，不必開啟調整面板。"
 }

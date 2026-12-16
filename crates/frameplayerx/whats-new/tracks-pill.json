@@ -4,6 +4,8 @@
   "de": "Die Ton-und-Untertitel-Schaltfläche auf der Steuerleiste nennt jetzt immer die Tonspur und die Untertitel, und ihre Listen stehen in derselben Reihenfolge wie dort. Der Stil der Untertitel öffnet sich wie der Zeitversatz anstelle ihrer Liste.",
   "es": "El botón de audio y subtítulos de la barra de control ahora siempre muestra la pista de audio además de los subtítulos, y sus listas aparecen en el mismo orden. El estilo de los subtítulos se abre en lugar de su lista, como el desfase.",
   "fr": "Le bouton Son et sous-titres de la barre de commandes indique désormais toujours la piste audio en plus des sous-titres, et ses listes s’affichent dans le même ordre. Le style des sous-titres s’ouvre à la place de leur liste, comme le décalage.",
+  "pl": "Przycisk dźwięku i napisów na pasku sterowania zawsze podaje teraz nazwę ścieżki dźwięku, a nie tylko napisów, a listy są w tej samej kolejności. Styl napisów otwiera się w miejscu listy napisów, tak jak Czas.",
   "ja": "コントロールバーの「音声と字幕」ボタンに、字幕に加えて音声トラックが常に表示されるようになりました。一覧もボタンと同じ順に並びます。字幕のスタイルは、タイミングと同じく字幕の一覧の場所に開きます。",
-  "zh-CN": "控制栏上的“音频和字幕”按钮现在总会显示音轨和字幕，其列表的顺序也与按钮上的一致。字幕样式与时间偏移一样，会在字幕列表的位置打开。"
+  "zh-CN": "控制栏上的“音频和字幕”按钮现在总会显示音轨和字幕，其列表的顺序也与按钮上的一致。字幕样式与时间偏移一样，会在字幕列表的位置打开。",
+  "zh-TW": "控制列上的音訊與字幕按鈕，現在除了字幕之外，也一律會顯示音軌名稱，清單也採用相同的順序。字幕「樣式」會像「時間」一樣，在字幕清單的位置開啟。"
 }

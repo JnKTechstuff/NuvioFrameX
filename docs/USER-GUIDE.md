@@ -1167,7 +1167,10 @@ Hebrew read right to left, and Chinese, Japanese or Korean need a font
 that covers them. If subtitles in a language show nothing or boxes, copy a
 font for it (the Noto fonts cover every language) into
 `~/.local/share/fonts` and restart FramePlayerX; frameplayerx.log names
-the characters it had no font for.
+the characters it had no font for. Subtitle files don't have to be in UTF-8:
+older encodings such as Windows-1250, Big5 and Shift JIS are recognised from
+the text, and from the language in the file's name when it has one
+(`Movie.hu.srt`), which helps with files of only a few lines.
 
 ASS and SSA subtitles, common on anime, keep their own fonts, colours,
 outlines and effects on a flat video and in the cinema: they are drawn
@@ -1740,10 +1743,11 @@ The phone's page is in the headset's language, and changes with it.
 
 ## Language
 
-FramePlayerX comes in English, German, Spanish, French, Japanese and
-Simplified Chinese. **Settings › General › Language** starts on
-**Automatic**, which follows the language Steam is set to (English when
-Steam's isn't one of these); choose one to keep it whatever Steam's is.
+FramePlayerX comes in English, German, Spanish, French, Polish, Japanese,
+and Simplified and Traditional Chinese. **Settings › General › Language**
+starts on **Automatic**, which follows the language Steam is set to
+(English when Steam's isn't one of these); choose one to keep it whatever
+Steam's is.
 Server names, titles and other text from your servers show as they come.
 
 The translations started as machine drafts, so some wording is likely to be

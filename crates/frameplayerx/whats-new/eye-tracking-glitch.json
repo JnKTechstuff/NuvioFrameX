@@ -4,6 +4,8 @@
   "de": "Gerät die Blickverfolgung mitten in einem Video durcheinander, wird das Bild dort, wo Sie hinsehen, nicht mehr bis zum Neustart der App grob und kantig: Die volle Schärfe bleibt geradeaus, bis die Blickverfolgung wieder stimmt.",
   "es": "Si el seguimiento ocular falla a mitad de un vídeo, la imagen ya no se ve pixelada donde miras hasta que reinicias la app: el máximo detalle se queda al frente hasta que el seguimiento se recupera.",
   "fr": "Quand le suivi des yeux se dérègle en pleine vidéo, l’image ne devient plus pixelisée là où vous regardez jusqu’au redémarrage de l’application : le plein détail reste droit devant jusqu’à ce que le suivi se rétablisse.",
+  "pl": "Gdy śledzenie wzroku zawiedzie w trakcie filmu, obraz nie robi się już kanciasty tam, gdzie patrzysz, aż do ponownego uruchomienia aplikacji: pełna szczegółowość zostaje na wprost, dopóki śledzenie się nie ustabilizuje.",
   "ja": "映像の途中で視線トラッキングがおかしくなっても、アプリを再起動するまで見ている所が粗くなることはなくなりました。トラッキングが落ち着くまで、正面がいちばん鮮明に表示されます。",
-  "zh-CN": "视频播放中途眼动追踪出错时，你注视的地方不会再一直模糊成块直到重启应用：在追踪恢复正常之前，最清晰的区域保持在正前方。"
+  "zh-CN": "视频播放中途眼动追踪出错时，你注视的地方不会再一直模糊成块直到重启应用：在追踪恢复正常之前，最清晰的区域保持在正前方。",
+  "zh-TW": "當眼動追蹤在影片播放途中出錯時，您注視之處的畫面不會再一直呈現塊狀，直到重新啟動應用程式為止：在追蹤恢復穩定之前，正前方會維持完整細節。"
 }

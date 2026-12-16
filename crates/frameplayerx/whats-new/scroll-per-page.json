@@ -4,6 +4,8 @@
   "de": "Jede Seite behält ihre Scrollposition: Wenn Sie den Tab wechseln oder zu einem Ordner, einer Seite eines Medienservers oder einer Playlist zurückkehren, finden Sie sie so vor, wie Sie sie verlassen haben, und eine Seite, die Sie öffnen, beginnt oben.",
   "es": "Cada página conserva dónde estaba desplazada: al cambiar de pestaña o volver a una carpeta, a una página de un servidor multimedia o a una playlist, la encuentras como la dejaste, y una página que abres empieza arriba.",
   "fr": "Chaque page garde l’endroit où elle était défilée : en changeant d’onglet ou en revenant à un dossier, à une page d’un serveur multimédia ou à une playlist, vous la retrouvez comme vous l’aviez laissée, et une page que vous ouvrez commence en haut.",
+  "pl": "Każda strona pamięta, dokąd ją przewinięto: po zmianie karty lub powrocie do folderu, strony serwera multimediów albo playlisty znajdziesz ją tak, jak była, a nowo otwarta strona zaczyna się od góry.",
   "ja": "各ページのスクロール位置が保たれるようになりました。タブを切り替えたり、フォルダー、メディアサーバーのページ、プレイリストに戻ったりすると、離れたときの位置のまま表示され、新しく開いたページは先頭から表示されます。",
-  "zh-CN": "每个页面都会保留滚动位置：切换标签页，或返回文件夹、媒体服务器页面或播放列表时，会停在你离开时的位置；新打开的页面则从顶部开始。"
+  "zh-CN": "每个页面都会保留滚动位置：切换标签页，或返回文件夹、媒体服务器页面或播放列表时，会停在你离开时的位置；新打开的页面则从顶部开始。",
+  "zh-TW": "每個頁面都會記住捲動到的位置：切換分頁，或回到資料夾、媒體伺服器頁面或播放清單時，都會停在您離開時的地方；新開啟的頁面則從頂端開始。"
 }

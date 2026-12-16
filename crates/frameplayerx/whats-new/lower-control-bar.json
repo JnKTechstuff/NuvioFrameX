@@ -4,6 +4,8 @@
   "de": "Die Steuerleiste beginnt tiefer, unter einem flachen Bildschirm statt über seinem unteren Rand, und das Panel Anpassen und die Leistungsanzeige beginnen ebenso weit unten. Was Sie verschoben haben, bleibt, wo Sie es hingesetzt haben.",
   "es": "La barra de control empieza más abajo, debajo de una pantalla plana en lugar de sobre su borde inferior, y el panel Ajustar y el indicador de rendimiento empiezan igual de abajo. Lo que hayas movido se queda donde lo pusiste.",
   "fr": "La barre de commandes commence plus bas, sous un écran plat au lieu de recouvrir son bord inférieur, et le panneau Ajuster et l’affichage des performances commencent aussi bas. Ce que vous avez déplacé reste là où vous l’avez mis.",
+  "pl": "Pasek sterowania jest na początku niżej, pod płaskim ekranem zamiast na jego dolnej krawędzi, a panel dostosowania i nakładka wydajności są równie nisko. Te, które przesunięto, zostają na swoim miejscu.",
   "ja": "コントロールバーの初期位置を低くし、平面スクリーンの下端に重ならず、その下に表示するようにしました。「調整」パネルとパフォーマンス表示も同じだけ低い位置から始まります。動かしたことがあるものは、置いた場所のままです。",
-  "zh-CN": "控制栏的初始位置更低，位于平面屏幕下方，不再挡住屏幕底边；“调整”面板和性能叠加层的初始位置也同样降低。你移动过的会留在你放的位置。"
+  "zh-CN": "控制栏的初始位置更低，位于平面屏幕下方，不再挡住屏幕底边；“调整”面板和性能叠加层的初始位置也同样降低。你移动过的会留在你放的位置。",
+  "zh-TW": "控制列的起始位置更低了，位於平面螢幕下方，而不再蓋住其下緣；調整面板與效能內嵌介面也從同樣低的位置開始。您移動過的會留在原處。"
 }

@@ -4,6 +4,8 @@
   "de": "Windows-Media-Videos (.wmv) und MPEG-Videos (.mpg und .mpeg) werden jetzt abgespielt. Bisher wurden sie aufgelistet, ließen sich aber nicht öffnen.",
   "es": "Ya se reproducen los vídeos de Windows Media (.wmv) y MPEG (.mpg y .mpeg). Antes aparecían en la lista, pero no se abrían.",
   "fr": "Les vidéos Windows Media (.wmv) et MPEG (.mpg et .mpeg) sont désormais lues. Elles apparaissaient déjà dans les listes, mais ne s’ouvraient pas.",
+  "pl": "Filmy Windows Media (.wmv) i MPEG (.mpg i .mpeg) są teraz odtwarzane. Wcześniej były na liście, ale się nie otwierały.",
   "ja": "Windows Media（.wmv）とMPEG（.mpg、.mpeg）の動画を再生できるようになりました。これまでは一覧に表示されても開けませんでした。",
-  "zh-CN": "现在可以播放 Windows Media（.wmv）和 MPEG（.mpg 和 .mpeg）视频。以前它们会出现在列表中，但无法打开。"
+  "zh-CN": "现在可以播放 Windows Media（.wmv）和 MPEG（.mpg 和 .mpeg）视频。以前它们会出现在列表中，但无法打开。",
+  "zh-TW": "Windows Media（.wmv）與 MPEG（.mpg 與 .mpeg）影片現在可以播放。以前雖然會列出，卻無法開啟。"
 }
