@@ -1572,6 +1572,11 @@ def export(out, mats, chair, end, seats, seats_only):
         "max_curvature": max_curvature(),
         "seats": [list(to_player(Vector((0.0, eye_y(k), FLOORS[k] + EYE_HEIGHT))))
                   for k in range(ROWS)],
+        # Where the walls are, for placing the sound's speakers: the side
+        # walls at ±side_wall_x, the back wall and the ceiling.
+        "side_wall_x": round(WALL_X, 3),
+        "back_wall_z": round(to_player(Vector((0.0, BACK_Y, 0.0)))[2], 3),
+        "ceiling_y": round(to_player(Vector((0.0, 0.0, CEILING)))[1], 3),
     }
     (out / "params.json").write_text(json.dumps(params, indent=2) + "\n")
     print("Exported to", out, "origin", tuple(eye0), flush=True)

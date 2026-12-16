@@ -12,7 +12,9 @@
 //! per display frame; that call also resolves buffering and end of stream.
 
 use crate::audio::{
-    self, ambisonic, output,
+    self, ambisonic,
+    limiter::Limiter,
+    output,
     resample::{Layout, Resampler},
     stretch::Stretch,
     surround,
@@ -90,6 +92,10 @@ pub struct PlayerConfig {
     /// Whether the viewer says the video is interlaced; None goes by its
     /// headers.
     pub deinterlace: Option<bool>,
+    /// Whether surround sound plays through virtual speakers that stay in
+    /// place as the head turns, rather than mixed down to stereo; it can be
+    /// changed while playing with [`Player::set_spatial_surround`].
+    pub spatial_surround: bool,
     /// Test hook: run the Annex B bitstream filter even on non-V4L2 software
     /// decoders so tests exercise damaged-stretch skipping without `/dev/video*`.
     #[cfg(test)]
@@ -111,6 +117,7 @@ impl Default for PlayerConfig {
             timeline: None,
             frame_sequential: None,
             deinterlace: None,
+            spatial_surround: true,
             #[cfg(test)]
             check_annexb: false,
         }
@@ -385,6 +392,8 @@ struct Shared {
     /// [`PlayerConfig::read_ahead_secs`].
     read_ahead_secs: f64,
     head: Mutex<ambisonic::Quat>,
+    listener: Mutex<surround::Listener>,
+    spatial_surround: AtomicBool,
     volume: Mutex<f32>,
     speed: Mutex<f64>,
     stats: Mutex<Stats>,
@@ -532,6 +541,8 @@ impl Player {
             audio_output: Mutex::default(),
             read_ahead_secs: config.read_ahead_secs,
             head: Mutex::new(ambisonic::IDENTITY),
+            listener: Mutex::new(surround::Listener::default()),
+            spatial_surround: AtomicBool::new(config.spatial_surround),
             volume: Mutex::new(config.volume),
             speed: Mutex::new(1.0),
             stats: Mutex::new(Stats::default()),
@@ -614,13 +625,12 @@ impl Player {
         }
         if !audio_decoders.is_empty() {
             let sh = shared.clone();
-            let virtual_speakers = surround_wanted();
             let layouts: Vec<(usize, Layout)> = info
                 .audio_streams()
                 .map(|s| {
                     let layout = if s.ambisonic && s.channels == 4 {
                         Layout::Ambisonic
-                    } else if s.channels > 2 && !s.ambisonic && virtual_speakers {
+                    } else if s.channels > 2 && !s.ambisonic {
                         Layout::Surround
                     } else {
                         Layout::Stereo
@@ -966,6 +976,17 @@ impl Player {
     /// Head orientation for ambisonic audio (OpenXR quaternion x, y, z, w).
     pub fn set_head_orientation(&self, q: [f32; 4]) {
         *lock(&self.shared.head) = q;
+    }
+
+    /// Where the head is among surround sound's speakers.
+    pub fn set_listener(&self, listener: surround::Listener) {
+        *lock(&self.shared.listener) = listener;
+    }
+
+    /// Plays surround sound through virtual speakers (true) or mixed down
+    /// to stereo (false), from the next sound out.
+    pub fn set_spatial_surround(&self, on: bool) {
+        self.shared.spatial_surround.store(on, Ordering::Relaxed);
     }
 
     pub fn stats(&self) -> Stats {
@@ -2216,13 +2237,6 @@ fn timing_shift(wanted: f64, applied: f64, speed: f64) -> i64 {
     ((wanted - applied).clamp(-0.5, 0.5) / speed * f64::from(audio::RATE)) as i64
 }
 
-/// Whether surround plays through virtual speakers around the head
-/// ([`surround`]) rather than down-mixed to stereo.
-/// `FRAMEPLAYERX_SURROUND=0` down-mixes it as before, for comparisons.
-fn surround_wanted() -> bool {
-    std::env::var("FRAMEPLAYERX_SURROUND").map_or(true, |v| v.trim() != "0")
-}
-
 fn audio_thread(
     sh: Arc<Shared>,
     mut decoders: Vec<(usize, Decoder)>,
@@ -2241,6 +2255,12 @@ fn audio_thread(
     let mut current = sh.ctl().audio_stream;
     let mut resampler = Resampler::new(layout_of(current));
     let mut speakers = surround::Virtualizer::new(audio::RATE);
+    // Whether the last surround sound went through the speakers, so they
+    // start afresh when they are turned back on.
+    let mut spatial = false;
+    // Surround's own: its virtual speakers can add up to more than full
+    // scale, as FFmpeg's down-mix can.
+    let mut limiter = Limiter::default();
     let mut stretch = Stretch::new(2, audio::RATE);
     let mut timing = Timing::default();
     let mut frame = Frame::new();
@@ -2265,6 +2285,7 @@ fn audio_thread(
                 current = c.audio_stream;
                 resampler = Resampler::new(layout_of(current));
                 speakers.reset();
+                limiter.reset();
                 if let Some((_, d)) = decoders.iter().find(|(i, _)| Some(*i) == current) {
                     sh.stats().audio_decoder = d.name.clone();
                 }
@@ -2311,6 +2332,7 @@ fn audio_thread(
             dec.flush();
             resampler.reset();
             speakers.reset();
+            limiter.reset();
             stretch.reset();
             timing.reset();
             sink.flush();
@@ -2337,14 +2359,26 @@ fn audio_thread(
             for (pts, samples) in timing.add(time, secs, samples) {
                 let mut out = match resampler.layout {
                     Layout::Ambisonic => ambisonic::render_stereo(&samples, *lock(&sh.head)),
+                    Layout::Surround if sh.spatial_surround.load(Ordering::Relaxed) => {
+                        if !spatial {
+                            speakers.reset();
+                            spatial = true;
+                        }
+                        let listener = *lock(&sh.listener);
+                        speakers.render(&samples, resampler.source_mask, &listener)
+                    }
                     Layout::Surround => {
-                        speakers.render(&samples, resampler.source_mask, *lock(&sh.head))
+                        spatial = false;
+                        surround::downmix(&samples)
                     }
                     Layout::Stereo => samples,
                 };
                 let volume = *lock(&sh.volume);
                 if (volume - 1.0).abs() > 1e-3 {
                     out.iter_mut().for_each(|s| *s *= volume);
+                }
+                if resampler.layout == Layout::Surround {
+                    limiter.process(&mut out);
                 }
                 let speed = *lock(&sh.speed);
                 if (stretch.speed() - speed).abs() > 1e-6 {

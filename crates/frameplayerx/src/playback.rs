@@ -1225,6 +1225,7 @@ fn player_config(
         volume: settings.volume,
         frame_sequential: user_format.map(|f| f.stereo == format::StereoLayout::FrameSequential),
         deinterlace: user_format.and_then(|f| f.interlaced),
+        spatial_surround: std::env::var("FRAMEPLAYERX_SURROUND").map_or(true, |v| v.trim() != "0"),
         ..Default::default()
     }
 }

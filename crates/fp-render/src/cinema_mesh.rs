@@ -5,7 +5,7 @@
 //! each, such as a seat at every seat, and a tiling detail texture laid
 //! over them.
 
-use crate::{CinemaRoom, Error, Result};
+use crate::{CinemaRoom, Error, Result, Walls};
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 
@@ -35,6 +35,8 @@ pub(crate) struct CinemaAsset {
     pub dimmed: f32,
     /// How near the eyes it is cut off, metres.
     pub near: f32,
+    /// Where its walls are; none for one in the open.
+    pub walls: Option<Walls>,
 }
 
 /// One of the sizes a room's screen comes in. Its own panel, the mesh

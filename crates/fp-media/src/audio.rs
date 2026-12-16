@@ -1,6 +1,8 @@
 //! Audio: resampling, time-stretch, ambisonic and surround rendering and device output.
 
 pub mod ambisonic;
+pub mod head_model;
+pub mod limiter;
 pub mod output;
 pub mod resample;
 pub mod stretch;

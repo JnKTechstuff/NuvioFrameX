@@ -86,6 +86,18 @@ struct RoomParams {
     /// the finer things far away are told apart in depth.
     #[serde(default = "cinema_near")]
     near: f32,
+    /// Where its walls are, if it has any.
+    #[serde(flatten)]
+    walls: Option<WallParams>,
+}
+
+/// The side walls' distance from the centre line, the back wall's z and the
+/// ceiling's height.
+#[derive(Deserialize)]
+struct WallParams {
+    side_wall_x: f32,
+    back_wall_z: f32,
+    ceiling_y: f32,
 }
 
 /// How near the screen and how far from it, metres.
@@ -176,6 +188,17 @@ fn cinema_asset(name: &str) -> String {
             .is_none_or(|d| 0.0 < d.nearest && (d.nearest..=d.farthest).contains(&start)),
         "{name} params.json: its seat is one of the distances you may sit at"
     );
+    assert!(
+        room.walls.as_ref().is_none_or(|w| {
+            w.side_wall_x > room.screen_width / 2.0
+                && room.seats.iter().all(|seat| {
+                    seat[0].abs() < w.side_wall_x
+                        && seat[2] < w.back_wall_z
+                        && seat[1] < w.ceiling_y
+                })
+        }),
+        "{name} params.json: its walls and ceiling go round the screen and seats"
+    );
     let embed = |file: &str| {
         let path = dir.join(file);
         assert!(path.exists(), "{} is missing", path.display());
@@ -218,6 +241,7 @@ fn cinema_asset(name: &str) -> String {
             sky: {:?},
             dimmed: {:?},
             near: {:?},
+            walls: {},
         }})"#,
         embed("cinema.bin"),
         textures.join(", "),
@@ -232,5 +256,9 @@ fn cinema_asset(name: &str) -> String {
         room.sky,
         room.dimmed,
         room.near,
+        room.walls.map_or("None".to_string(), |w| format!(
+            "Some(Walls {{ side_x: {:?}, back_z: {:?}, ceiling_y: {:?} }})",
+            w.side_wall_x, w.back_wall_z, w.ceiling_y,
+        )),
     )
 }

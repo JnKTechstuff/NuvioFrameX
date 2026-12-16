@@ -228,6 +228,22 @@ mod tests {
     }
 
     #[test]
+    fn our_downmix_is_ffmpegs() {
+        // Each channel on its own, through FFmpeg's down-mix and through
+        // ours after the surround layout: the same stereo.
+        const SEVEN_ONE: u64 = surround::LAYOUT_MASK;
+        for (mask, channels) in [(FIVE_ONE_SIDE, 6), (FIVE_ONE_BACK, 6), (SEVEN_ONE, 8)] {
+            for ch in 0..channels {
+                let theirs = levels(Layout::Stereo, mask, ch);
+                let ours = surround::downmix(&levels(Layout::Surround, mask, ch));
+                for (a, b) in theirs.iter().zip(&ours) {
+                    assert!((a - b).abs() < 1e-5, "{mask:x} {ch}: {theirs:?} {ours:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn stereo_still_down_mixes() {
         // The front left channel stays on the left.
         let got = levels(Layout::Stereo, FIVE_ONE_SIDE, 0);
