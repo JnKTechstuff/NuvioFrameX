@@ -4,6 +4,8 @@
   "de": "Eine Uhr über der Steuerleiste zeigt die Uhrzeit und wann das Video endet, und auch neben den Tabs steht die Uhrzeit. Drücken Sie auf die Länge des Videos, um zu sehen, wie viel noch übrig ist.",
   "es": "Un reloj sobre los controles muestra la hora y cuándo termina el vídeo, y la hora también aparece junto a las pestañas. Pulsa la duración del vídeo para ver cuánto queda.",
   "fr": "Une horloge au-dessus des commandes affiche l’heure et la fin de la vidéo, et l’heure s’affiche aussi à côté des onglets. Appuyez sur la durée de la vidéo pour voir combien de temps il reste.",
+  "pl": "Zegar nad sterowaniem pokazuje godzinę i to, kiedy skończy się film, a godzinę widać też obok kart. Naciśnij długość filmu, aby zobaczyć, ile zostało.",
   "ja": "コントロールの上に時計が表示され、現在の時刻と映像が終わる時刻がわかります。タブの横にも時刻が表示されます。映像の長さを押すと、残り時間を確認できます。",
-  "zh-CN": "控制栏上方的时钟显示当前时间和视频的结束时间，标签页旁也会显示时间。按视频时长可查看剩余时间。"
+  "zh-CN": "控制栏上方的时钟显示当前时间和视频的结束时间，标签页旁也会显示时间。按视频时长可查看剩余时间。",
+  "zh-TW": "控制項上方的時鐘會顯示目前時間與影片的結束時間，分頁旁也會顯示時間。按一下影片的片長，即可查看還剩多少。"
 }

@@ -4,6 +4,8 @@
   "de": "Suche, Filter und Sortierung einer Jellyfin-, Emby- oder Plex-Bibliothek bleiben sichtbar, während Sie durch die Videos scrollen. Zum Ändern müssen Sie nicht mehr nach oben zurück.",
   "es": "La búsqueda, los filtros y el orden de una biblioteca de Jellyfin, Emby o Plex siguen a la vista mientras te desplazas por sus vídeos, así que ya no tienes que volver arriba para cambiarlos.",
   "fr": "La recherche, les filtres et le tri d’une bibliothèque Jellyfin, Emby ou Plex restent visibles pendant que vous faites défiler ses vidéos : plus besoin de remonter en haut pour les changer.",
+  "pl": "Wyszukiwanie, filtry i sortowanie biblioteki Jellyfin, Emby lub Plex pozostają widoczne podczas przewijania filmów, więc nie trzeba już wracać na górę, aby je zmienić.",
   "ja": "Jellyfin、Emby、Plexのライブラリで、動画をスクロールしても検索、フィルター、並べ替えが表示されたままになりました。変更するために一番上まで戻る必要はありません。",
-  "zh-CN": "滚动浏览 Jellyfin、Emby 或 Plex 媒体库的视频时，搜索、筛选和排序会一直显示，不必再回到顶部才能更改。"
+  "zh-CN": "滚动浏览 Jellyfin、Emby 或 Plex 媒体库的视频时，搜索、筛选和排序会一直显示，不必再回到顶部才能更改。",
+  "zh-TW": "捲動 Jellyfin、Emby 或 Plex 媒體庫的影片時，搜尋、篩選與排序會一直顯示，不必再回到頂端才能變更。"
 }

@@ -4,6 +4,8 @@
   "de": "Um ein Problem zu melden, verwenden Sie Diagnose senden unter Einstellungen › Info: Sie teilt den Entwicklern mit, was schiefging und was das Headset gerade tat, und gibt Ihnen eine Referenz für Ihre Meldung.",
   "es": "Para informar de un problema, usa Enviar diagnóstico en Ajustes › Acerca de: cuenta a los desarrolladores qué falló y qué estaba haciendo el visor, y te da una referencia para indicarla en tu informe.",
   "fr": "Pour signaler un problème, utilisez Envoyer un diagnostic dans Paramètres › À propos : il indique aux développeurs ce qui s’est mal passé et ce que faisait le casque, et vous donne une référence à indiquer dans votre signalement.",
+  "pl": "Aby zgłosić problem, użyj opcji Wyślij diagnostykę w Ustawienia › Informacje: mówi ona twórcom, co poszło nie tak i co robiły wtedy gogle, i podaje numer, który można wpisać w zgłoszeniu.",
   "ja": "問題を報告するには、「設定」›「情報」の「診断情報を送信」を使ってください。何が起きたかとヘッドセットの状態が開発者に伝わり、報告に記入する参照番号が表示されます。",
-  "zh-CN": "要报告问题，请使用“设置” › “关于”中的“发送诊断信息”：它会把出了什么问题以及头显当时在做什么告诉开发者，并给你一个可在报告中填写的参考编号。"
+  "zh-CN": "要报告问题，请使用“设置” › “关于”中的“发送诊断信息”：它会把出了什么问题以及头显当时在做什么告诉开发者，并给你一个可在报告中填写的参考编号。",
+  "zh-TW": "若要回報問題，請使用「設定 › 關於」中的「傳送診斷資訊」：它會告訴開發者出了什麼問題，以及頭戴顯示器當時在做什麼，並給您一個可在回報中引用的參考編號。"
 }

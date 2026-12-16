@@ -14,7 +14,7 @@ data=crates/fp-media/tests/data
 
 home="$(mktemp -d)"
 # Fonts you installed yourself, such as the headset's Noto Sans CJK for
-# UI_LANGUAGE=ja or zh-CN, which the throwaway home would hide.
+# UI_LANGUAGE=ja, zh-CN or zh-TW, which the throwaway home would hide.
 if [ -d "$HOME/.local/share/fonts" ]; then
   mkdir -p "$home/.local/share"
   ln -s "$HOME/.local/share/fonts" "$home/.local/share/fonts"

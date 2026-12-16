@@ -87,7 +87,7 @@ What's New lines aren't among them: see [What's New](#whats-new).
 ```bash
 cargo test -p frameplayerx every_translation -- --nocapture   # each file parses, uses only English's ids and arguments; prints how much is translated
 UI_LANGUAGE=pseudo tools/ui-preview.sh /tmp/pseudo   # every screen in a made-up language
-UI_LANGUAGE=de tools/ui-preview.sh /tmp/de           # or es, fr, ja, zh-CN
+UI_LANGUAGE=de tools/ui-preview.sh /tmp/de           # or es, fr, pl, ja, zh-CN, zh-TW
 ```
 
 The made-up language is English with its letters accented and its vowels
@@ -866,7 +866,7 @@ before, in plain words. Each `feat`, `fix` and `perf` commit adds a file to
 {
   "kind": "feat",
   "en": "Download videos from your media servers and network shares to the headset or its microSD card, and watch them without a connection. You'll find them under Downloads in Sources.",
-  "de": "…", "es": "…", "fr": "…", "ja": "…", "zh-CN": "…"
+  "de": "…", "es": "…", "fr": "…", "pl": "…", "ja": "…", "zh-CN": "…", "zh-TW": "…"
 }
 ```
 

@@ -4,6 +4,8 @@
   "de": "Wenn Sie auf die Zeitleiste zeigen, sehen Sie jetzt auch bei Videos auf dem Headset, einer Karte oder einer Netzwerkfreigabe ein Bild dieser Stelle, nicht nur bei Medienservern, die Vorschaubilder erstellen.",
   "es": "Al apuntar a la barra de tiempo ahora ves una imagen de ese momento también en los vídeos del visor, de una tarjeta o de una carpeta compartida en red, no solo en los servidores multimedia que crean imágenes de vista previa.",
   "fr": "Pointer le long de la barre de lecture montre désormais une image de ce moment aussi pour les vidéos du casque, d’une carte ou d’un partage réseau, pas seulement pour les serveurs multimédias qui créent des aperçus.",
+  "pl": "Wskazanie miejsca na pasku przewijania pokazuje teraz obraz z tego momentu także dla filmów na goglach, karcie lub udziale sieciowym, a nie tylko z serwerów multimediów, które tworzą podgląd.",
   "ja": "シークバーを指すと、メディアサーバーが作成したプレビュー画像だけでなく、ヘッドセット、カード、ネットワーク共有にある映像でも、その場面の画像が表示されるようになりました。",
-  "zh-CN": "指向进度条时，现在头显、存储卡或网络共享中的视频也会显示该时刻的画面，而不仅限于会生成预览图的媒体服务器。"
+  "zh-CN": "指向进度条时，现在头显、存储卡或网络共享中的视频也会显示该时刻的画面，而不仅限于会生成预览图的媒体服务器。",
+  "zh-TW": "現在指向進度列時，頭戴顯示器、記憶卡或網路共用資料夾中的影片也會顯示該時間點的畫面，不再僅限於會製作預覽圖的媒體伺服器。"
 }

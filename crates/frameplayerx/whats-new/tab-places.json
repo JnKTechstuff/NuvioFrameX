@@ -4,6 +4,8 @@
   "de": "Beim Wechseln zwischen Tabs geht Ihre Stelle nicht mehr verloren. Drücken Sie den Tab, in dem Sie gerade sind, um zu seinem Anfang zu gelangen, und einen Ordner im Seitentitel einer Quelle, um zu ihm zurückzukehren.",
   "es": "Cambiar de pestaña ya no te hace perder el sitio. Pulsa la pestaña en la que estás para volver arriba, y pulsa una carpeta en el título de la página de una fuente para volver a ella.",
   "fr": "Changer d’onglet ne vous fait plus perdre votre place. Appuyez sur l’onglet où vous êtes pour revenir en haut, et sur un dossier dans le titre de la page d’une source pour y revenir.",
+  "pl": "Zmiana karty nie gubi już twojego miejsca. Naciśnij bieżącą kartę, aby wrócić na jej górę, a folder w tytule strony źródła, aby do niego wrócić.",
   "ja": "タブを切り替えても、見ていた場所が失われなくなりました。今いるタブを押すと先頭に戻り、ソースのページタイトルにあるフォルダーを押すとそのフォルダーに戻ります。",
-  "zh-CN": "切换标签页时不会再丢失位置。按当前所在的标签页可回到顶部，按来源页面标题中的文件夹可回到该文件夹。"
+  "zh-CN": "切换标签页时不会再丢失位置。按当前所在的标签页可回到顶部，按来源页面标题中的文件夹可回到该文件夹。",
+  "zh-TW": "切換分頁不會再失去您的位置。按目前所在的分頁可回到頂端；按來源頁面標題中的資料夾，則可回到該資料夾。"
 }

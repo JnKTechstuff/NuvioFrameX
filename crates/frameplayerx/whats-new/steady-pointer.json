@@ -4,6 +4,8 @@
   "de": "Der Zeiger ist ruhiger: Das Zittern Ihrer Hand lässt den Laser nicht mehr wackeln, und sein Punkt bleibt am Ende des Lasers, wenn Sie damit über ein Panel fahren.",
   "es": "El puntero es más estable: el temblor de la mano ya no hace oscilar el láser, y su punto se queda en el extremo del láser cuando lo pasas por un panel.",
   "fr": "Le pointeur est plus stable : le tremblement de votre main ne fait plus vaciller le laser, et son point reste au bout du laser quand vous le passez sur un panneau.",
+  "pl": "Wskaźnik jest stabilniejszy: drżenie ręki nie chwieje już laserem, a jego kropka zostaje na końcu lasera, gdy przesuwasz go po panelu.",
   "ja": "ポインターが安定しました。手の震えでレーザーが揺れなくなり、パネルの上を動かしても点がレーザーの先端から離れません。",
-  "zh-CN": "指针更稳定了：手的抖动不再让激光晃动，在面板上移动激光时，光点也始终停在激光末端。"
+  "zh-CN": "指针更稳定了：手的抖动不再让激光晃动，在面板上移动激光时，光点也始终停在激光末端。",
+  "zh-TW": "指標更穩定了：手部的抖動不會再讓雷射光束晃動，在面板上掃過時，圓點也會停留在光束末端。"
 }

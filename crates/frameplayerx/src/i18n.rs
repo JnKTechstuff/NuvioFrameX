@@ -17,13 +17,15 @@ use std::sync::{LazyLock, Mutex};
 struct Messages;
 
 /// The languages the interface comes in, each named in itself.
-pub const LANGUAGES: [(&str, &str); 6] = [
+pub const LANGUAGES: [(&str, &str); 8] = [
     ("en", "English"),
     ("de", "Deutsch"),
     ("es", "Español"),
     ("fr", "Français"),
+    ("pl", "Polski"),
     ("ja", "日本語"),
     ("zh-CN", "简体中文"),
+    ("zh-TW", "繁體中文"),
 ];
 
 /// A made-up language for the preview: English with its letters accented
@@ -102,10 +104,14 @@ pub fn current() -> &'static str {
 /// What Automatic shows: [`system_language`] when the interface comes in
 /// it, else English.
 pub fn automatic() -> &'static str {
-    let Some(lang) = system_language() else {
-        return "en";
-    };
-    let base = lang.split(['-', '_', '.']).next();
+    system_language().map_or("en", |l| closest(&l))
+}
+
+/// The one of [`LANGUAGES`] nearest a language tag or locale: the same
+/// (`zh-TW`, `zh_TW.UTF-8`), else the first of the same language.
+fn closest(lang: &str) -> &'static str {
+    let lang = lang.split('.').next().unwrap_or(lang).replace('_', "-");
+    let base = lang.split('-').next();
     LANGUAGES
         .iter()
         .map(|l| l.0)
@@ -323,6 +329,22 @@ mod tests {
         assert_eq!(steam_code(vdf), Some("zh-CN"));
         assert_eq!(steam_code("\t\"language\"\t\t\"koreana\""), Some("ko"));
         assert_eq!(steam_code("\t\"languages\"\t\t\"english\""), None);
+    }
+
+    #[test]
+    fn automatic_picks_the_nearest_language() {
+        for (system, shown) in [
+            ("zh-TW", "zh-TW"),
+            ("zh_TW.UTF-8", "zh-TW"),
+            ("zh-CN", "zh-CN"),
+            ("zh", "zh-CN"),
+            ("pl_PL.UTF-8", "pl"),
+            ("es-419", "es"),
+            ("ko", "en"),
+            ("C", "en"),
+        ] {
+            assert_eq!(closest(system), shown, "{system}");
+        }
     }
 
     #[test]

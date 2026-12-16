@@ -4,6 +4,8 @@
   "de": "Das Zurücksetzen eines Schiebereglers auf dem Tab Position stellt ihn auf den Wert zurück, mit dem Einstellungen › Videoposition Videos beginnen lässt, statt auf einen festen Wert.",
   "es": "Restablecer un control deslizante en la pestaña Posición lo devuelve al valor con el que empiezan los vídeos en Ajustes › Posición del vídeo, no a un valor fijo.",
   "fr": "Réinitialiser un curseur de l’onglet Position le ramène à la valeur de départ des vidéos dans Paramètres › Position vidéo, et non à une valeur fixe.",
+  "pl": "Reset suwaka na karcie Położenie przywraca miejsce, w którym filmy zaczynają się według Ustawienia › Położenie filmu, a nie stałą wartość.",
   "ja": "「位置」タブのスライダーをリセットすると、固定値ではなく「設定」›「映像の位置」で決めた開始時の値に戻るようになりました。",
-  "zh-CN": "重置“位置”标签页上的滑块，会回到“设置” › “视频位置”中视频开始时的值，而不是固定值。"
+  "zh-CN": "重置“位置”标签页上的滑块，会回到“设置” › “视频位置”中视频开始时的值，而不是固定值。",
+  "zh-TW": "在「位置」分頁重設滑桿時，會回到「設定 › 影片位置」所設的影片起始位置，而不是固定的數值。"
 }

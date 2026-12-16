@@ -4,6 +4,8 @@
   "de": "Wenn die Steuerung ausgeblendet ist und das nächste Video einen Moment zum Starten braucht, zeigt ein kleiner Hinweis seinen Titel, bis es läuft.",
   "es": "Con los controles ocultos, si el siguiente vídeo tarda un momento en empezar, un pequeño aviso muestra su título hasta que se reproduce.",
   "fr": "Lorsque les commandes sont masquées et que la vidéo suivante met un instant à démarrer, un petit message affiche son titre jusqu’à ce qu’elle commence.",
+  "pl": "Gdy sterowanie jest ukryte, a następny film chwilę się uruchamia, małe powiadomienie pokazuje jego tytuł, dopóki się nie zacznie.",
   "ja": "操作パネルを隠しているときに次の映像の再生開始まで少しかかる場合は、始まるまでその映像のタイトルが小さく表示されます。",
-  "zh-CN": "隐藏控件时，如果下一个视频需要片刻才能开始，会有一条小提示显示它的标题，直到开始播放。"
+  "zh-CN": "隐藏控件时，如果下一个视频需要片刻才能开始，会有一条小提示显示它的标题，直到开始播放。",
+  "zh-TW": "控制項隱藏而下一部影片需要一點時間才能開始時，會有小型通知顯示其標題，直到開始播放。"
 }
