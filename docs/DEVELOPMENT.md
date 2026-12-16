@@ -913,6 +913,7 @@ Steam can't pass environment variables to an app, so the launcher reads
 | `FRAMEPLAYERX_V4L2_DEVICE` | | The V4L2 device to decode with, instead of the one found |
 | `FRAMEPLAYERX_ZERO_COPY` | | `0` copies hardware-decoded frames out of the decoder's buffers instead of reading them there, as before; for comparing the two |
 | `FRAMEPLAYERX_TP10_EYES` | | `0` converts 10-bit frames read in place into P010 planes instead of sampling them in the eye passes, as before; for comparing the two |
+| `FRAMEPLAYERX_SURROUND` | | `0` down-mixes surround sound to stereo instead of playing it through virtual speakers that stay in place as you turn, as before; for comparing the two |
 
 ### Steam Frame notes
 

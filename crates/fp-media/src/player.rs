@@ -12,7 +12,11 @@
 //! per display frame; that call also resolves buffering and end of stream.
 
 use crate::audio::{
-    self, ambisonic, output, resample::Resampler, stretch::Stretch, timing::Timing,
+    self, ambisonic, output,
+    resample::{Layout, Resampler},
+    stretch::Stretch,
+    surround,
+    timing::Timing,
 };
 use crate::clock::Clock;
 use crate::decode::{Decoder, Frame, HwDecode, Packet};
@@ -610,14 +614,23 @@ impl Player {
         }
         if !audio_decoders.is_empty() {
             let sh = shared.clone();
-            let ambi: Vec<usize> = info
+            let virtual_speakers = surround_wanted();
+            let layouts: Vec<(usize, Layout)> = info
                 .audio_streams()
-                .filter(|s| s.ambisonic && s.channels == 4)
-                .map(|s| s.index)
+                .map(|s| {
+                    let layout = if s.ambisonic && s.channels == 4 {
+                        Layout::Ambisonic
+                    } else if s.channels > 2 && !s.ambisonic && virtual_speakers {
+                        Layout::Surround
+                    } else {
+                        Layout::Stereo
+                    };
+                    (s.index, layout)
+                })
                 .collect();
             let backend = config.audio.clone();
             threads.push(spawn("fp-audio", move || {
-                audio_thread(sh, audio_decoders, ambi, backend);
+                audio_thread(sh, audio_decoders, layouts, backend);
             }));
         } else {
             shared.has_audio.store(false, Ordering::Release);
@@ -2203,18 +2216,31 @@ fn timing_shift(wanted: f64, applied: f64, speed: f64) -> i64 {
     ((wanted - applied).clamp(-0.5, 0.5) / speed * f64::from(audio::RATE)) as i64
 }
 
+/// Whether surround plays through virtual speakers around the head
+/// ([`surround`]) rather than down-mixed to stereo.
+/// `FRAMEPLAYERX_SURROUND=0` down-mixes it as before, for comparisons.
+fn surround_wanted() -> bool {
+    std::env::var("FRAMEPLAYERX_SURROUND").map_or(true, |v| v.trim() != "0")
+}
+
 fn audio_thread(
     sh: Arc<Shared>,
     mut decoders: Vec<(usize, Decoder)>,
-    ambisonic_streams: Vec<usize>,
+    layouts: Vec<(usize, Layout)>,
     backend: output::Backend,
 ) {
+    let layout_of = |stream: Option<usize>| {
+        layouts
+            .iter()
+            .find(|(i, _)| Some(*i) == stream)
+            .map_or(Layout::Stereo, |&(_, l)| l)
+    };
     let mut sink = output::open(&backend, 2);
     sh.stats().audio_sink = sink.name();
     let mut serial = 0u64;
     let mut current = sh.ctl().audio_stream;
-    let mut resampler =
-        Resampler::new(current.filter(|i| ambisonic_streams.contains(i)).map(|_| 4));
+    let mut resampler = Resampler::new(layout_of(current));
+    let mut speakers = surround::Virtualizer::new(audio::RATE);
     let mut stretch = Stretch::new(2, audio::RATE);
     let mut timing = Timing::default();
     let mut frame = Frame::new();
@@ -2237,8 +2263,8 @@ fn audio_thread(
             if c.audio_changed {
                 c.audio_changed = false;
                 current = c.audio_stream;
-                resampler =
-                    Resampler::new(current.filter(|i| ambisonic_streams.contains(i)).map(|_| 4));
+                resampler = Resampler::new(layout_of(current));
+                speakers.reset();
                 if let Some((_, d)) = decoders.iter().find(|(i, _)| Some(*i) == current) {
                     sh.stats().audio_decoder = d.name.clone();
                 }
@@ -2284,6 +2310,7 @@ fn audio_thread(
             serial = pkt_serial;
             dec.flush();
             resampler.reset();
+            speakers.reset();
             stretch.reset();
             timing.reset();
             sink.flush();
@@ -2308,11 +2335,12 @@ fn audio_thread(
             // SAFETY: valid frame.
             unsafe { ff::av_frame_unref(frame.as_ptr()) };
             for (pts, samples) in timing.add(time, secs, samples) {
-                let mut out = if resampler.out_channels == 4 {
-                    let head = *lock(&sh.head);
-                    ambisonic::render_stereo(&samples, head)
-                } else {
-                    samples
+                let mut out = match resampler.layout {
+                    Layout::Ambisonic => ambisonic::render_stereo(&samples, *lock(&sh.head)),
+                    Layout::Surround => {
+                        speakers.render(&samples, resampler.source_mask, *lock(&sh.head))
+                    }
+                    Layout::Stereo => samples,
                 };
                 let volume = *lock(&sh.volume);
                 if (volume - 1.0).abs() > 1e-3 {

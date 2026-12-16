@@ -1,9 +1,10 @@
-//! Audio: resampling, time-stretch, ambisonic rendering and device output.
+//! Audio: resampling, time-stretch, ambisonic and surround rendering and device output.
 
 pub mod ambisonic;
 pub mod output;
 pub mod resample;
 pub mod stretch;
+pub mod surround;
 pub(crate) mod timing;
 
 /// Output sample rate for every device.
