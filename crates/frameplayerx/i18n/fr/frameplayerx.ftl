@@ -1177,6 +1177,7 @@ format-3d-frame-sequential = 3D séquentiel par image
 evidence-user = votre choix
 evidence-metadata = d’après les métadonnées du fichier
 evidence-file-name = d’après le nom du fichier
+evidence-picture = d’après l’image
 evidence-shape = deviné d’après la forme
 evidence-default = par défaut
 remote-title = Télécommande FramePlayerX

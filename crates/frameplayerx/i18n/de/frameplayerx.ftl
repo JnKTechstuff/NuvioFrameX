@@ -1174,6 +1174,7 @@ format-3d-frame-sequential = 3D bildsequenziell
 evidence-user = Ihre Wahl
 evidence-metadata = aus den Metadaten der Datei
 evidence-file-name = aus dem Dateinamen
+evidence-picture = aus dem Bild
 evidence-shape = aus der Form geschätzt
 evidence-default = Standard
 remote-title = FramePlayerX-Fernbedienung

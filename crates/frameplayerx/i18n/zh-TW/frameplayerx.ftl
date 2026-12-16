@@ -1108,6 +1108,7 @@ format-3d-frame-sequential = 3D 影格循序
 evidence-user = 您的選擇
 evidence-metadata = 來自檔案中繼資料
 evidence-file-name = 來自檔案名稱
+evidence-picture = 來自畫面
 evidence-shape = 依畫面比例推測
 evidence-default = 預設
 remote-title = FramePlayerX 遙控
