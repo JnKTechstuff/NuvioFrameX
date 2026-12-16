@@ -828,6 +828,33 @@ impl Player {
         self.shared.net.clone()
     }
 
+    /// Drives the playback clock manually instead of by wall time, so offline
+    /// video capture advances media time by exact frame steps.
+    pub fn set_manual_clock(&self, manual: bool) {
+        self.shared.clock.set_manual(manual);
+    }
+
+    /// Advances the manual clock by `dt` seconds and waits briefly if the
+    /// decoder is still filling the next frame.
+    pub fn step_manual_clock(&self, dt: f64) {
+        let s = &self.shared;
+        s.clock.step_manual(dt);
+        if !s.has_video {
+            return;
+        }
+        let deadline = Instant::now() + Duration::from_millis(500);
+        while Instant::now() < deadline {
+            let pending_seek = {
+                let c = s.ctl();
+                c.seek.is_some() || c.skip_damaged.is_some()
+            };
+            if !pending_seek && (s.video_done.load(Ordering::Acquire) || s.frames().len() >= 2) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
     /// The frame to display now. Call once per display frame: it advances the
     /// frame queue, starts the clock once the first frame after a seek is
     /// ready, pauses it while starved, and detects the end of the media.

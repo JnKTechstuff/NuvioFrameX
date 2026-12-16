@@ -626,7 +626,15 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
 
 `environment classic` (or `luxe`) and `view cinema_row 4` show a
 [cinema room](#cinema-rooms) from that row;
-`tools/ui-preview.sh` ends with such shots.
+`tools/ui-preview.sh` ends with such shots. The beach, garden, lake, city and
+aurora videos in its pictures are AI-generated test clips from
+`crates/fp-media/tests/data`.
+
+`tools/marketing-preview.sh OUT_DIR` renders pictures for the website and the
+README the same way, from films and panoramas that may be shown freely. Its
+header lists them with the credits a page showing them needs. The Alps ride is
+not among them: the pictures with it were made apart, and the control bar over it
+was recorded on the headset.
 
 ### Other modes
 
