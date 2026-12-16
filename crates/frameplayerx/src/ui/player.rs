@@ -8,7 +8,7 @@ use crate::settings::SCREEN_HEIGHT_MAX;
 use crate::subtitles::Pick;
 use egui::{Align, Color32, Layout, RichText, Sense, Vec2};
 use fp_core::format::{Projection, StereoLayout, VideoFormat};
-use fp_core::view::{BackgroundEnvironment, SUBTITLE_COLOUR, ViewSettings};
+use fp_core::view::{BackgroundEnvironment, SUBTITLE_COLOUR, TV_GAMMA, ViewSettings};
 use fp_media::PlayerState;
 use fp_render::CinemaRoom;
 
@@ -1593,7 +1593,14 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
                         Some(&v.settings.default_view),
                         pb.format.can_comfort_focus(),
                     ),
-                    3 => picture_tab(ui, &mut pb.settings),
+                    3 => {
+                        let standard = pb
+                            .player
+                            .info()
+                            .video_stream()
+                            .is_some_and(|v| v.transfer == fp_media::info::Transfer::Sdr);
+                        picture_tab(ui, &mut pb.settings, standard);
+                    }
                     4 => {
                         widgets::section_label(ui, tr!("settings-passthrough-videos"));
                         ui.label(
@@ -2114,8 +2121,19 @@ pub(super) fn vr_tab(
     });
 }
 
-pub(super) fn picture_tab(ui: &mut egui::Ui, s: &mut ViewSettings) {
+/// The picture sliders; with `tv`, for a standard video in the player, a
+/// button that sets Gamma to a TV's.
+pub(super) fn picture_tab(ui: &mut egui::Ui, s: &mut ViewSettings, tv: bool) {
     widgets::rows(ui, |r| {
+        r.slider(
+            tr!("adjust-exposure"),
+            None,
+            &mut s.exposure,
+            -2.0..=2.0,
+            0.0,
+            "",
+            2,
+        );
         r.slider(
             tr!("adjust-brightness"),
             None,
@@ -2144,14 +2162,42 @@ pub(super) fn picture_tab(ui: &mut egui::Ui, s: &mut ViewSettings) {
             2,
         );
         r.slider(
-            tr!("adjust-gamma"),
+            tr!("adjust-warmth"),
             None,
-            &mut s.gamma,
-            0.5..=2.0,
-            1.0,
+            &mut s.warmth,
+            -1.0..=1.0,
+            0.0,
             "",
             2,
         );
+        r.slider(
+            tr!("adjust-tint"),
+            None,
+            &mut s.tint,
+            -1.0..=1.0,
+            0.0,
+            "",
+            2,
+        );
+        let gamma = std::cell::Cell::new(s.gamma);
+        let mut tv_gamma = |ui: &mut egui::Ui| {
+            // Lit at what the slider shows as the same number too.
+            let on = (gamma.get() - TV_GAMMA).abs() < 0.005;
+            if widgets::chip(ui, tr!("adjust-gamma-tv"), on)
+                .tip(tr!("adjust-gamma-tv-tip"))
+                .clicked()
+            {
+                gamma.set(if on { 1.0 } else { TV_GAMMA });
+            }
+        };
+        let beside: Option<&mut dyn FnMut(&mut egui::Ui)> =
+            if tv { Some(&mut tv_gamma) } else { None };
+        r.row_beside(tr!("adjust-gamma"), None, beside, |ui| {
+            let mut value = gamma.get();
+            widgets::slider_control(ui, &mut value, 0.5..=2.0, 1.0, "", 2);
+            gamma.set(value);
+        });
+        s.gamma = gamma.get();
         r.slider(
             tr!("adjust-sharpen"),
             None,

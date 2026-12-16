@@ -1000,6 +1000,27 @@ and the button beside its switch puts the video back on Settings. It shows
 on a colour background or the aurora, not in a cinema, over your room or
 with a chroma key.
 
+### Picture
+
+The adjust panel's **Picture** tab changes the colours of the video that is
+playing, and Settings › **Picture** where every video starts:
+
+- **Exposure** gives more or less light, as on a camera: 1 doubles it, -1
+  halves it. Black stays black and bright parts keep their detail, so it
+  suits a video that is too dark or too bright as a whole.
+- **Brightness** lifts or lowers everything by the same amount, black too.
+- **Contrast** spreads dark and bright further apart, and **Saturation**
+  makes colours stronger or weaker, down to black and white at 0.
+- **Warmth** makes the picture bluer to the left and more orange to the
+  right, and **Tint** greener to the left and pinker to the right. They
+  correct a video whose white isn't white, and leave it as bright as it
+  was.
+- **Gamma** makes the middle tones darker or lighter, and black and white
+  stay where they are. **TV 2.4** beside it sets a TV's gamma (BT.1886),
+  with darker shadows, and pressing it again goes back. It's on the adjust
+  panel only, and not for HDR videos, which have a curve of their own.
+- **Sharpen** makes edges stand out more.
+
 ### Comfort focus
 
 **Comfort focus**, on the VR tab for stereo 180° and fisheye videos,

@@ -9,6 +9,10 @@ pub const BACKGROUND: [f32; 3] = [0.086, 0.086, 0.11];
 /// Plain text subtitles' colour until one is picked.
 pub const SUBTITLE_COLOUR: [f32; 3] = [1.0, 1.0, 1.0];
 
+/// The gamma that shows standard video as a TV does (BT.1886, 2.4): at 1 it
+/// is shown at 2.2.
+pub const TV_GAMMA: f32 = 2.2 / 2.4;
+
 /// What surrounds a flat video while the room doesn't show.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -64,9 +68,14 @@ pub struct ViewSettings {
     pub focus_own: Option<bool>,
     /// Picture: brightness and contrast around 0 and 1, saturation 1,
     /// gamma 1, sharpen 0..1.
+    /// Exposure is in stops, doubling the light at 1; warmth (bluer to more
+    /// orange) and tint (greener to pinker) run from -1 to 1.
+    pub exposure: f32,
     pub brightness: f32,
     pub contrast: f32,
     pub saturation: f32,
+    pub warmth: f32,
+    pub tint: f32,
     pub gamma: f32,
     pub sharpen: f32,
     /// Flat screen: distance in metres, width in metres, curvature 0..1.
@@ -142,9 +151,12 @@ impl Default for ViewSettings {
             swap_eyes: false,
             comfort_focus: false,
             focus_own: Some(false),
+            exposure: 0.0,
             brightness: 0.0,
             contrast: 1.0,
             saturation: 1.0,
+            warmth: 0.0,
+            tint: 0.0,
             gamma: 1.0,
             sharpen: 0.0,
             screen_distance: 4.0,
@@ -218,9 +230,12 @@ impl ViewSettings {
             } else {
                 other.focus_own
             },
+            exposure: l(self.exposure, other.exposure),
             brightness: l(self.brightness, other.brightness),
             contrast: l(self.contrast, other.contrast),
             saturation: l(self.saturation, other.saturation),
+            warmth: l(self.warmth, other.warmth),
+            tint: l(self.tint, other.tint),
             gamma: l(self.gamma, other.gamma),
             sharpen: l(self.sharpen, other.sharpen),
             screen_distance: l(self.screen_distance, other.screen_distance),
@@ -519,6 +534,7 @@ mod tests {
         let v: ViewSettings = serde_json::from_str(r#"{"zoom":1.2}"#).unwrap();
         assert_eq!(v.zoom, 1.2);
         assert_eq!(v.contrast, 1.0);
+        assert_eq!((v.exposure, v.warmth, v.tint), (0.0, 0.0, 0.0));
         assert_eq!(v.background, BACKGROUND, "saved before it: today's colour");
     }
 

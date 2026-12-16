@@ -745,7 +745,7 @@ fn picture(ui: &mut egui::Ui, v: &mut View) {
     let d = &mut v.settings.default_view;
     note(ui, tr!("settings-picture-desc"));
     heading(ui, tr!("settings-all-videos"));
-    super::player::picture_tab(ui, d);
+    super::player::picture_tab(ui, d, false);
     heading(ui, tr!("adjust-vr"));
     super::player::vr_tab(ui, d, None, true);
 }

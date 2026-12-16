@@ -1,0 +1,9 @@
+{
+  "kind": "feat",
+  "en": "The Picture tab in Adjust has three new sliders. Exposure brightens a dark video while black stays black, Warmth makes the picture bluer or more orange, and Tint makes it greener or pinker. Set them for every video in Settings › Picture. While a standard video plays, TV 2.4 beside Gamma gives it a TV's darker shadows.",
+  "de": "Der Tab „Bild“ unter „Anpassen“ hat drei neue Regler. „Belichtung“ hellt ein dunkles Video auf, während Schwarz schwarz bleibt, „Wärme“ macht das Bild bläulicher oder orangefarbener und „Tönung“ grüner oder rosafarbener. Für alle Videos stellen Sie sie unter Einstellungen › Bild ein. Bei einem Video ohne HDR gibt „TV 2.4“ neben „Gamma“ ihm die dunkleren Schatten eines Fernsehers.",
+  "es": "La pestaña Imagen de Ajustar tiene tres controles nuevos. Exposición aclara un vídeo oscuro y el negro sigue siendo negro, Calidez hace la imagen más azul o más naranja y Tinte, más verde o más rosa. Ajústalos para todos los vídeos en Ajustes › Imagen. En un vídeo sin HDR, TV 2.4, junto a Gamma, le da las sombras más oscuras de un televisor.",
+  "fr": "L’onglet Image d’Ajuster a trois nouveaux curseurs. Exposition éclaircit une vidéo sombre et le noir reste noir, Chaleur rend l’image plus bleue ou plus orangée, et Teinte plus verte ou plus rose. Réglez-les pour toutes les vidéos dans Paramètres › Image. Pour une vidéo sans HDR, TV 2.4, à côté de Gamma, lui donne les ombres plus sombres d’un téléviseur.",
+  "ja": "「調整」の「画質」タブに3つのスライダーが加わりました。「露出」は黒を黒のまま暗い動画を明るくし、「暖かみ」は映像を青寄りやオレンジ寄りに、「色合い」は緑寄りやピンク寄りにします。すべての動画に使う値は「設定」›「画質」で設定できます。HDRではない動画では、「ガンマ」の横の「テレビ 2.4」でテレビのように影を暗くできます。",
+  "zh-CN": "“调整”的“画面”标签页新增三个滑块。“曝光”可以调亮偏暗的视频，同时黑色保持不变；“冷暖”让画面偏蓝或偏橙；“色调”让画面偏绿或偏粉。要用于所有视频，请在“设置”›“画面”中设置。播放非 HDR 视频时，“伽马”旁的“电视 2.4”可让暗部像电视上一样更深。"
+}
