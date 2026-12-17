@@ -4,10 +4,14 @@
 
 # FramePlayerX
 
-[![CI](https://github.com/remotesojourner/frameplayerx/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/remotesojourner/frameplayerx/actions/workflows/ci.yml)
-[![Latest Release](https://img.shields.io/github/v/release/remotesojourner/frameplayerx?sort=semver&style=flat&logo=github&label=release)](https://github.com/remotesojourner/frameplayerx/releases/latest)
-[![Latest Beta](https://img.shields.io/github/v/release/remotesojourner/frameplayerx?include_prereleases&sort=date&style=flat&logo=github&label=beta&color=orange)](https://github.com/remotesojourner/frameplayerx/releases)
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue?style=flat)](LICENSE)
+[![Stars](https://img.shields.io/github/stars/remotesojourner/frameplayerx?style=for-the-badge&label=stars&color=D6A102)](https://github.com/remotesojourner/frameplayerx/stargazers)
+[![Downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fframeplayerx.org.uk%2Fupdates%2Fdownloads-badge&style=for-the-badge)](https://github.com/remotesojourner/frameplayerx/releases)
+[![Latest Release](https://img.shields.io/github/v/release/remotesojourner/frameplayerx?sort=semver&style=for-the-badge&label=release&color=5DA3A6)](https://github.com/remotesojourner/frameplayerx/releases/latest)
+[![Latest Beta](https://img.shields.io/github/v/release/remotesojourner/frameplayerx?include_prereleases&sort=date&style=for-the-badge&label=beta&color=8B6BB7)](https://github.com/remotesojourner/frameplayerx/releases)
+[![Build](https://img.shields.io/github/actions/workflow/status/remotesojourner/frameplayerx/ci.yml?branch=main&event=push&style=for-the-badge&label=build)](https://github.com/remotesojourner/frameplayerx/actions/workflows/ci.yml)
+
+[![GitHub Sponsors](https://img.shields.io/badge/sponsor-30363D?style=for-the-badge&logo=GitHub-Sponsors&logoColor=EA4AAA)](https://github.com/sponsors/remotesojourner)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-F16061?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/remotesojourner)
 
 A VR video player for the Valve Steam Frame. It plays flat, 180°, 360° and fisheye videos, in 2D or 3D, from the headset, a microSD card, a USB drive or a media server. It runs natively on the headset and plays 8K video smoothly with the display at 120 Hz.
 
