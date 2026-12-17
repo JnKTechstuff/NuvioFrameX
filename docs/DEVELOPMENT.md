@@ -952,9 +952,12 @@ all point at the latest release, so they need no change per release:
 ### Project website
 
 The same Cloudflare Worker serves `site/` at `https://frameplayerx.org.uk`,
-handles `POST /report`, and answers `GET /updates/releases`, update checks'
-copy of GitHub's release list for `RELEASES_REPO`. It keeps that copy for
-5 minutes in each of Cloudflare's data centres, so all players together ask
+handles `POST /report`, answers `GET /updates/releases` (update checks' copy
+of GitHub's release list for `RELEASES_REPO`), and answers
+`GET /updates/downloads-badge` (the total downloads of
+`frameplayerx-<version>-aarch64.zip` across all releases, for the README's
+badge). It keeps the release list for 5 minutes and the download total for
+30 minutes in each of Cloudflare's data centres, so all players together ask
 GitHub a few times an hour. Cloudflare's addresses are shared, so it asks
 with a token: once, make a fine-grained GitHub token with **Public
 repositories (read-only)** access and no permissions, and from the

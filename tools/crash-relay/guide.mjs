@@ -11,13 +11,15 @@ const SITE = "https://frameplayerx.org.uk";
 const FRAME_CONTROL = "frame-control://install?manifest=" + encodeURIComponent(`${REPO}/releases/latest/download/frameplayerx.json`);
 
 export async function buildGuide(root, output) {
-  const source = await readFile(join(root, "docs", "USER-GUIDE.md"), "utf8");
+  const source = (await readFile(join(root, "docs", "USER-GUIDE.md"), "utf8")).replaceAll("\r\n", "\n");
   // The site's header and footer, so the guide looks like the other pages.
-  const home = await readFile(join(root, "site", "index.html"), "utf8");
+  const home = (await readFile(join(root, "site", "index.html"), "utf8")).replaceAll("\r\n", "\n");
   const header = home.match(/  <header class="site-header">[\s\S]*?<\/header>\n/)?.[0];
   const footer = home.match(/  <footer class="site-footer">[\s\S]*?<\/footer>\n/)?.[0];
   if (!header || !footer) throw new Error("site/index.html has no header or footer to reuse");
-  const nav = header.replace('href="/guide"', 'href="/guide" aria-current="page"');
+  const nav = header
+    .replace('href="/" aria-current="page"', 'href="/"')
+    .replace('href="/guide"', 'href="/guide" aria-current="page"');
 
   const tokens = Lexer.lex(source);
   const seen = new Map();

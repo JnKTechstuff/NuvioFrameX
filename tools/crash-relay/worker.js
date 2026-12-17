@@ -4,7 +4,8 @@
 // with the issue's number. Set up as docs/DEVELOPMENT.md (Crash reports)
 // describes; the secret GITHUB_TOKEN may only write issues of REPO.
 //
-// It also keeps the release list update checks read (/updates/releases).
+// It also keeps the release list update checks read (/updates/releases) and
+// the README badge's total downloads (/updates/downloads-badge).
 
 const MAX_BODY = 96 * 1024;
 // GitHub takes issue bodies up to 65536 characters.
@@ -19,6 +20,9 @@ export default {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/updates/releases") {
       return releases(request, env, ctx);
+    }
+    if (request.method === "GET" && url.pathname === "/updates/downloads-badge") {
+      return downloadsBadge(request, env, ctx);
     }
     if (request.method !== "POST" || url.pathname !== "/report") {
       return new Response("Not found", { status: 404 });
@@ -85,6 +89,23 @@ export default {
 // centres asks GitHub for it at most this often, however many players
 // check.
 const RELEASES_TTL = 300;
+const DOWNLOADS_TTL = 1800;
+const MAX_RELEASE_PAGES = 20;
+const RELEASE_ZIP = /^frameplayerx-.+-aarch64\.zip$/;
+
+function githubHeaders(env) {
+  const headers = {
+    Accept: "application/vnd.github+json",
+    "User-Agent": "frameplayerx-website",
+    "X-GitHub-Api-Version": "2022-11-28",
+  };
+  // Cloudflare's addresses are shared, so without a token GitHub's limit
+  // there would soon be spent too.
+  if (env.RELEASES_TOKEN) {
+    headers.Authorization = `Bearer ${env.RELEASES_TOKEN}`;
+  }
+  return headers;
+}
 
 // GitHub's list of RELEASES_REPO's recent releases, cut to what the update
 // check reads (fp-updater's RELEASES_URL), so that players don't spend
@@ -96,19 +117,9 @@ async function releases(request, env, ctx) {
   if (kept) {
     return kept;
   }
-  const headers = {
-    Accept: "application/vnd.github+json",
-    "User-Agent": "frameplayerx-website",
-    "X-GitHub-Api-Version": "2022-11-28",
-  };
-  // Cloudflare's addresses are shared, so without a token GitHub's limit
-  // there would soon be spent too.
-  if (env.RELEASES_TOKEN) {
-    headers.Authorization = `Bearer ${env.RELEASES_TOKEN}`;
-  }
   const reply = await fetch(
     `https://api.github.com/repos/${env.RELEASES_REPO}/releases?per_page=10`,
-    { headers },
+    { headers: githubHeaders(env) },
   );
   if (!reply.ok) {
     return new Response(`GitHub answered ${reply.status}`, { status: 502 });
@@ -125,6 +136,56 @@ async function releases(request, env, ctx) {
   const response = Response.json(list, {
     headers: { "Cache-Control": `public, max-age=${RELEASES_TTL}` },
   });
+  ctx.waitUntil(caches.default.put(key, response.clone()));
+  return response;
+}
+
+function compactCount(n) {
+  if (n < 1000) return String(n);
+  if (n < 10_000) return `${(n / 1000).toFixed(1).replace(/\.0$/, "")}k`;
+  if (n < 1_000_000) return `${Math.round(n / 1000)}k`;
+  return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+}
+
+// Every installer and in-app update downloads frameplayerx-<version>-aarch64.zip,
+// whereas manifest.json(.sig) is fetched on every update check. Sum only that
+// zip across all pages of published releases for the README's Shields badge.
+async function downloadsBadge(request, env, ctx) {
+  const key = new Request(new URL("/updates/downloads-badge", request.url));
+  const kept = await caches.default.match(key);
+  if (kept) {
+    return kept;
+  }
+  const headers = githubHeaders(env);
+  let total = 0;
+  for (let page = 1; page <= MAX_RELEASE_PAGES; page++) {
+    const reply = await fetch(
+      `https://api.github.com/repos/${env.RELEASES_REPO}/releases?per_page=100&page=${page}`,
+      { headers },
+    );
+    if (!reply.ok) {
+      return new Response(`GitHub answered ${reply.status}`, { status: 502 });
+    }
+    const list = await reply.json();
+    for (const r of list) {
+      if (r.draft) continue;
+      for (const a of r.assets ?? []) {
+        if (RELEASE_ZIP.test(a.name)) {
+          total += a.download_count ?? 0;
+        }
+      }
+    }
+    if (list.length < 100) break;
+  }
+  const response = Response.json(
+    {
+      schemaVersion: 1,
+      label: "downloads",
+      message: compactCount(total),
+      color: "#E8604C",
+    },
+    { headers: { "Cache-Control": `public, max-age=${DOWNLOADS_TTL}` } },
+  );
   ctx.waitUntil(caches.default.put(key, response.clone()));
   return response;
 }
