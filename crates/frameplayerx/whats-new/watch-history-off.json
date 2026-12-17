@@ -4,6 +4,8 @@
   "de": "Mit Verlauf führen unter Einstellungen › Allgemein können Sie den Verlauf ausschalten. Weiterschauen entfällt dann ebenfalls, und Videos setzen nur dort fort, wo sich Ihr Medienserver Ihre Stelle merkt.",
   "es": "Puedes desactivar el historial con Guardar historial en Ajustes › General. Seguir viendo desaparece con él, y los vídeos solo se reanudan donde tu servidor multimedia recuerda por dónde ibas.",
   "fr": "Vous pouvez désactiver l’historique avec Garder un historique dans Paramètres › Général. Reprendre disparaît avec lui, et les vidéos ne reprennent alors que là où votre serveur multimédia se souvient de votre position.",
+  "pl": "Historię oglądania można wyłączyć opcją Zachowuj historię oglądania w Ustawienia › Ogólne. Znika wtedy też Oglądaj dalej, a filmy wznawiają się tylko tam, gdzie miejsce pamięta twój serwer multimediów.",
   "ja": "「設定」›「一般」の「視聴履歴を残す」で視聴履歴をオフにできます。「視聴を続ける」も一緒に消え、映像はメディアサーバーが位置を覚えている場合にのみ続きから再生されます。",
-  "zh-CN": "可在“设置” › “常规”中用“保留观看记录”关闭观看记录。“继续观看”也会随之消失，视频只会在媒体服务器记住你的位置时从中断处继续播放。"
+  "zh-CN": "可在“设置” › “常规”中用“保留观看记录”关闭观看记录。“继续观看”也会随之消失，视频只会在媒体服务器记住你的位置时从中断处继续播放。",
+  "zh-TW": "您可以用「設定 › 一般」中的「保留觀看記錄」關閉觀看記錄。「繼續觀看」也會一併關閉，之後只有在媒體伺服器記住您的位置時，影片才會從該處繼續。"
 }

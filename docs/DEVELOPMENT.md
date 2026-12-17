@@ -87,7 +87,7 @@ What's New lines aren't among them: see [What's New](#whats-new).
 ```bash
 cargo test -p frameplayerx every_translation -- --nocapture   # each file parses, uses only English's ids and arguments; prints how much is translated
 UI_LANGUAGE=pseudo tools/ui-preview.sh /tmp/pseudo   # every screen in a made-up language
-UI_LANGUAGE=de tools/ui-preview.sh /tmp/de           # or es, fr, ja, zh-CN
+UI_LANGUAGE=de tools/ui-preview.sh /tmp/de           # or es, fr, pl, ja, zh-CN, zh-TW
 ```
 
 The made-up language is English with its letters accented and its vowels
@@ -248,9 +248,10 @@ where the picture is placed, which follows the head's position), the
 video frame, the subtitle overlay, the cinema, the foveation and the quads
 drawn into the eyes (the subtitle strip, a menu while it fades), each
 panel's picture by its version and within 3 mm of where it was. With them
-all the same, comfort focus off, the eyes within 3 mm and 5° of where
-they were and the gaze within 15° (well inside foveation's 30° of full
-detail), for at most half a second, `Renderer::reuse_eyes` records nothing
+all the same, comfort focus off, the eyes within 3 mm (0.3 mm in a cinema,
+whose nearest seats would jump) and 5° of where they were and the gaze
+within 15° (well inside foveation's 30° of full detail), for at most half
+a second, `Renderer::reuse_eyes` records nothing
 and `XrSession::end_frame` submits the eye images last released again
 with the views they were drawn for; the runtime turns them to where the
 head is (by rotation only, as no depth is submitted). Otherwise
@@ -298,8 +299,9 @@ is still known. Browsing retries migration after learning aliases.
 `Library::rewrite_source_locations` updates only locator columns, including
 sidecars, artwork and selected subtitle files, in one source-scoped
 transaction. Media primary keys, user settings and history/playlist
-foreign keys stay intact. A location collision rolls back the whole
-transaction and is logged; rows are never merged or replaced.
+foreign keys stay intact. A row whose new location another row already has
+keeps its own, while the rest of the source moves; rows are never merged or
+replaced.
 
 Jellyfin, Emby and Plex implement `fp_sources::Catalog`, the shared catalog
 query, item and capability contract. `ui/catalog.rs` owns their page stack;
@@ -397,7 +399,10 @@ server's resume point (`Entry::resume`) wins over the database's.
 **Subtitles.** `frameplayerx/src/subtitles.rs` picks the track a video starts
 with, from the Subtitles setting and the tracks' languages
 (`fp_core::language` reads `ara`, `pt-BR`, `de.forced`). The player decodes
-embedded tracks itself; files are loaded whole. Text cues are set by
+embedded tracks itself; files are loaded whole, their text turned into
+UTF-8 first (`fp_media::subtitle_text`: `chardetng` finds the encoding and
+`encoding_rs` decodes it), as FFmpeg drops each line that isn't. Text cues
+are set by
 cosmic-text (`ui/subtitle_text.rs`) with the system's fonts, loaded on a
 thread at startup, so every script is shaped; egui sets them until then.
 ASS and SSA tracks keep each event line as FFmpeg's decoder gives it
@@ -477,9 +482,10 @@ which no file tried has.
 when FFmpeg's field order says so or, for H.264, when a sequence parameter
 set allows field pictures (`frame_mbs_only_flag` 0, `mvc::field_coded`):
 FFmpeg reads an H.264 field order from the first picture alone, and none
-from field pictures (PAFF camcorder clips). Such H.264 never goes to the
-hardware decoder: FFmpeg's V4L2 wrapper is refused every packet of 1080i,
-and the native path gives up after seconds. `fp-media/src/deinterlace.rs`
+from field pictures (PAFF camcorder clips). It gives VC-1 none at all, so
+its sequence header's INTERLACE flag is read too. Interlaced H.264 never
+goes to the hardware decoder: FFmpeg's V4L2 wrapper is refused every packet
+of 1080i, and the native path gives up after seconds. `fp-media/src/deinterlace.rs`
 runs a software decoder's frames through libavfilter's bwdif
 (`mode=send_field`), the one filter the FFmpeg build enables: the frames
 the decoder marks interlaced for a stream found by its headers
@@ -489,6 +495,34 @@ Each field comes out a picture, timed in a time base half the stream's, and
 `VideoFormat::interlaced` holds the viewer's choice from the Format tab's
 **Interlaced** switch, reaching the player as `PlayerConfig::deinterlace`; a
 change reopens the video, as frame sequential does.
+
+**Telling 3D by the picture.** When only a video's shape says what it is,
+`prober.rs` grabs a few of its frames just after it starts, once it has read
+ahead, and `fp_core::halves` compares their two halves block by block: in
+side by side and top and bottom 3D both show the same scene. It knows
+YouTube's VR180 by the soft black frame round each eye. The answer is kept in
+the database as detected by the picture, so the video opens right the next
+time; the metadata worker asks the same of videos in a library.
+
+**Reading ahead.** `fp-sources/src/cache.rs` serves a playing video's reads
+from a small cache of blocks and fetches the next ones in the background. With
+a source's Parallel downloads on, `spread.rs` spreads them over four
+connections, as one fills only part of the headset's Wi-Fi. When a video's
+sound is stored apart from its pictures, the read-ahead follows the pictures
+and the last blocks read for the sound are kept.
+
+**Keyboards and typing.** `evdev.rs` reads Bluetooth and USB keyboards, mice
+and media remotes from `/dev/input`, with libxkbcommon for the layout set in
+Desktop Mode, and `mouse.rs` and `km_bindings.rs` turn them into the pointer
+and shortcuts. The on-screen keyboard (`ui/keyboard.rs`) takes its keys from
+`ui/keyboard_layouts.rs`, which has one for every interface language; a test
+fails when one is missing. Where a language composes its characters, the keys
+of either kind of keyboard go through `app/typing.rs` to `ime.rs`, which runs
+a private IBus, with a bus and settings of its own, around the input methods
+SteamOS ships (`ibus-pinyin` for Pinyin and Zhuyin, `ibus-anthy` for
+Japanese). The test that types with them is ignored unless asked for, as Anthy
+remembers words in `~/.anthy`. On a system that has them, run it with
+`cargo test -p frameplayerx ime:: -- --include-ignored`.
 
 **Pictures.** A card shows `MediaRecord::picture`: the frame where a partly
 watched video was left off, else its server's picture, else a thumbnail the
@@ -592,7 +626,15 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
 
 `environment classic` (or `luxe`) and `view cinema_row 4` show a
 [cinema room](#cinema-rooms) from that row;
-`tools/ui-preview.sh` ends with such shots.
+`tools/ui-preview.sh` ends with such shots. The beach, garden, lake, city and
+aurora videos in its pictures are AI-generated test clips from
+`crates/fp-media/tests/data`.
+
+`tools/marketing-preview.sh OUT_DIR` renders pictures for the website and the
+README the same way, from films and panoramas that may be shown freely. Its
+header lists them with the credits a page showing them needs. The Alps ride is
+not among them: the pictures with it were made apart, and the control bar over it
+was recorded on the headset.
 
 ### Other modes
 
@@ -678,6 +720,12 @@ blender -b --factory-startup --python tools/cinema/make_cinema.py -- \
   --room luxe --seat-model "$PWD/target/cinema-models/recliner/scene.gltf" \
   --out "$PWD/crates/fp-render/rooms/luxe" --export
 ```
+
+Before simplifying the recliner, the generator takes out its remote
+control, the cable and all that is hidden inside, which hold 39% of the
+model's triangles, so the cushions get them. `--seats-only` with `--export`
+makes only the recliners again, in a few minutes, and leaves the rest of
+the room as it is.
 
 Each room folder holds `cinema.bin`, `cinema-hall.jpg`, `props.jpg`,
 `detail.png` and `params.json`. `cinema.bin` is `FPXC` version 4: meshes
@@ -865,7 +913,7 @@ before, in plain words. Each `feat`, `fix` and `perf` commit adds a file to
 {
   "kind": "feat",
   "en": "Download videos from your media servers and network shares to the headset or its microSD card, and watch them without a connection. You'll find them under Downloads in Sources.",
-  "de": "…", "es": "…", "fr": "…", "ja": "…", "zh-CN": "…"
+  "de": "…", "es": "…", "fr": "…", "pl": "…", "ja": "…", "zh-CN": "…", "zh-TW": "…"
 }
 ```
 

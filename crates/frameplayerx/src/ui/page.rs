@@ -964,6 +964,44 @@ pub struct CardResponse {
     pub visible: bool,
 }
 
+/// The marks over a card's picture `img`, at `scale` times a card's size:
+/// the corner icon or watched check top right (with `corner`; without, a
+/// button has the corner) and the watched bar along the bottom.
+fn picture_marks(painter: &egui::Painter, c: &Card, img: egui::Rect, scale: f32, corner: bool) {
+    if let Some(icon) = c.corner.filter(|_| corner) {
+        widgets::badge(
+            painter,
+            icon,
+            img.right_top() + Vec2::new(-10.0, 10.0) * scale,
+            Align2::RIGHT_TOP,
+        );
+    } else if corner && c.watched {
+        let center = img.right_top() + Vec2::new(-22.0, 22.0) * scale;
+        painter.circle_filled(center, 14.0 * scale, Color32::from_black_alpha(170));
+        painter.text(
+            center,
+            Align2::CENTER_CENTER,
+            icons::CHECK_CIRCLE,
+            theme::icon_fill(24.0 * scale),
+            theme::ACCENT_HOVER,
+        );
+    }
+    if let Some(p) = c.progress.filter(|p| *p > 0.005) {
+        let bar = egui::Rect::from_min_max(
+            egui::pos2(img.left() + 12.0 * scale, img.bottom() - 10.0 * scale),
+            egui::pos2(img.right() - 12.0 * scale, img.bottom() - 6.0 * scale),
+        );
+        painter.rect_filled(
+            bar,
+            egui::CornerRadius::same(2),
+            Color32::from_black_alpha(140),
+        );
+        let mut done = bar;
+        done.set_width(bar.width() * p.min(1.0));
+        painter.rect_filled(done, egui::CornerRadius::same(2), theme::ACCENT);
+    }
+}
+
 /// A picture card: lifts when pointed at; see [`Card`].
 pub fn card(ui: &mut egui::Ui, thumbs: &mut Thumbs, c: &Card) -> CardResponse {
     let (rect, resp) = ui.allocate_exact_size(c.size + Vec2::new(0.0, CARD_TEXT), Sense::click());
@@ -994,40 +1032,8 @@ pub fn card(ui: &mut egui::Ui, thumbs: &mut Thumbs, c: &Card) -> CardResponse {
         );
     }
     let action = c.action.filter(|_| c.action_always || pointed);
-    if action.is_some() {
-        // The button below takes the corner.
-    } else if let Some(icon) = c.corner {
-        widgets::badge(
-            painter,
-            icon,
-            img.right_top() + Vec2::new(-10.0, 10.0),
-            Align2::RIGHT_TOP,
-        );
-    } else if c.watched {
-        let center = img.right_top() + Vec2::new(-22.0, 22.0);
-        painter.circle_filled(center, 14.0, Color32::from_black_alpha(170));
-        painter.text(
-            center,
-            Align2::CENTER_CENTER,
-            icons::CHECK_CIRCLE,
-            theme::icon_fill(24.0),
-            theme::ACCENT_HOVER,
-        );
-    }
-    if let Some(p) = c.progress.filter(|p| *p > 0.005) {
-        let bar = egui::Rect::from_min_max(
-            egui::pos2(img.left() + 12.0, img.bottom() - 10.0),
-            egui::pos2(img.right() - 12.0, img.bottom() - 6.0),
-        );
-        painter.rect_filled(
-            bar,
-            egui::CornerRadius::same(2),
-            Color32::from_black_alpha(140),
-        );
-        let mut done = bar;
-        done.set_width(bar.width() * p.min(1.0));
-        painter.rect_filled(done, egui::CornerRadius::same(2), theme::ACCENT);
-    }
+    // The button below takes the corner.
+    picture_marks(painter, c, img, 1.0, action.is_none());
     if t > 0.01 {
         painter.rect_stroke(
             img,
@@ -1159,6 +1165,217 @@ pub fn card(ui: &mut egui::Ui, thumbs: &mut Thumbs, c: &Card) -> CardResponse {
         action: action_clicked,
         visible: true,
     }
+}
+
+/// Height of a card shown as a row of a list ([`card_row`]).
+pub const ROW: f32 = 96.0;
+/// The picture of a row: a landscape card's, smaller.
+const ROW_PICTURE: Vec2 = Vec2::new(128.0, 72.0);
+/// The marks on a row's picture, against a card's ([`picture_marks`]).
+const ROW_MARKS: f32 = 0.6;
+
+/// What a row says under its title: the card's badge, as a small picture
+/// has no room for it, then its facts.
+fn row_facts(c: &Card) -> String {
+    let parts = [c.badge.unwrap_or_default(), c.facts];
+    parts
+        .into_iter()
+        .filter(|f| !f.is_empty())
+        .collect::<Vec<_>>()
+        .join("  ·  ")
+}
+
+/// A [`Card`] as a row the width of the page: a small picture with the
+/// card's marks, the title on up to two lines and its badge and facts under
+/// it, then its corner button, its "…" and what a click does.
+pub fn card_row(ui: &mut egui::Ui, thumbs: &mut Thumbs, c: &Card) -> CardResponse {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW), Sense::click());
+    if !ui.is_rect_visible(rect) {
+        return CardResponse::default();
+    }
+    let t = ui
+        .ctx()
+        .animate_bool_with_time(resp.id, ui.rect_contains_pointer(rect), 0.12);
+    ui.painter().rect_filled(
+        rect,
+        egui::CornerRadius::same(14),
+        theme::SURFACE.gamma_multiply(t),
+    );
+    // Posters are as tall as wide pictures, centred where those are.
+    let size = if c.size.y > c.size.x {
+        Vec2::new(ROW_PICTURE.y * c.size.x / c.size.y, ROW_PICTURE.y)
+    } else {
+        ROW_PICTURE
+    };
+    let slot = egui::Rect::from_min_size(
+        rect.left_center() + Vec2::new(12.0, -ROW_PICTURE.y / 2.0),
+        ROW_PICTURE,
+    );
+    let pic = egui::Rect::from_center_size(slot.center(), size);
+    picture_tinted(ui, thumbs, c.thumb, pic, 10, c.placeholder, c.tint);
+    // The corner button sits at the row's end, so the mark keeps its corner.
+    picture_marks(ui.painter(), c, pic, ROW_MARKS, true);
+    let painter = ui.painter();
+
+    // From the right: what a click does, the details' "…", the corner
+    // button, each 56 wide.
+    painter.text(
+        rect.right_center() - Vec2::new(28.0, 0.0),
+        Align2::CENTER_CENTER,
+        if c.play {
+            icons::PLAY
+        } else {
+            icons::CARET_RIGHT
+        },
+        theme::icon(22.0),
+        theme::TEXT_3.lerp_to_gamma(Color32::WHITE, t),
+    );
+    let mut x = rect.right() - 56.0;
+    let mut button = |icon: &str, tip: &str, id: &str, fill: Color32| -> bool {
+        x -= 56.0;
+        let r =
+            egui::Rect::from_center_size(egui::pos2(x + 28.0, rect.center().y), Vec2::splat(44.0));
+        let b = ui.interact(r, resp.id.with(id), Sense::click());
+        let h = ui.ctx().animate_bool_with_time(b.id, b.hovered(), 0.12);
+        ui.painter().circle_filled(
+            r.center(),
+            22.0,
+            fill.lerp_to_gamma(Color32::from_white_alpha(30), h),
+        );
+        ui.painter().text(
+            r.center(),
+            Align2::CENTER_CENTER,
+            icon,
+            theme::icon(22.0),
+            theme::TEXT_2.lerp_to_gamma(Color32::WHITE, h.max(t * 0.6)),
+        );
+        b.tip(tip).clicked()
+    };
+    let more = c.more
+        && button(
+            icons::DOTS_THREE,
+            tr!("jf-details"),
+            "more",
+            Color32::TRANSPARENT,
+        );
+    let action = c
+        .action
+        .filter(|_| c.action_always || t > 0.01)
+        .is_some_and(|(icon, tip)| button(icon, tip, "action", Color32::from_black_alpha(120)));
+    // Room is kept for every button, shown or not, so titles don't jump.
+    let buttons = 56.0 * (1 + usize::from(c.more) + usize::from(c.action.is_some())) as f32;
+
+    let left = slot.right() + 18.0;
+    let room = (rect.right() - buttons - 8.0 - left).max(40.0);
+    let title_color = if c.dim { theme::TEXT_3 } else { theme::TEXT };
+    let mut title = c.title.to_string();
+    if c.favorite {
+        title = format!("{}  {title}", icons::HEART);
+    }
+    let mut job = egui::text::LayoutJob::single_section(
+        title,
+        egui::TextFormat::simple(theme::font(Weight::SemiBold, 18.0), title_color),
+    );
+    job.wrap = egui::text::TextWrapping {
+        max_width: room,
+        max_rows: 2,
+        break_anywhere: false,
+        overflow_character: Some('…'),
+    };
+    let title = ui.fonts(|f| f.layout_job(job));
+    let mut job = egui::text::LayoutJob::single_section(
+        row_facts(c),
+        egui::TextFormat::simple(theme::font(Weight::Regular, 15.0), theme::TEXT_2),
+    );
+    job.wrap = egui::text::TextWrapping::truncate_at_width(room);
+    let facts = ui.fonts(|f| f.layout_job(job));
+    let cut = title.elided;
+    let top = rect.center().y - (title.size().y + 4.0 + facts.size().y) / 2.0;
+    let title_at = egui::Rect::from_min_size(egui::pos2(left, top), title.size());
+    let painter = ui.painter();
+    painter.galley(title_at.min, title, title_color);
+    painter.galley(
+        egui::pos2(left, title_at.bottom() + 4.0),
+        facts,
+        theme::TEXT_2,
+    );
+    // Past two lines, the whole title stands over it while the title is
+    // pointed at, as on a card.
+    if cut {
+        ui.interact(title_at, resp.id.with("title"), Sense::hover())
+            .tip_over(c.title, title_at);
+    }
+    CardResponse {
+        open: resp.clicked() && !more && !action,
+        more,
+        action,
+        visible: true,
+    }
+}
+
+/// [`card`], or with `list` [`card_row`].
+pub fn tile(ui: &mut egui::Ui, thumbs: &mut Thumbs, c: &Card, list: bool) -> CardResponse {
+    if list {
+        card_row(ui, thumbs, c)
+    } else {
+        card(ui, thumbs, c)
+    }
+}
+
+/// [`grid`], or with `list` one [`card_row`] under another.
+pub fn tiles(
+    ui: &mut egui::Ui,
+    list: bool,
+    n: usize,
+    width: f32,
+    mut add: impl FnMut(&mut egui::Ui, usize),
+) {
+    if !list {
+        return grid(ui, n, width, add);
+    }
+    for i in 0..n {
+        add(ui, i);
+        ui.add_space(6.0);
+    }
+}
+
+/// The grid and list buttons choosing how tiles are shown, the one in use
+/// lit; true when `list` changed.
+pub fn view_toggle(ui: &mut egui::Ui, list: &mut bool) -> bool {
+    let before = *list;
+    ui.spacing_mut().item_spacing.x = 4.0;
+    // Right to left in a header or the sort bar's right end.
+    let buttons = [
+        (true, icons::LIST, tr!("view-list")),
+        (false, icons::SQUARES_FOUR, tr!("view-grid")),
+    ];
+    for (as_list, icon, tip) in buttons {
+        if widgets::icon_button(ui, icon, 40.0, *list == as_list)
+            .tip(tip)
+            .clicked()
+        {
+            *list = as_list;
+        }
+    }
+    *list != before
+}
+
+/// [`count_label`] with the [`view_toggle`] after it; true when `list`
+/// changed.
+pub fn count_and_view(ui: &mut egui::Ui, text: &str, list: &mut bool) -> bool {
+    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        // Clear of a scroll bar along the edge.
+        ui.add_space(10.0);
+        let changed = view_toggle(ui, list);
+        ui.add_space(12.0);
+        ui.label(
+            RichText::new(text)
+                .font(theme::font(Weight::Medium, 15.0))
+                .color(theme::TEXT_3),
+        );
+        changed
+    })
+    .inner
 }
 
 /// Lays `n` items `width` wide out in rows that fill the width.
@@ -1364,6 +1581,98 @@ mod tests {
         // A page opened anew starts at its top; the first is still down.
         assert_eq!(show(2, 0.0), at_top);
         assert_eq!(show(1, 0.0), scrolled);
+    }
+
+    #[test]
+    fn a_list_has_a_row_per_card_across_the_page() {
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 2000.0));
+        // Where each of five cards starts, and how wide it may be.
+        let lay_out = |list: bool| {
+            let mut at = Vec::new();
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    tiles(ui, list, 5, LANDSCAPE.x, |ui, _| {
+                        at.push((ui.cursor().min, ui.available_width()));
+                        let size = if list {
+                            Vec2::new(ui.available_width(), ROW)
+                        } else {
+                            LANDSCAPE + Vec2::new(0.0, CARD_TEXT)
+                        };
+                        ui.allocate_exact_size(size, Sense::click());
+                    });
+                });
+            });
+            at
+        };
+        let grid = lay_out(false);
+        assert_eq!(grid[0].0.y, grid[2].0.y, "three to a row");
+        assert!(grid[3].0.y > grid[0].0.y);
+        let list = lay_out(true);
+        assert!(list.windows(2).all(|w| w[1].0.y >= w[0].0.y + ROW));
+        assert!(list.iter().all(|(p, w)| p.x == list[0].0.x && *w > 800.0));
+    }
+
+    #[test]
+    fn a_row_says_the_format_before_the_facts() {
+        let facts = |badge, facts| {
+            row_facts(&Card {
+                badge,
+                facts,
+                ..Card::default()
+            })
+        };
+        assert_eq!(facts(Some("180° 3D"), "12:34"), "180° 3D  ·  12:34");
+        assert_eq!(facts(Some("180° 3D"), ""), "180° 3D");
+        assert_eq!(facts(None, "2026"), "2026");
+    }
+
+    #[test]
+    fn the_view_toggle_switches_between_grid_and_list() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let mut list = false;
+        // Clicks where the list button is, then reports what changed.
+        let press = |list: &mut bool, at: Option<egui::Pos2>| {
+            let mut changed = false;
+            for down in [true, false] {
+                let mut input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(800.0, 200.0),
+                    )),
+                    ..Default::default()
+                };
+                if let Some(pos) = at {
+                    input.events.push(egui::Event::PointerMoved(pos));
+                    input.events.push(egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: down,
+                        modifiers: Default::default(),
+                    });
+                }
+                let _ = ctx.run(input, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        ui.horizontal(|ui| {
+                            changed |= count_and_view(ui, "5 items", list);
+                        });
+                    });
+                });
+            }
+            changed
+        };
+        assert!(!press(&mut list, None));
+        // The list button is the right-most, 10 in from the edge.
+        let at = egui::pos2(800.0 - 8.0 - 10.0 - 20.0, 30.0);
+        assert!(press(&mut list, Some(at)), "a click on ☰ changes it");
+        assert!(list);
+        assert!(!press(&mut list, Some(at)), "and a second one keeps it");
+        assert!(list);
     }
 
     #[test]

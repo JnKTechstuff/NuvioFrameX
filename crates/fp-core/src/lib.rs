@@ -2,6 +2,7 @@
 //!
 //! - [`format`](mod@format): how a video maps onto the sphere or screen ([`Projection`],
 //!   [`StereoLayout`]) and detection from file names and metadata.
+//! - [`halves`]: 3D told from 2D by comparing a frame's halves.
 //! - [`view`]: per-video picture corrections ([`ViewSettings`]).
 //! - [`display`]: refresh rate, render resolution and foveated rendering.
 //! - [`source`]: the contract between media sources and the player
@@ -16,6 +17,7 @@
 pub mod dirs;
 pub mod display;
 pub mod format;
+pub mod halves;
 pub mod language;
 pub mod playback;
 pub mod shuffle;

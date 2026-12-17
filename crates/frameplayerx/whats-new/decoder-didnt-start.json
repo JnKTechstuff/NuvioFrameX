@@ -4,6 +4,8 @@
   "de": "Startet der Hardware-Decoder ein Video nicht, obwohl ihn nichts anderes benutzt, versucht es FramePlayerX erneut, bevor es auf die langsamere Software-Wiedergabe ausweicht, und die Steuerleiste meldet jetzt, dass der Decoder nicht gestartet ist, statt belegt, mit einer Schaltfläche für einen neuen Versuch.",
   "es": "Cuando el decodificador por hardware no logra iniciar un vídeo aunque nada más lo esté usando, FramePlayerX vuelve a intentarlo antes de pasar a la reproducción por software, más lenta, y la barra de controles ahora dice que el decodificador no arrancó, en lugar de ocupado, con un botón para volver a intentarlo.",
   "fr": "Quand le décodeur matériel ne parvient pas à démarrer une vidéo alors que rien d’autre ne l’utilise, FramePlayerX réessaie avant de passer à la lecture logicielle, plus lente, et la barre de contrôle indique désormais que le décodeur n’a pas démarré, au lieu d’occupé, avec un bouton pour réessayer.",
+  "pl": "Gdy dekoder sprzętowy nie uruchomi się dla filmu, choć nic innego go nie używa, FramePlayerX próbuje jeszcze raz, zanim przejdzie na wolniejsze odtwarzanie programowe, a pasek sterowania mówi teraz, że dekoder nie ruszył, a nie że jest zajęty, i ma przycisk ponownej próby.",
   "ja": "ほかに何も使っていないのにハードウェアデコーダーが動画を起動できなかったとき、FramePlayerX は遅いソフトウェア再生に切り替える前にもう一度試すようになり、コントロールバーには「使用中」ではなくデコーダーが起動しなかったことと、もう一度試すボタンが表示されます。",
-  "zh-CN": "当硬件解码器在没有其他程序使用的情况下仍无法启动视频时，FramePlayerX 会先重试一次，再改用较慢的软件播放；控制栏现在会显示解码器未启动，而不是“忙”，并提供重试按钮。"
+  "zh-CN": "当硬件解码器在没有其他程序使用的情况下仍无法启动视频时，FramePlayerX 会先重试一次，再改用较慢的软件播放；控制栏现在会显示解码器未启动，而不是“忙”，并提供重试按钮。",
+  "zh-TW": "當硬體解碼器在沒有其他程式使用時仍無法啟動影片，FramePlayerX 會先再試一次，才改用較慢的軟體播放；控制列現在會說明解碼器未啟動，而不是忙碌中，並提供再試一次的按鈕。"
 }

@@ -20,17 +20,18 @@ A VR video player for the Valve Steam Frame. It plays flat, 180°, 360° and fis
 
 ## Features
 
-- **Video formats**: flat, 180°, 360° and fisheye videos in 2D or 3D, 3D Blu-rays, MV-HEVC 3D films and spatial video, and interlaced video, detected automatically
+- **Video formats**: flat, 180°, 360° and fisheye videos in 2D or 3D, 3D Blu-rays, MV-HEVC 3D films and spatial video, and interlaced video, in MP4, MKV, Windows Media and most other files, detected automatically
 - **Hardware decoding**: HEVC and H.264 up to 8K, and AV1 on SteamOS 0.5.10 and later, on the Frame's own video decoder
 - **Performance**: foveated rendering that follows your eyes keeps 8K 10-bit video at full frame rate, a picture that hasn't changed isn't drawn again, and the CPU stays almost idle
 - **HDR**: HDR10, HLG and Dolby Vision videos fitted to the Frame's screen
 - **Cinema**: a full-size cinema for flat videos, with house lights that dim as the film starts
-- **Your videos**: on the headset, a microSD card or a USB drive, network shares, Jellyfin, Emby, Plex and any server with a DeoVR feed or HereSphere API, with downloads to watch offline
+- **Your videos**: on the headset, a microSD card or a USB drive, network shares, Jellyfin, Emby, Plex and any server with a DeoVR feed or HereSphere API, browsed as pictures, lists or folders, with downloads to watch offline
 - **Watch history, Up next and playlists**: carry on where you left off, skip intros, recaps and credits and go on to a series' next episode from Jellyfin, Emby or Plex, queue videos and keep playlists from any source
-- **Audio and subtitles**: subtitles from a file (Blu-ray SUP pictures too), inside the video or found on OpenSubtitles from the player, ASS subtitles in their own fonts, colours and places on the picture, and sound or subtitles moved earlier or later to match the picture
-- **Adjustments**: position, depth, picture and comfort focus for each video, and a screen that follows you lying down
-- **Passthrough videos**: your room around the people in passthrough videos and behind green or blue screens
+- **Audio and subtitles**: every audio, subtitle and video track a file has, side by side in the player; subtitles from a file (Blu-ray SUP pictures too) or found on OpenSubtitles, ASS subtitles in their own fonts, colours and places on the picture, and sound or subtitles moved earlier or later to match the picture
+- **Adjustments**: position, depth, exposure and colours, and comfort focus for each video, and a screen that follows you lying down
+- **Passthrough**: your room around a flat screen, dimmed as much as you like, around the people in passthrough videos, and behind green or blue screens
 - **Controls**: use the controllers, a Bluetooth or USB keyboard, mouse or media remote, your phone, or go hands-free, and choose what each button and key does
+- **Languages**: the interface, the on-screen keyboard and the phone remote in eight languages, with suggestions as you type in Chinese and Japanese
 - **No FramePlayerX account or tracking**: it connects only to the servers and services you set up or use, and to check for updates
 
 Every feature, in more detail, is on the website's [Features page](https://frameplayerx.org.uk/features).
@@ -87,7 +88,7 @@ To update later, open **Settings › Updates** and press **Download and install*
 
 ## Help translate
 
-FramePlayerX comes in English, German, Spanish, French, Japanese and Simplified Chinese. All but English started as machine drafts, so some wording is likely to be wrong or awkward, and corrections are welcome.
+FramePlayerX comes in English, German, Spanish, French, Polish, Japanese, and Simplified and Traditional Chinese. All but English started as machine drafts, so some wording is likely to be wrong or awkward, and corrections are welcome.
 
 - **Correct or translate** on [Codeberg Translate](https://translate.codeberg.org/projects/frameplayerx/), Codeberg's Weblate. No Git needed: sign in with a Codeberg account, pick a language and edit its messages. A note beside each message says where it shows; "Short" marks a button, chip or tab, which should stay about as long as the English. Changes come back to this repository as pull requests.
 - **Report a mistake** without translating: open a [Translation problem](https://github.com/remotesojourner/frameplayerx/issues/new?template=translation.yml) issue with the language, where it shows and the wording you'd expect.
@@ -102,7 +103,7 @@ FramePlayerX comes in English, German, Spanish, French, Japanese and Simplified 
 | Language | Rust |
 | VR | OpenXR, talking to the runtime directly (no Khronos loader) |
 | Graphics | Vulkan through [ash](https://github.com/ash-rs/ash); the projections are drawn per pixel in a shader, straight from the decoder's buffers, foveated through variable-rate shading guided by eye tracking, and not drawn again while nothing in them changes |
-| Interface | [egui](https://github.com/emilk/egui) panels in VR, with the [Inter](https://rsms.me/inter/) font and [Phosphor](https://phosphoricons.com/) icons; subtitle text set by [cosmic-text](https://github.com/pop-os/cosmic-text), and ASS subtitles drawn by [libass](https://github.com/libass/libass) |
+| Interface | [egui](https://github.com/emilk/egui) panels in VR, with the [Inter](https://rsms.me/inter/) font and [Phosphor](https://phosphoricons.com/) icons; subtitle text set by [cosmic-text](https://github.com/pop-os/cosmic-text), ASS subtitles drawn by [libass](https://github.com/libass/libass), and Chinese and Japanese typed through the input methods SteamOS comes with (IBus) |
 | Video | [FFmpeg](https://ffmpeg.org/) 7.1 for demuxing and software decoding, the Frame's V4L2 hardware decoder (H.264, 8- and 10-bit HEVC, and 8- and 10-bit AV1 on SteamOS 0.5.10+), [dav1d](https://code.videolan.org/videolan/dav1d) for software AV1 fallback |
 | Audio | ALSA |
 | Storage | SQLite (videos, watch history, adjustments), JSON settings |
@@ -126,13 +127,13 @@ FramePlayerX began as a fork of [FramePlayer](https://github.com/yellkell/framep
 
 ### Acknowledgements
 
-- Reading hardware-decoded frames straight from the decoder's buffers, without copying them, follows [VideoFrameVR](https://github.com/seaweeduk/VideoFrameVR)'s approach ([#122](https://github.com/remotesojourner/frameplayerx/pull/122))
+- Reading hardware-decoded frames straight from the decoder's buffers, without copying them, follows [VideoFrameVR](https://github.com/seaweeduk/VideoFrameVR)'s approach ([#122](https://github.com/remotesojourner/frameplayerx/pull/122)), and it documented how passthrough masks with two layers are stored
 - HDR tone mapping is modelled on [mpv](https://mpv.io)'s: the BT.2390 curve, fitted to each scene's measured peak
 - [Frame Control](https://github.com/saphid/frame-control) by saphid installs FramePlayerX from a PC, and FramePlayerX's install links follow its format
 - The DeoVR remote API, the DeoVR feed and the HereSphere API come from those players; FramePlayerX implements them so the servers and phone apps made for them work with it
 - [FFmpeg](https://ffmpeg.org) and [dav1d](https://code.videolan.org/videolan/dav1d) decode the video, and the libraries and fonts in [Technology Stack](#technology-stack) do much of the rest. FramePlayerX uses code of FFmpeg licensed under the LGPL 2.1 or later; where to download its source, and every bundled component with its licence, is in [packaging/licenses](packaging/licenses/THIRD-PARTY.txt)
 - The Luxe cinema's recliners are [Recliner Brown_Leather](https://sketchfab.com/3d-models/recliner-brown-leather-4e3e06cf74fe48c8b7472a3549f6b5d2) by [Puneet Sharma](https://sketchfab.com/Eshi_Nito), licensed under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/)
-- The pictures and videos in the screenshots are AI-generated
+- The videos in the screenshots are [a ride through the Alps](https://www.youtube.com/watch?v=57bicze2rFU) by ImRidingNow ([CC BY](https://creativecommons.org/licenses/by/3.0/), cut and turned); [Sintel](https://durian.blender.org/) and [Big Buck Bunny](https://peach.blender.org/) (CC BY 3.0), [Spring](https://studio.blender.org/films/spring/) and [Cosmos Laundromat](https://studio.blender.org/films/cosmos-laundromat/) (CC BY 4.0), © Blender Foundation; and panoramas from [Poly Haven](https://polyhaven.com/) (CC0)
 
 ### Players that inspired FramePlayerX
 
@@ -153,7 +154,7 @@ No. FramePlayerX is built only for the Steam Frame, so it can use the Frame's de
 
 ### Which videos play best?
 
-HEVC (H.265), H.264, and AV1 (on SteamOS 0.5.10 and later): the Frame's hardware decoder plays them smoothly up to 8K. The Frame has no hardware decoder for 4:2:2 video (or AV1 on earlier SteamOS versions), so those play on the CPU, which can fall behind at VR sizes; a pill on the control bar shows when a video plays this way. Converted once to HEVC on a PC, they play as smoothly as the rest; the [user guide](docs/USER-GUIDE.md#hardware-decoding) has the commands.
+HEVC (H.265, MV-HEVC 3D included), H.264, and AV1 (on SteamOS 0.5.10 and later): the Frame's hardware decoder plays them smoothly up to 8K. The Frame has no hardware decoder for 4:2:2 video (or AV1 on earlier SteamOS versions), so those play on the CPU, which can fall behind at VR sizes; a pill on the control bar shows when a video plays this way. Converted once to HEVC on a PC, they play as smoothly as the rest; the [user guide](docs/USER-GUIDE.md#hardware-decoding) has the commands.
 
 ---
 
@@ -183,13 +184,13 @@ If I come across a new idea or receive a suggestion that fits a VR video player 
 
 ## Screenshots
 
-| Home | Player & adjustments |
+| Home | Player |
 | :---: | :---: |
-| ![Home screen](assets/screenshots/home-watched.png) | ![Player and adjustments](assets/screenshots/player.png) |
+| ![Home screen](assets/screenshots/home-watched.png) | ![The control bar over a 360° video](assets/screenshots/player.jpg) |
+| **Cinema: the Luxe** | **Cinema: the Classic** |
+| ![Leather recliners under neon lights](assets/screenshots/cinema-luxe.jpg) | ![Red velvet seats and wall lamps](assets/screenshots/cinema-classic.jpg) |
 | **Video library** | **Jellyfin server** |
 | ![Video library](assets/screenshots/library.png) | ![Jellyfin server](assets/screenshots/jellyfin.png) |
-| **Local folders** | **Video details** |
-| ![Local folders](assets/screenshots/library-folders.png) | ![Video details](assets/screenshots/details.png) |
 | **Up next queue** | **Controller settings** |
 | ![Up next queue](assets/screenshots/up-next.png) | ![Controller settings](assets/screenshots/settings-controller.png) |
 

@@ -4,6 +4,7 @@ pub mod ambisonic;
 pub mod output;
 pub mod resample;
 pub mod stretch;
+pub(crate) mod timing;
 
 /// Output sample rate for every device.
 pub const RATE: u32 = 48_000;

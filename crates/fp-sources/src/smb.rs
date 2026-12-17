@@ -305,6 +305,10 @@ impl Source for SmbSource {
     }
 
     fn list(&self, location: Option<&str>) -> Result<Vec<Entry>> {
+        #[cfg(feature = "smb")]
+        if location.is_none() {
+            self.sessions.sign_in.ask_again();
+        }
         let loc = SmbLocation::parse(&self.current_url(location.unwrap_or(&self.root))?)?;
         self.check_same_share(&loc)?;
         if loc.is_server() {
@@ -465,6 +469,8 @@ mod imp {
     use crate::cache::{CacheOptions, CachedSource, RangeFetch};
     use crate::config::SmbConfig;
     use crate::error::{Error, Result};
+    use crate::sign_in::SignIn;
+    use crate::spread::{EXTRA_CONNECTIONS, Spread};
     use fp_core::source::{ByteSource, NetCounters};
     use fp_core::sync::lock;
     use smb2::{ClientConfig, ErrorKind, FileReader, SmbClient, Tree};
@@ -480,6 +486,15 @@ mod imp {
     /// Waits for `work` on the runtime every source shares; its threads
     /// carry each connection's socket between calls.
     fn run<T>(what: &str, work: impl Future<Output = smb2::Result<T>>) -> Result<T> {
+        run_or(what, work, |e| map_err(e, what))
+    }
+
+    /// [`run`], with `error` saying what a failure means.
+    fn run_or<T>(
+        what: &str,
+        work: impl Future<Output = smb2::Result<T>>,
+        error: impl FnOnce(smb2::Error) -> Error,
+    ) -> Result<T> {
         static RUNTIME: OnceLock<std::result::Result<tokio::runtime::Runtime, String>> =
             OnceLock::new();
         let runtime = RUNTIME.get_or_init(|| {
@@ -491,7 +506,7 @@ mod imp {
                 .map_err(|e| e.to_string())
         });
         match runtime {
-            Ok(rt) => rt.block_on(work).map_err(|e| map_err(e, what)),
+            Ok(rt) => rt.block_on(work).map_err(error),
             Err(e) => Err(Error::Smb(format!("{what}: cannot start SMB: {e}"))),
         }
     }
@@ -537,6 +552,7 @@ mod imp {
     pub(super) struct Sessions {
         config: SmbConfig,
         root: String,
+        pub(super) sign_in: SignIn,
         current: Mutex<Option<Arc<Mutex<Session>>>>,
     }
 
@@ -545,6 +561,7 @@ mod imp {
             Sessions {
                 config: config.clone(),
                 root: root.to_string(),
+                sign_in: SignIn::default(),
                 current: Mutex::new(None),
             }
         }
@@ -555,6 +572,19 @@ mod imp {
             if let Some(s) = &*current {
                 return Ok(s.clone());
             }
+            let _turn = self.sign_in.begin(&self.root)?;
+            let session = self.connect().inspect_err(|e| {
+                if matches!(e, Error::SignInRefused(_)) {
+                    self.sign_in.stop();
+                }
+            })?;
+            self.sign_in.accepted();
+            *current = Some(session.clone());
+            Ok(session)
+        }
+
+        /// Signs in on a new connection.
+        fn connect(&self) -> Result<Arc<Mutex<Session>>> {
             let (username, password) = self.login();
             let host = &self.config.host;
             let port = self.config.port.unwrap_or(445);
@@ -564,25 +594,26 @@ mod imp {
                 format!("{host}:{port}")
             };
             log::info!("connecting to {}", self.root);
-            let client = run(
-                &self.root,
-                SmbClient::connect(ClientConfig {
-                    addr,
-                    timeout: TIMEOUT,
-                    username,
-                    password,
-                    // Video doesn't compress.
-                    compression: false,
-                    response_timeout: Some(TIMEOUT),
-                    ..ClientConfig::default()
-                }),
-            )?;
-            let session = Arc::new(Mutex::new(Session {
+            let connecting = SmbClient::connect(ClientConfig {
+                addr,
+                timeout: TIMEOUT,
+                username,
+                password,
+                // Video doesn't compress.
+                compression: false,
+                response_timeout: Some(TIMEOUT),
+                ..ClientConfig::default()
+            });
+            let client = run_or(&self.root, connecting, |e| {
+                if self.config.credentials.is_some() && e.kind() == ErrorKind::AuthRequired {
+                    return Error::SignInRefused(self.root.clone());
+                }
+                map_err(e, &self.root)
+            })?;
+            Ok(Arc::new(Mutex::new(Session {
                 client,
                 trees: HashMap::new(),
-            }));
-            *current = Some(session.clone());
-            Ok(session)
+            })))
         }
 
         /// The user name and password to sign in with (guest without).
@@ -648,16 +679,14 @@ mod imp {
 
         /// Opens a file for reading on the current session.
         fn open_file(&self, loc: &SmbLocation, url: &str) -> Result<OpenFile> {
-            self.with_session(|session| {
-                let mut s = lock(session);
-                let (client, tree) = s.share(&loc.share, url)?;
-                let reader = run(url, client.open_file_reader(tree, &loc.share_path()))?;
-                Ok(OpenFile {
-                    session: session.clone(),
-                    reader: Arc::new(reader),
-                    generation: 0,
-                })
-            })
+            self.with_session(|session| OpenFile::open(session, loc, url))
+        }
+
+        /// Opens a file for reading on a connection of its own, with the
+        /// password the source's was signed in with.
+        fn open_apart(&self, loc: &SmbLocation, url: &str) -> Result<OpenFile> {
+            let _turn = self.sign_in.begin(&self.root)?;
+            OpenFile::open(&self.connect()?, loc, url)
         }
 
         /// Deletes a file on the current session.
@@ -704,6 +733,11 @@ mod imp {
                 size: open.reader.size(),
                 loc: loc.clone(),
                 open: Mutex::new(open),
+                spread: Spread::new(if self.config.parallel_downloads {
+                    EXTRA_CONNECTIONS
+                } else {
+                    0
+                }),
                 url,
                 net: net.clone(),
             };
@@ -712,7 +746,7 @@ mod imp {
             }
             Ok(Arc::new(CachedSource::counted(
                 fetcher,
-                &CacheOptions::default(),
+                &CacheOptions::overlapping(),
                 net,
             )))
         }
@@ -729,6 +763,17 @@ mod imp {
     }
 
     impl OpenFile {
+        fn open(session: &Arc<Mutex<Session>>, loc: &SmbLocation, url: &str) -> Result<OpenFile> {
+            let mut s = lock(session);
+            let (client, tree) = s.share(&loc.share, url)?;
+            let reader = run(url, client.open_file_reader(tree, &loc.share_path()))?;
+            Ok(OpenFile {
+                session: session.clone(),
+                reader: Arc::new(reader),
+                generation: 0,
+            })
+        }
+
         fn read(&self, offset: u64, len: usize, url: &str) -> Result<Vec<u8>> {
             run(url, self.reader.read_at(offset, len as u64))
         }
@@ -738,7 +783,9 @@ mod imp {
     struct SmbFetcher {
         sessions: Arc<Sessions>,
         loc: SmbLocation,
+        /// On the source's connection.
         open: Mutex<OpenFile>,
+        spread: Spread<OpenFile>,
         size: u64,
         url: String,
         net: Arc<NetCounters>,
@@ -759,10 +806,9 @@ mod imp {
             *open = fresh.clone();
             Ok(fresh)
         }
-    }
 
-    impl RangeFetch for SmbFetcher {
-        fn fetch(&self, offset: u64, len: usize) -> io::Result<Vec<u8>> {
+        /// Reads on the source's connection.
+        fn read(&self, offset: u64, len: usize) -> Result<Vec<u8>> {
             let open = lock(&self.open).clone();
             match open.read(offset, len, &self.url) {
                 Ok(data) => Ok(data),
@@ -772,13 +818,30 @@ mod imp {
                     // end playback: reconnect and read again, once.
                     log::warn!("{e} at {offset}; reconnecting");
                     let fresh = self.reopen(&open)?;
-                    Ok(fresh.read(offset, len, &self.url)?)
+                    fresh.read(offset, len, &self.url)
                 }
             }
+        }
+    }
+
+    impl RangeFetch for SmbFetcher {
+        fn fetch(&self, offset: u64, len: usize) -> io::Result<Vec<u8>> {
+            if !self.net.playing() {
+                return Ok(self.read(offset, len)?);
+            }
+            Ok(self.spread.read(
+                || self.sessions.open_apart(&self.loc, &self.url),
+                |own| own.read(offset, len, &self.url),
+                || self.read(offset, len),
+            )?)
         }
 
         fn size(&self) -> Option<u64> {
             Some(self.size)
+        }
+
+        fn overlaps(&self) -> bool {
+            true
         }
 
         fn describe(&self) -> String {
@@ -803,6 +866,7 @@ mod tests {
             share: "Videos".into(),
             path: "old-root".into(),
             credentials: None,
+            parallel_downloads: true,
         };
         let before = SmbSource::new(&original).unwrap();
         let stable = before
@@ -860,6 +924,7 @@ mod tests {
             share: String::new(),
             path: String::new(),
             credentials: None,
+            parallel_downloads: true,
         };
         let before = SmbSource::new(&config).unwrap();
         let stable = before
@@ -951,6 +1016,7 @@ mod tests {
             share: "media".into(),
             path: "vr/new".into(),
             credentials: Some(Credentials::new("bob", "hunter2")),
+            parallel_downloads: true,
         }
     }
 

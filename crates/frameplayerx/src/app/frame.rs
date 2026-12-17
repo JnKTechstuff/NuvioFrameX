@@ -54,6 +54,15 @@ fn lights_at(lights: f32, state: PlayerState, has_frame: bool, dt: f32, dim_secs
     }
 }
 
+/// How opaque the black over your room is, dimmed by `dim` with the house
+/// lights at `lights`. The eyes take half the light for far more than half
+/// as bright, so the light goes down by the screen's gamma: at 0.5 the room
+/// looks half as bright.
+fn room_shade(dim: f32, lights: f32) -> f32 {
+    let bright = 1.0 - dim.clamp(0.0, 1.0) * (1.0 - lights);
+    1.0 - bright.powf(2.2)
+}
+
 impl App {
     /// Forward becomes where the head faces, and the browse panel comes
     /// back in front, wherever it was moved. A flat screen comes back in
@@ -410,6 +419,7 @@ impl App {
         for hand in input.hands.iter_mut().filter(|h| h.tracked) {
             hand.squeeze = 0.0;
         }
+        crate::controls::pull_triggers(&mut input.hands, &self.settings.controls);
         let mut km_events = Vec::new();
         if let Some(reader) = &mut self.evdev {
             km_events = reader.poll(!input.unfocused);
@@ -824,7 +834,8 @@ impl App {
             self.ui.timing_open = None;
             self.ui.subtitle_style_open = false;
         }
-        self.panels[CLOCK].visible = self.panels[BAR].visible;
+        // The picker can take the bar's whole width.
+        self.panels[CLOCK].visible = self.panels[BAR].visible && !self.panels[TRACKS].visible;
         let over_video = playing && !browser;
         let live = self
             .ui
@@ -935,16 +946,15 @@ impl App {
             None => (anchor, [0.0, 0.0]),
         };
         let kb_anchor = place_around(kb_from, ky, kp, 0.0, 0.0);
+        let (keys_below, empty) = self.keyboard_strip(kb_target);
         self.panels[KEYBOARD].pose = if kb_target == Some(TRACKS) {
             let bar = &self.panels[BAR];
-            bar.pose
-                * Mat4::from_translation(Vec3::new(
-                    0.0,
-                    -(bar.size.y + self.panels[KEYBOARD].size.y) / 2.0,
-                    0.03,
-                ))
+            let below = (bar.size.y + self.panels[KEYBOARD].size.y) / 2.0 - empty;
+            bar.pose * Mat4::from_translation(Vec3::new(0.0, -below, 0.03))
         } else {
+            // The keys stay put whether or not suggestions show over them.
             place(kb_anchor, 0.0, 0.95, -0.55, 35.0)
+                * Mat4::from_translation(Vec3::new(0.0, keys_below, 0.0))
         };
         // From the same point as the library panel, so it stays in the room or
         // follows along with the menus.
@@ -1149,44 +1159,7 @@ impl App {
         }
         // Paint the keyboard first so a pressed key's text reaches its target
         // panel and paints on the same frame.
-        if let Some(target) = kb_target {
-            let mut events = Vec::new();
-            let mut close = false;
-            // The whole keyboard, or with a keyboard connected Show keyboard
-            // alone, the only part rays stop on.
-            let full = self.floating_keyboard_wanted();
-            if full != self.panels[KEYBOARD].solid.is_none() {
-                self.panels[KEYBOARD].request_repaint();
-            }
-            let (mut show, mut solid) = (false, None);
-            let shift = &mut self.ui.keyboard_shift;
-            let symbols = &mut self.ui.keyboard_symbols;
-            if self.panels[KEYBOARD].needs_paint() {
-                let r = self.panels[KEYBOARD].paint(renderer, input.time, |ctx| {
-                    if full {
-                        let (e, c) = ui::keyboard::keyboard(ctx, shift, symbols);
-                        events = e;
-                        close = c;
-                    } else {
-                        (show, solid) = ui::keyboard::show_keyboard(ctx);
-                    }
-                });
-                if let Err(e) = r {
-                    log::error!("painting the keyboard: {e}");
-                }
-                self.panels[KEYBOARD].solid = if full { None } else { solid };
-            }
-            if show {
-                self.ui.keyboard_anyway = true;
-                self.panels[KEYBOARD].request_repaint();
-            }
-            for e in events {
-                self.panels[target].push(e);
-            }
-            if close {
-                self.panels[target].push(escape());
-            }
-        }
+        self.paint_keyboard(renderer, input.time, kb_target);
         let devices = self.services.haptic_statuses();
         let passthrough_available = input.passthrough_available;
         let mut painted = [false; 9];
@@ -1288,6 +1261,13 @@ impl App {
     ) -> (Option<Arc<VideoFrame>>, VideoParams, bool) {
         if let Some(p) = &mut self.playback {
             p.poll_backdrop();
+            let was_flat = p.format.projection == Projection::Flat;
+            if p.poll_format(&self.services.library) {
+                if !was_flat {
+                    p.place_flat(self.offsets.main[0]);
+                }
+                self.ui.invalidate();
+            }
         }
         let shown = self
             .playback
@@ -1324,6 +1304,9 @@ impl App {
                 .is_some_and(|p| p.format.alpha_pack_scale().is_some());
         let passthrough =
             input.passthrough_available && ((self.settings.passthrough && flat_or_none) || keyed);
+        // Round a flat video your room dims as a cinema does while it plays;
+        // behind a keyed or masked one it is the scene.
+        let dims_room = passthrough && !keyed;
         if passthrough {
             video.background = [0.0; 4];
         }
@@ -1352,7 +1335,7 @@ impl App {
         let anchor_rot = anchor.to_scale_rotation_translation().1;
         let player = self.picture_anchor(anchor, false);
         let mut showing = false;
-        let lit = self.aurora_lights;
+        let lit = self.background_lights;
         let dim_secs = self.settings.house_lights.dim_secs;
         // With no video they hold while the next opens, as while one
         // buffers, else come up as when one stops.
@@ -1361,17 +1344,19 @@ impl App {
         } else {
             PlayerState::Ended
         };
-        self.aurora_lights = lights_at(lit, between, false, input.dt, dim_secs);
+        self.background_lights = lights_at(lit, between, false, input.dt, dim_secs);
         if let Some(a) = &mut video.aurora {
-            a.lights = self.aurora_lights;
+            a.lights = self.background_lights;
         }
         if let (Some(p), Some(mut s)) = (&self.playback, shown) {
             frame = p.player.current_frame();
-            // The aurora's lights go down as a cinema's do while it plays.
-            if let Some(a) = &mut video.aurora {
-                self.aurora_lights =
+            // They go down as a cinema's do while it plays.
+            if video.aurora.is_some() || dims_room {
+                self.background_lights =
                     lights_at(lit, p.player.state(), frame.is_some(), input.dt, dim_secs);
-                a.lights = self.aurora_lights;
+            }
+            if let Some(a) = &mut video.aurora {
+                a.lights = self.background_lights;
             }
             video.format = p.format;
             let height = if p.format.projection == Projection::Flat {
@@ -1429,17 +1414,22 @@ impl App {
             self.subs.visible = false;
             self.hide_styled(renderer);
         }
+        if dims_room {
+            video.background[3] = room_shade(self.settings.room_dim, self.background_lights);
+        }
         if !showing {
             self.cinema = Cinema::default();
         }
         self.cinema.showing = showing;
-        // Once the video plays, so the second read doesn't hold up its start.
+        // Once the video plays, so a second read doesn't hold up its start.
         if frame.is_some()
             && let Some(p) = &mut self.playback
-            && p.wants_backdrop(&self.settings.default_view)
         {
-            let duration = p.player.duration();
-            p.backdrop.start(self.services.opener.clone(), duration);
+            p.search_format(&self.services.opener);
+            if p.wants_backdrop(&self.settings.default_view) {
+                let duration = p.player.duration();
+                p.backdrop.start(self.services.opener.clone(), duration);
+            }
         }
         (frame, video, passthrough)
     }
@@ -2274,6 +2264,15 @@ mod tests {
             eye_picture(S::Mono, (1920, 1080), 1.0, 90),
             ((1080, 1920), (1080, 1920))
         );
+    }
+
+    #[test]
+    fn your_room_dims_as_dark_as_it_looks() {
+        assert_eq!(room_shade(0.0, 0.0), 0.0, "untouched at 0%");
+        assert_eq!(room_shade(1.0, 0.0), 1.0, "black at 100%");
+        assert_eq!(room_shade(1.0, 1.0), 0.0, "back with the lights up");
+        assert!((room_shade(0.5, 0.0) - 0.782).abs() < 1e-3);
+        assert_eq!(room_shade(0.5, 0.5), room_shade(0.25, 0.0));
     }
 
     #[test]

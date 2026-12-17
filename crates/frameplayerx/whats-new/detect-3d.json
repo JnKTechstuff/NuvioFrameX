@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "3D films are now recognised by their picture when neither the file nor its name says they're 3D. They switch to 3D just after they start, and open in 3D the next time. 2D films in a wide 2:1 shape no longer open as 180° or 360° videos.",
+  "de": "3D-Filme werden jetzt am Bild erkannt, wenn weder die Datei noch ihr Name verrät, dass sie in 3D sind. Sie wechseln kurz nach dem Start zu 3D und öffnen sich beim nächsten Mal gleich in 3D. 2D-Filme im breiten Format 2:1 öffnen sich nicht mehr als 180°- oder 360°-Videos.",
+  "es": "Las películas en 3D ahora se reconocen por la imagen cuando ni el archivo ni su nombre dicen que lo son. Cambian a 3D justo después de empezar y la próxima vez se abren ya en 3D. Las películas 2D en formato ancho 2:1 ya no se abren como vídeos de 180° o 360°.",
+  "fr": "Les films 3D sont désormais reconnus à leur image quand ni le fichier ni son nom n’indiquent qu’ils sont en 3D. Ils passent en 3D juste après le début et s’ouvrent directement en 3D la fois suivante. Les films 2D au format large 2:1 ne s’ouvrent plus comme des vidéos 180° ou 360°.",
+  "pl": "Filmy 3D są teraz rozpoznawane po obrazie, gdy ani plik, ani jego nazwa nie mówi, że są w 3D. Przełączają się na 3D tuż po rozpoczęciu, a następnym razem od razu otwierają się w 3D. Filmy 2D w szerokim formacie 2:1 nie otwierają się już jako filmy 180° lub 360°.",
+  "ja": "ファイルにも名前にも3Dとわかる情報がない3D映画を、映像から見分けられるようになりました。再生開始の直後に3Dに切り替わり、次回からは最初から3Dで開きます。横長の2:1の2D映画が180°や360°の動画として開くこともなくなりました。",
+  "zh-CN": "当文件及其名称都没有注明是 3D 时，现在可以根据画面识别 3D 电影。电影开始播放后不久会切换到 3D，下次打开时直接就是 3D。2:1 宽画幅的 2D 电影也不再被当作 180° 或 360° 视频打开。",
+  "zh-TW": "當檔案與檔名都沒有註明是 3D 時，現在可以依畫面辨識 3D 電影。電影開始播放後不久會切換為 3D，下次開啟時直接就是 3D。2:1 寬畫幅的 2D 電影也不再被當作 180° 或 360° 影片開啟。"
+}

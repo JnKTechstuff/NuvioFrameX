@@ -597,6 +597,11 @@ impl Source for PlexSource {
                 .collect()),
             Some(location) => {
                 let location = self.parse_location(location)?;
+                match location.kind.as_str() {
+                    "folders" => return self.library_folders(),
+                    "folder" => return self.folder(&location.id),
+                    _ => {}
+                }
                 let parent = if location.kind == "section" {
                     format!("section:{}", location.id)
                 } else {

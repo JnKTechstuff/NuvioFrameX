@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "Libraries, servers, DeoVR and HereSphere feeds, Watch history and Playlists can show a list instead of a grid: press ☰ beside the count for a row per title with its whole name, and the four squares next to it for the pictures again.",
+  "de": "Bibliotheken, Server, DeoVR- und HereSphere-Feeds, der Wiedergabeverlauf und Playlists lassen sich als Liste statt als Raster anzeigen: Wählen Sie ☰ neben der Anzahl für eine Zeile pro Titel mit vollem Namen und die vier Quadrate daneben, um wieder die Bilder zu sehen.",
+  "es": "Las bibliotecas, los servidores, los feeds de DeoVR y HereSphere, el historial y las listas de reproducción pueden mostrarse como lista en vez de cuadrícula: pulsa ☰ junto al recuento para ver una fila por título con su nombre completo, y los cuatro cuadrados de al lado para volver a las imágenes.",
+  "fr": "Les bibliothèques, serveurs, flux DeoVR et HereSphere, l’historique et les playlists peuvent s’afficher en liste plutôt qu’en grille : appuyez sur ☰ à côté du nombre pour une ligne par titre avec son nom complet, et sur les quatre carrés juste à côté pour revenir aux images.",
+  "pl": "Biblioteki, serwery, kanały DeoVR i HereSphere, Historia oglądania i Playlisty mogą pokazywać listę zamiast siatki: naciśnij ☰ obok liczby, aby zobaczyć jeden wiersz na tytuł z pełną nazwą, a cztery kwadraty obok, aby wrócić do obrazków.",
+  "ja": "ライブラリ、サーバー、DeoVR・HereSphereフィード、視聴履歴、プレイリストをグリッドの代わりにリストで表示できるようになりました。件数の横の☰を押すとタイトルごとに1行で名前全体が表示され、隣の四つの四角を押すと画像に戻ります。",
+  "zh-CN": "媒体库、服务器、DeoVR 和 HereSphere 订阅、观看历史和播放列表现在可以用列表代替网格显示：按数量旁的 ☰ 可每个标题一行并显示完整名称，按旁边的四个方块返回图片。",
+  "zh-TW": "媒體庫、伺服器、DeoVR 與 HereSphere feed、觀看記錄與播放清單，都能以清單取代格狀顯示：按數量旁的 ☰，即可每列顯示一個標題與完整名稱；按旁邊的四個方塊則可恢復圖片顯示。"
+}

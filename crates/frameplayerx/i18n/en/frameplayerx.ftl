@@ -61,6 +61,9 @@ settings-language-automatic = Automatic: { $language }
 # Short: a chip, the choice that follows Steam's language.
 settings-language-automatic-chip = Automatic
 settings-language-desc = Automatic follows the language Steam is set to.
+# Under Language: the on-screen keyboard's language, picked like the interface's.
+settings-keyboard = Keyboard
+settings-keyboard-desc = Automatic follows the language above. Hold a letter for its accents.
 settings-interface-size = Interface size
 settings-interface-size-desc = Text and buttons on every panel.
 settings-clock-24-hour = 24-hour clock
@@ -170,7 +173,7 @@ background-aurora-desc = A tiled platform at your real floor's height, floating 
 settings-background-others-desc = The colour round 180° and 360° videos.
 background-room-desc = Around flat videos as they play. Your room replaces it while it shows.
 settings-dimming = Dimming
-settings-dimming-desc = These apply to every video that plays with the aurora or in a cinema, and to nothing else.
+settings-dimming-both-desc = For every video that plays with the aurora or in a cinema. If you dim your room, that takes the same time.
 settings-lights-playing = Lights while playing
 settings-lights-playing-desc = How much of the aurora's or the cinema's light stays on while a video plays. At 0% even the stars and the exit signs go out, and only the screen shows.
 settings-dimming-time = Dimming time
@@ -209,6 +212,8 @@ colour-cyan = Cyan
 settings-your-room = Your room
 settings-show-room = Show your room
 settings-show-room-desc = Around flat videos and the menus.
+settings-dim-room = Dim your room
+settings-dim-room-desc = How much darker it gets round a flat video while it plays. It comes back when you pause.
 settings-show-room-unavailable = This headset's runtime doesn't offer passthrough to apps.
 settings-passthrough-videos = Passthrough videos
 settings-passthrough-videos-desc = Global settings. Each video can be individually adjusted and will save its adjustments.
@@ -525,10 +530,18 @@ adjust-swap-eyes-desc = For left/right swapped files.
 adjust-interlaced = Interlaced
 adjust-interlaced-desc = For video with comb lines.
 adjust-format-3d-blu-ray = A 3D Blu-ray's two eyes are decoded together, so it plays in the format the disc gives.
+adjust-exposure = Exposure
 adjust-brightness = Brightness
 adjust-contrast = Contrast
 adjust-saturation = Saturation
+# Short: a slider's name. How blue or orange the picture is.
+adjust-warmth = Warmth
+# Short: a slider's name. How green or pink the picture is.
+adjust-tint = Tint
 adjust-gamma = Gamma
+# Short: a button beside Gamma that sets it as on a TV (a gamma of 2.4), with its tooltip below.
+adjust-gamma-tv = TV 2.4
+adjust-gamma-tv-tip = TV gamma (BT.1886, 2.4): darker shadows, as on a TV
 adjust-sharpen = Sharpen
 adjust-save = Save for this video
 adjust-keep = Keep for this session
@@ -538,6 +551,9 @@ adjust-keyframe = Keyframe
 adjust-mask-needs-sbs = Only side-by-side videos can carry a mask: set the format to a side-by-side one.
 adjust-mask-desc = For videos with a built-in see-through mask. On by itself for _alpha files.
 adjust-mask = Use the video's mask
+# A few passthrough videos keep a part of the body in a second layer of their mask, so it can be hidden.
+adjust-mask-second = Show the mask's second layer
+adjust-mask-second-desc = A few videos keep a part of the body in a layer of its own. Off hides that part.
 adjust-own-key = Own settings for this video
 adjust-own-key-on = Saved with this video. Turn off to use the global settings.
 adjust-own-key-off = Using the global settings. Change anything below to adjust this video.
@@ -561,6 +577,10 @@ adjust-chapters-heading = Chapters and bookmarks
 # A tooltip: plays from this chapter.
 adjust-chapter-go = Go
 adjust-bookmark-remove = Remove bookmark
+# Short: the title of the list of the file's video tracks, when it has several.
+tracks-video = Video
+# A video track with no title or language.
+tracks-video-track = Track { $number }
 # Short: a column's title.
 tracks-audio = Audio
 tracks-no-audio = No audio
@@ -732,6 +752,9 @@ source-address = Address
 source-sign-in-with = Sign in with
 source-sign-in-with-desc = Jellyfin's Quick Connect pairs using a 6-digit code on another device.
 source-password = Password
+# On a password field's eye, which shows what was typed.
+password-show = Show
+password-hide = Hide
 source-key-file = Key file
 source-key-file-desc = A private key on the headset to sign in with, OpenSSH or PuTTY (.ppk), tried before the password. Keys in ~/.ssh and Downloads are listed below.
 source-key-passphrase = Key passphrase
@@ -746,7 +769,13 @@ source-self-signed-desc = For HTTPS servers on your own network.
 # A switch on a server's form, with the description below it.
 source-parallel-downloads = Parallel downloads
 # Under Parallel downloads in a server's form: the switch is for playback.
-source-parallel-downloads-play-desc = While a video plays, downloads several parts of it at once over separate connections, like a download manager. This helps if the server limits the speed of each connection. If it doesn't, it may gain nothing, and a server on hard drives can get slower. Downloading a video to the headset always does this.
+source-parallel-downloads-on-desc = While a video plays, reads several parts of it at once over separate connections, so very detailed videos stop to load less often. Turn it off if videos from this server play worse with it on.
+# A switch on a media server's form, with the description below it.
+source-folders-library = Browse by folder
+# Folders is the name of the library it adds, as in local-folders.
+source-folders-library-desc = Adds Folders to the server's libraries: everything in them as the folders on the server, a folder at a time.
+# The same on a Jellyfin or Emby server's form. "Dashboard › Libraries › Display" is where Jellyfin has the setting.
+source-folders-library-jellyfin-desc = Adds Folders to the server's libraries: everything in them as the folders on the server, a folder at a time. On Jellyfin, this has no effect if the server's own folder view is on (Dashboard › Libraries › Display), as Folders already shows.
 # A switch on a folder source's form, with the number beside it and the description below.
 source-play-all-limit = Limit videos from subfolders
 source-play-all-limit-desc = The most videos taken from subfolders, by Play all or by Queue all with Include subfolders. Off, it takes them all, and Cancel stops it.
@@ -937,6 +966,10 @@ jf-no-libraries = No video libraries
 jf-no-libraries-desc = This account sees no film, TV or video libraries on the server.
 # A search field's hint.
 jf-search = Search
+# A tooltip on the button showing a page's videos or playlists as a list.
+view-list = Show as a list, a row per title with its whole name
+# A tooltip on the button showing a page's videos or playlists as a grid of pictures.
+view-grid = Show as a grid of pictures
 # Short: a chip.
 filter-unwatched = Unwatched
 # Short: a chip.
@@ -957,6 +990,8 @@ filter-find-genre = Find a genre
 # A filter section: by the decade a film came out.
 filter-released = Released
 filter-studios = Studios
+# The kind of video file: 3D, DVD, Blu-ray, ISO.
+filter-video-type = Video type
 jf-no-filters = This library has no genres, studios or tags to filter by.
 # Short: a chip and a fact, the video was watched.
 jf-watched = Watched
@@ -1059,6 +1094,7 @@ delete-not-allowed = the server doesn't allow it
 toast-deleted = Deleted { $title }
 # What a controller button does: nothing.
 action-nothing = Nothing
+action-click = Click
 action-play-pause = Play / pause
 action-back = Back
 action-browse = Browse
@@ -1215,7 +1251,7 @@ local-scan-now = Scan now
 local-scan-now-tip = Look for new and removed videos
 # Short: a chip, the library's videos.
 local-videos = Videos
-# Short: a chip, the library's folders.
+# Short: a chip, the library's folders. Also the name of a media server's library of all its folders.
 local-folders = Folders
 local-scanning = Looking for videos
 local-scanning-desc = They appear here as they are found.
@@ -1532,6 +1568,8 @@ error-io = I/O error: { $error }
 error-http-status = HTTP { $status } from { $url }
 error-http = request to { $url } failed: { $error }
 error-auth = authentication failed for { $server }
+# It isn't tried again, as servers lock an account after a few wrong passwords.
+error-sign-in-refused = { $server } refused the sign-in. FramePlayerX won't try it again by itself, as that could lock the account: correct it under Sources, or open the source to try once more.
 error-signed-out = { $server } has signed this headset out: edit the source under Sources and sign in again
 error-not-found = not found: { $what }
 error-not-inserted = the microSD card or USB drive it is on is not inserted
@@ -1575,6 +1613,7 @@ format-3d-frame-sequential = 3D frame sequential
 evidence-user = your choice
 evidence-metadata = from file metadata
 evidence-file-name = from the file name
+evidence-picture = from the picture
 evidence-shape = guessed from the shape
 evidence-default = default
 
@@ -1630,6 +1669,8 @@ remote-position = { $position } of { $duration }
 keyboard-space = space
 # A button under a text field, while a Bluetooth or USB keyboard is connected: brings up the on-screen keyboard.
 keyboard-show = Show keyboard
+# A short message when the Chinese or Japanese keyboard can't be used.
+keyboard-failed = That keyboard couldn't start, so it is in English
 
 ## Plex source setup
 

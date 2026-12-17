@@ -95,6 +95,28 @@ pub fn label(ui: &mut Ui, text: &str) {
     ui.label(job);
 }
 
+/// A colour choice as a round key `size` across, its colour filling it; the
+/// chosen one has a gradient ring. Its name belongs in a tip.
+pub fn colour_dot(ui: &mut Ui, color: [f32; 3], selected: bool, size: f32) -> Response {
+    let (r, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+    if ui.is_rect_visible(r) {
+        let hover = ui.ctx().animate_bool(resp.id, resp.hovered());
+        let radius = size / 2.0;
+        let bg = lerp(theme::SURFACE_2, theme::SURFACE_3, hover);
+        ui.painter().circle_filled(r.center(), radius, bg);
+        if selected {
+            fill(ui, r, radius, 0.16);
+            outline(ui, r.shrink(1.0), radius - 1.0, 2.0, 1.0, 0.0);
+        }
+        let [cr, cg, cb] = color.map(|c| (c.clamp(0.0, 1.0) * 255.0) as u8);
+        let dot = radius - 8.0;
+        let p = ui.painter();
+        p.circle_filled(r.center(), dot, Color32::from_rgb(cr, cg, cb));
+        p.circle_stroke(r.center(), dot, (1.0, Color32::from_white_alpha(60)));
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 /// A colour choice: a swatch dot and its name; the chosen one has a
 /// gradient ring.
 pub fn swatch(ui: &mut Ui, label: &str, color: [f32; 3], selected: bool) -> Response {

@@ -93,6 +93,7 @@ mod tests {
             auth: None,
             insecure_tls: false,
             parallel_downloads: false,
+            folders_library: false,
             max_height: None,
             local_only: false,
             allow_relay: false,

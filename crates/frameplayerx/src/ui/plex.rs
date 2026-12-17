@@ -1,6 +1,6 @@
 //! Plex source setup: account linking, server choice and a tested manual token.
 
-use super::sources::{address_hint, name_hint, text_field};
+use super::sources::{address_hint, name_field, name_hint, text_field};
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind};
 use super::{Action, SourceForm};
@@ -224,7 +224,7 @@ pub fn form(
         r.row(
             tr!("source-name"),
             Some(tr!("source-name-desc-server")),
-            |ui| text_field(ui, &mut f.name, name_hint(f.kind), false),
+            |ui| name_field(ui, &mut f.name, name_hint(f.kind)),
         );
         r.row(tr!("source-sign-in-with"), None, |ui| {
             if widgets::chip(ui, tr!("plex-token"), f.plex.manual).clicked() {
@@ -249,11 +249,8 @@ pub fn form(
         } else {
             link_rows(r, f, actions);
         }
-        r.switch(
-            tr!("source-parallel-downloads"),
-            Some(tr!("source-parallel-downloads-play-desc")),
-            &mut f.parallel_downloads,
-        );
+        super::sources::parallel_downloads_row(r, f);
+        super::sources::folders_library_row(r, f);
         r.content(|ui| {
             widgets::section_label(ui, tr!("plex-connection-mode"));
             ui.add_enabled_ui(!matches!(f.plex.state, LinkState::Connecting), |ui| {
@@ -375,6 +372,7 @@ pub fn form(
         f.plex.connection.apply(&mut cfg);
         cfg.insecure_tls = f.insecure_tls;
         cfg.parallel_downloads = f.parallel_downloads;
+        cfg.folders_library = f.folders_library;
         if widgets::button(
             ui,
             Some(super::icons::CHECK),
@@ -423,6 +421,7 @@ fn manual_config(f: &SourceForm, id: String) -> PlexConfig {
             auth: None,
             insecure_tls: false,
             parallel_downloads: false,
+            folders_library: false,
             max_height: None,
             local_only: true,
             allow_relay: false,
@@ -439,6 +438,7 @@ fn manual_config(f: &SourceForm, id: String) -> PlexConfig {
     cfg.connections.clear();
     cfg.insecure_tls = f.insecure_tls;
     cfg.parallel_downloads = f.parallel_downloads;
+    cfg.folders_library = f.folders_library;
     f.plex.connection.apply(&mut cfg);
     cfg
 }
@@ -476,6 +476,7 @@ fn server_config(
         auth: Some(credentials.clone()),
         insecure_tls: false,
         parallel_downloads: false,
+        folders_library: false,
         max_height: None,
         local_only: true,
         allow_relay: false,

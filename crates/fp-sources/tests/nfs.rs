@@ -9,6 +9,8 @@ use nfs3_server::tcp::{NFSTcp, NFSTcpListener};
 use nfs3_server::vfs::{
     DirEntryPlus, FileHandleU64, NextResult, NfsReadFileSystem, ReadDirPlusIterator,
 };
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 
 /// Serves `fs` on a free local port, exporting it as `/export`, until the
@@ -261,7 +263,72 @@ fn config(port: u16, export: &str) -> SourceConfig {
         export: export.into(),
         uid: None,
         gid: None,
+        parallel_downloads: true,
     })
+}
+
+/// Passes connections on to `port`, counting them; returns its own port.
+fn counted(port: u16) -> (u16, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = listener.local_addr().unwrap().port();
+    let count = Arc::new(AtomicUsize::new(0));
+    let opened = count.clone();
+    std::thread::spawn(move || {
+        for client in listener.incoming().map_while(Result::ok) {
+            opened.fetch_add(1, Ordering::SeqCst);
+            let server = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            for (mut from, mut to) in [
+                (client.try_clone().unwrap(), server.try_clone().unwrap()),
+                (server, client),
+            ] {
+                std::thread::spawn(move || {
+                    let _ = std::io::copy(&mut from, &mut to);
+                    let _ = to.shutdown(std::net::Shutdown::Both);
+                });
+            }
+        }
+    });
+    (at, count)
+}
+
+#[test]
+fn a_playing_video_is_read_over_connections_of_its_own_unless_turned_off() {
+    let video = pattern(40 * 1024 * 1024 + 77);
+    let mut fs = MemFsConfig::default();
+    fs.add_file("/clip.mp4", video.clone());
+    let (port, connections) = counted(serve(fs));
+    for (parallel, playing, own) in [
+        (true, true, 1..=3),
+        (true, false, 0..=0),
+        (false, true, 0..=0),
+    ] {
+        let SourceConfig::Nfs(mut c) = config(port, "/export") else {
+            unreachable!()
+        };
+        c.parallel_downloads = parallel;
+        let source = build(&SourceConfig::Nfs(c)).unwrap();
+        let list = source.list(None).unwrap();
+        let file = source.open(&list[0].location).unwrap();
+        if playing {
+            file.net().unwrap().set_playing();
+        }
+        let before = connections.load(Ordering::SeqCst);
+        let mut read = Vec::new();
+        let mut buf = vec![0; 300_000];
+        loop {
+            let n = file.read_at(read.len() as u64, &mut buf).unwrap();
+            if n == 0 {
+                break;
+            }
+            read.extend_from_slice(&buf[..n]);
+        }
+        assert!(read == video, "switch {parallel}, playing {playing}");
+        let opened = connections.load(Ordering::SeqCst) - before;
+        assert!(
+            own.contains(&opened),
+            "switch {parallel}, playing {playing}: {opened} more connections"
+        );
+    }
 }
 
 /// Bytes that differ at every offset, to catch reads from the wrong place.

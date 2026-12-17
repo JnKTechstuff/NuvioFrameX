@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "The on-screen keyboard now types in your language: German and French keyboards, accents when you hold a letter, and Chinese and Japanese with suggestions as you type. Bluetooth and USB keyboards type Chinese and Japanese too. To use another keyboard, choose it under Keyboard in Settings › General.",
+  "de": "Die Bildschirmtastatur schreibt jetzt in Ihrer Sprache: mit deutscher und französischer Tastatur, Akzenten beim Gedrückthalten eines Buchstabens sowie Chinesisch und Japanisch mit Vorschlägen beim Tippen. Auch Bluetooth- und USB-Tastaturen schreiben Chinesisch und Japanisch. Eine andere Tastatur wählen Sie unter „Tastatur“ in Einstellungen › Allgemein.",
+  "es": "El teclado en pantalla ya escribe en tu idioma: teclado español con ñ, alemán y francés, acentos al mantener pulsada una letra, y chino y japonés con sugerencias mientras escribes. Los teclados Bluetooth y USB también escriben chino y japonés. Para usar otro teclado, elígelo en Teclado, en Ajustes › General.",
+  "fr": "Le clavier à l’écran écrit maintenant dans votre langue : claviers français et allemand, accents en maintenant une lettre, et chinois et japonais avec des suggestions pendant la saisie. Les claviers Bluetooth et USB écrivent aussi le chinois et le japonais. Pour utiliser un autre clavier, choisissez-le sous Clavier, dans Paramètres › Général.",
+  "pl": "Klawiatura ekranowa pisze teraz w Twoim języku: polskie znaki po przytrzymaniu litery, klawiatura niemiecka i francuska oraz chiński i japoński z podpowiedziami podczas pisania. Klawiatury Bluetooth i USB też piszą po chińsku i japońsku. Inną klawiaturę wybierzesz w sekcji Klawiatura w Ustawienia › Ogólne.",
+  "ja": "画面のキーボードで日本語を入力できるようになりました。ローマ字で入力し、変換候補から選べます。中国語、ドイツ語、フランス語のキーボードや、文字の長押しによるアクセント付き文字にも対応しました。BluetoothやUSBのキーボードでも日本語と中国語を入力できます。別のキーボードは「設定」›「一般」の「キーボード」で選べます。",
+  "zh-CN": "屏幕键盘现在可以用您的语言输入：支持拼音输入中文，并在输入时显示候选字；还支持注音、日语、德语和法语键盘，长按字母可输入带重音符号的字母。蓝牙和 USB 键盘也可以输入中文和日语。要使用其他键盘，请在“设置”›“常规”的“键盘”中选择。",
+  "zh-TW": "螢幕鍵盤現在可以用您的語言輸入：支援以注音輸入中文，並在輸入時顯示候選字；也支援拼音、日文、德文和法文鍵盤，長按字母可輸入帶有重音符號的字母。藍牙和 USB 鍵盤也可以輸入中文和日文。要使用其他鍵盤，請在「設定 › 一般」的「鍵盤」中選擇。"
+}

@@ -15,7 +15,8 @@ or your network.
 - [Hardware decoding](#hardware-decoding) and
   [server transcoding](#server-transcoding)
 - [Display](#display): refresh rate, resolution and foveated rendering
-- [Controls](#controls), and [watching lying down](#watching-lying-down)
+- [Controls](#controls), [keyboards and mice](#bluetooth-and-usb-devices),
+  [typing](#typing) and [watching lying down](#watching-lying-down)
 - [Passthrough videos](#passthrough-videos)
 - [Haptics](#haptics)
 - [Remote control](#remote-control)
@@ -207,8 +208,8 @@ drive, as folders.
 - **Add it:** nothing to add: **On this device** is the first source on
   Home.
 - **Browsing:** folders and files: search the folder you are in, order by
-  name, date or size, see on each video's picture how far it was watched
-  (a check once it was), and **Queue all** (see
+  name, date or size, see on each video's picture how far it was watched (a
+  check once it was), and **Queue all** (see
   [Up next and playlists](#up-next-and-playlists)).
 - **Watch state:** on the headset.
 
@@ -382,27 +383,33 @@ search shows it: a row each of movies, shows, collections and other
 videos, best matches first (episodes are found through their show), a
 *People* row of the cast and crew whose names match (tap one to see what
 they are in), and a *Tagged* row of what carries a tag with your words in
-it. On Jellyfin only, a *Folders* library opens in the folder browser
-other network sources get: the libraries' folders as they are on the
-server's disks, a folder at a time, searched, sorted and played as any
-folder is (libraries of music or photos are left out). Jellyfin shows it
-once *Display a folder view to show plain media folders* is turned on in
-its dashboard, under *Libraries › Display*. Emby has no *Folders* library.
+it.
 
-Poster grids are searched, sorted (title, date added, release date,
-rating, length, last watched, shuffle) and filtered by the server:
-unwatched, in progress, favorites, and **Filters** for genres, decades,
-resolution, studios and tags. Series open by season and episode, each
-episode opened on its own followed in [Up next](#up-next-and-playlists) by
-the next, with [Skip intro, Skip recap and Skip credits](#skipping-intros-recaps-and-credits)
-where the server marks them. A video's
-details have the story, cast, genres and tags (tap a tag to see everything
-that has it), and a *Version* row when the server keeps more than one
-version of a video (4K and 1080p, a director's cut): *Automatic* plays the
-tallest (within the source's [maximum height](#server-transcoding), if it
-has one); pick another and the video plays from it wherever you open it
-(subtitles included) until the app closes. Each version keeps its own
-format and adjustments, as a separate video in your history.
+To browse by folder, turn on **Browse by folder** where you edit the
+source. Its page then has a **Folders** library too, with everything in the
+other libraries as the folders on the server's disks, a folder at a time,
+searched, sorted and played as any network folder is. They are folders as
+the server sees them: one holding a single video may show as just that
+video, and a show opens by season. Jellyfin has a *Folders* library of its
+own, which shows here as well when its dashboard's *Display a folder view to
+show plain media folders* is on.
+
+Poster grids are searched, sorted (title, date added, release date, rating,
+length, last watched, shuffle) and filtered by the server: unwatched, in
+progress, favorites, and **Filters** for genres, decades, resolution, video
+type, studios and tags. Video type has 3D, and on Jellyfin also DVD, Blu-ray
+and ISO, where 3D narrows the others: 3D and Blu-ray together are the 3D
+Blu-rays. Series open by season and episode, each episode opened on its own
+followed in [Up next](#up-next-and-playlists) by the next, with
+[Skip intro, Skip recap and Skip credits](#skipping-intros-recaps-and-credits)
+where the server marks them. A video's details have the story, cast, genres
+and tags (tap a tag to see everything that has it), and a *Version* row when
+the server keeps more than one version of a video (4K and 1080p, a director's
+cut): *Automatic* plays the tallest (within the source's
+[maximum height](#server-transcoding), if it has one); pick another and the
+video plays from it wherever you open it (subtitles included) until the app
+closes. Each version keeps its own format and adjustments, as a separate video
+in your history.
 
 The server hears when a video starts, pauses, resumes, jumps or changes
 speed, where it is every 10 seconds, and where it stopped. It keeps the
@@ -424,16 +431,18 @@ while you watch.
   headset waits for approval, then shows your servers: choose an owned or
   shared server, wait for its connection test, then **Save**. If the code
   expires, get another and try again; **Cancel** stops waiting.
-- **Browsing:** movie, TV and personal-video libraries; *Continue
-  watching* and recent additions; a search of the server; sorted and
-  shuffled grids with unwatched and in-progress filters, and genre, studio
-  and decade filters. Shows open by season and episode, each episode
-  opened on its own followed in [Up next](#up-next-and-playlists) by the
-  next, with [Skip intro and Skip credits](#skipping-intros-recaps-and-credits)
-  where Plex marks them; details include artwork, chapters and the
-  versions available. Plex's server
-  favorites, people and tag browsing aren't offered; playlists, Up next,
-  history and format adjustments work as with any other source.
+- **Browsing:** movie, TV and personal-video libraries; with **Browse by
+  folder** on, a **Folders** library too, with the folders exactly as they are
+  on the server's disks; *Continue watching* and recent additions; a search of
+  the server; sorted and shuffled grids with unwatched and in-progress
+  filters, and genre, studio, decade and resolution filters. Shows open by
+  season and episode, each episode opened on its own followed in
+  [Up next](#up-next-and-playlists) by the next, with
+  [Skip intro and Skip credits](#skipping-intros-recaps-and-credits) where
+  Plex marks them; details include artwork, chapters and the versions
+  available. Plex's server favorites, people and tag browsing aren't offered;
+  playlists, Up next, history and format adjustments work as with any other
+  source.
 - **Watch state:** on the server, for the Plex account you linked. It
   hears when a video plays, pauses and stops, with the position and
   length. Its resume point comes before the headset's, even a zero
@@ -466,25 +475,26 @@ change that. Editing a source keeps its mode, and changing the mode checks
 the server again before saving. For Local only with an access token, use a
 LAN IP address.
 
-Relay has to be turned on at the server too. It can work without opening
-a router port, but is limited to 2 Mbit/s and has the same subscription
+Relay has to be turned on at the server too. It can work without opening a
+router port, but is limited to 2 Mbit/s and has the same subscription
 requirements for remote playback. With Relay, Automatic asks for a lower
 bitrate transcode when the original is over the limit; you can also pick a
-quality yourself. Direct remote access needs a connection to the server
-that can be reached; port forwarding, a VPN or a reverse proxy are ways to
-provide one. See Plex's
+quality yourself. Direct remote access needs a connection to the server that
+can be reached; port forwarding, a VPN or a reverse proxy are ways to provide
+one. See Plex's
 [Relay documentation](https://support.plex.tv/articles/216766168-accessing-a-server-through-relay/)
-and [remote playback requirements](https://support.plex.tv/articles/requirements-for-remote-playback-of-personal-media/).
+and
+[remote playback requirements](https://support.plex.tv/articles/requirements-for-remote-playback-of-personal-media/).
 
-Plex's `*.plex.direct` names are ordinary HTTPS server addresses. Some
-routers or DNS providers block them through DNS rebinding protection; see
+Plex's `*.plex.direct` names are ordinary HTTPS server addresses. Some routers
+or DNS providers block them through DNS rebinding protection; see
 [Plex's secure connection guide](https://support.plex.tv/articles/206225077-how-to-use-secure-server-connections/).
 If looking one up fails, or the connection times out or can't be opened,
-FramePlayerX tries the IP address and port Plex gave for that connection,
-when there is one. It keeps the HTTPS name and certificate checks, and
-checks the server's identity; the log notes the attempt. This doesn't
-apply to Relay. Across VLANs, the headset still needs a route and firewall
-permission to the server's port.
+FramePlayerX tries the IP address and port Plex gave for that connection, when
+there is one. It keeps the HTTPS name and certificate checks, and checks the
+server's identity; the log notes the attempt. This doesn't apply to Relay.
+Across VLANs, the headset still needs a route and firewall permission to the
+server's port.
 
 `app.plex.tv` is Plex's web app and account sign-in; FramePlayerX uses the
 selected server's own connection, and entering `app.plex.tv` as the
@@ -522,12 +532,17 @@ scenes from last time while the server sends the current list
 
 ### Editing and locking a source
 
-The pencil next to a source under **Sources** opens its details: rename
-it, change its address, user name and password or its PIN, or remove it
-with **Remove source** at the top, which turns red as *Remove it?* and
-removes the source when pressed again within 4 seconds, forgetting all its
-videos, watched or not. Its type stays; a Jellyfin server signed in with Quick Connect keeps that sign-in
-unless you clear it.
+The pencil next to a source under **Sources** opens its details: rename it,
+change its address, user name and password or its PIN, or remove it with
+**Remove source** at the top, which turns red as *Remove it?* and removes the
+source when pressed again within 4 seconds, forgetting all its videos, watched
+or not. Its type stays; a Jellyfin server signed in with Quick Connect keeps
+that sign-in unless you clear it.
+
+If a server refuses a source's user name, password or key, FramePlayerX
+says so and stops trying them, as servers lock an account after a few wrong
+passwords. Correct them here, or open the source to try once more, such as
+after unlocking the account on the server.
 
 When a server's address, IP address or root folder changes, edit the
 source rather than adding it again: history, resume points, playlists and
@@ -542,28 +557,28 @@ identity is known, and browsing the source can identify more; unknown
 outside or signed addresses, and unidentified old DLNA links, can't be
 recovered from a new server address alone.
 
-**Locking with a PIN:** to keep a source private when someone else uses
-the headset, press the padlock next to it under **Sources** (or on its
-tile on Home) and choose a PIN (4 to 8 digits). While it is locked it
-can't be browsed, it is left off Home, and its videos are left out of the
-watch history, search, Downloads and the phone remote; opening one asks for
-the PIN.
+**Locking with a PIN:** to keep a source private when someone else uses the
+headset, press the padlock next to it under **Sources** (or on its tile on
+Home) and choose a PIN (4 to 8 digits). While it is locked it can't be
+browsed, it is left off Home, and its videos are left out of the watch
+history, search, Downloads and the phone remote; opening one asks for the PIN.
 **Unlock** opens it until FramePlayerX restarts; one press of the padlock
-locks it again. To change the PIN or remove it, edit the source; removing
-the source removes its PIN too. This keeps guests out, it doesn't encrypt
-anything: the files themselves stay as they are. A PIN locks that one
-source only. Another source on the same server, or with the same folder,
-stays open: lock it too, with the same PIN or its own, if it shows the
-same videos.
+locks it again. To change the PIN or remove it, edit the source; removing the
+source removes its PIN too. This keeps guests out, it doesn't encrypt
+anything: the files themselves stay as they are. A PIN locks that one source
+only. Another source on the same server, or with the same folder, stays open:
+lock it too, with the same PIN or its own, if it shows the same videos.
 
-**Parallel downloads:** a server's form has this switch, off to begin
-with. On, FramePlayerX downloads several parts of a video at once over
-separate connections while it plays, the way some download managers do and
-[downloading a video](#downloading-a-video) always does.
-This helps if the server limits the speed of each connection. If it
-doesn't, the switch may gain nothing, and a server on hard drives can get
-slower, because the drives have to jump between parts of the file. SMB and
-NFS shares, SFTP servers and DLNA servers don't have the switch.
+**Parallel downloads:** the form of every server and network share has this
+switch, on to begin with. While a video plays, FramePlayerX then reads
+several parts of it at once over separate connections, the way some
+download managers do. Over the headset's Wi-Fi one connection gets only
+part of the speed, and less of it while 8K plays, so very detailed videos
+stop to load less often this way. Some servers, such as one on the
+internet, can be slower with it: turn it off for a source whose videos play
+worse. A source saved before version 0.24 keeps the setting it had; SMB and
+NFS shares, SFTP servers and DLNA servers, which had none, start with it
+on.
 
 **Reports to servers** that keep watch state go out in the background and
 in order. Quitting waits a few seconds for the last ones; one the server
@@ -572,27 +587,32 @@ frameplayerx.log and not sent again.
 
 ## Browsing and history
 
-**Home** opens on what you were watching (a banner to resume, then
-*Continue watching*, while the watch history is kept, and *Favorites*) and
-ends with a row of your sources, or a grid of them with the watch history
-off:
-**On this device** first, then your libraries and every other source you
-added, then *Add a source*. Each opens at its top, under the Sources tab,
-in a browser made for that kind of source (see [Sources](#sources)). Its
-title is the way there: **Sources**, the source's name and each folder or
-page you opened, ending with where you are; press any of them to go back
-to it, or Back for one step (from a source's top, to the list of sources),
-where it is scrolled as you left it; a folder or page you open starts at
-its top. A long way shows "…" for the places in its middle. Sources locked with a
-PIN stay off Home until unlocked; the padlock on a tile locks it (or,
-without a PIN yet, asks for one).
+**Home** opens on what you were watching (a banner to resume, then *Continue
+watching*, while the watch history is kept, and *Favorites*) and ends with a
+row of your sources, or a grid of them with the watch history off: **On this
+device** first, then your libraries and every other source you added, then
+*Add a source*. Each opens at its top, under the Sources tab, in a browser
+made for that kind of source (see [Sources](#sources)). Its title is the way
+there: **Sources**, the source's name and each folder or page you opened,
+ending with where you are; press any of them to go back to it, or Back for one
+step (from a source's top, to the list of sources), where it is scrolled as
+you left it; a folder or page you open starts at its top. A long way shows "…"
+for the places in its middle. Sources locked with a PIN stay off Home until
+unlocked; the padlock on a tile locks it (or, without a PIN yet, asks for
+one).
 
 Each tab stays where you left it while you use another, scrolled as you
 left it: the source and folder you were in, the playlist open, a video's
 details. Press the tab you're on to go to its top.
 
 Point at a title that is cut short, here or on the control bar, to read it
-whole.
+whole. To read them all without pointing, the ☰ beside a page's count (on
+Playlists, beside its title) shows its videos or playlists as a list: a
+row each with a small picture, the title on up to two lines, and the format
+and what the card says under it, with the same ⋯ and marks. The four squares
+next to it bring the grid back. The choice holds for every library, server,
+feed, Watch history and Playlists until you change it; Home's rows stay as
+they are.
 
 On a video's card the picture plays it and the title under it opens its
 details: your rating and favorite, its format, *Play next*, *Add to queue*
@@ -628,9 +648,11 @@ watching*, and a video resumes only where its server keeps your place
 (Jellyfin, Emby and Plex). Servers still hear how far you watched. Turn it
 on again to start a new history.
 
-A video you stopped part way shows the frame where you left off, made
-shortly after it stops. Past 90 % it counts as watched: its card gets a ✓,
-it starts from the beginning next time and shows its usual picture again.
+A video starts where you left off; turn off **Resume where I left off** in
+Settings › Playback to have every video start from the beginning. One you
+stopped part way shows the frame where you stopped, made shortly after. Past
+90 % it counts as watched: its card gets a ✓, it starts from the beginning
+next time and shows its usual picture again.
 
 ### Deleting a file
 
@@ -665,11 +687,11 @@ is out of reach, it starts where you left off on the headset the next time
 you play it with the server there, and the server hears from that point.
 
 Downloads come one at a time, in the order you asked for them, each over
-several connections at once, while FramePlayerX is open. They wait while a video plays from a network source,
-so it keeps the bandwidth, and carry on while you watch a download or a
-video on the headset. A download that loses its connection, or that
-FramePlayerX closed part way, carries on from where it got to; one the
-server refuses stops, with *Retry*.
+several connections at once, while FramePlayerX is open. They wait while a
+video plays from a network source, so it keeps the bandwidth, and carry on
+while you watch a download or a video on the headset. A download that loses
+its connection, or that FramePlayerX closed part way, carries on from where it
+got to; one the server refuses stops, with *Retry*.
 
 **Downloads**, in Sources and on Home, lists every network source with how
 many of its videos are downloaded. A source locked with a PIN shows only
@@ -771,24 +793,31 @@ Videos of a source locked with a PIN are left out until it is unlocked.
 ## Video formats
 
 The format is picked automatically from, in order: your own choice for that
-file, the file's spherical/stereo metadata, the file name, and the picture's
-shape. File-name tags understood include `_180`, `_360`, `_LR`/`_SBS`,
-`_TB`/`_OU`/`_HTAB`, `_RL`, `_FISHEYE190`, `_MKX200`, `_MKX220`, `_VRCA220`,
-`_EAC`, `_2D`, `_3D`. VR180 videos are recognised from their metadata
-(VR180 cameras, YouTube VR180 downloads) or from names like
-`Trip_VR180.mp4`, `Beach_180_LR.mp4` or `clip_180x180_3dh.mp4`.
+file, the file's spherical/stereo metadata, the file name, the picture
+itself, and the picture's shape. File-name tags understood include `_180`,
+`_360`, `_LR`/`_SBS`, `_TB`/`_OU`/`_HTAB`, `_RL`, `_FISHEYE190`, `_MKX200`,
+`_MKX220`, `_VRCA220`, `_EAC`, `_2D`, `_3D`. VR180 videos are recognised
+from their metadata (VR180 cameras, YouTube VR180 downloads) or from names
+like `Trip_VR180.mp4`, `Beach_180_LR.mp4` or `clip_180x180_3dh.mp4`.
 
 Movie shapes (16:9, 4:3, 1.85, scope) and portrait phone clips play on a
 flat screen, and full side-by-side or over/under 3D movies (3840x1080,
 1920x2160) as flat 3D. A video nothing identifies starts as 180° side by
 side; Settings › Playback › **Default format** picks another.
 
+When only its shape says what a video is, FramePlayerX also compares the two
+halves of a few of its frames: both show the same scene in side-by-side and
+top/bottom 3D. It does so just after the video starts, and switches if the
+shape was misleading: to 3D for a half side-by-side film without a tag, to a
+flat screen for a 2D film in 2:1, or to 180° for a YouTube VR180 download that
+lost its metadata. The answer is kept, so the video opens right the next
+time. Videos in your library get it along with their thumbnails.
+
 Videos are shown as their file says: a phone clip stored sideways stands
-upright, and anamorphic video (DVDs, anamorphic lenses) is widened to its
-real shape. A full side-by-side file marked to show at one eye's shape in
-2D players (a 1:2 pixel aspect), and an MKV marked side by side or top and
-bottom with the whole frame's display size, still show each eye at its own
-shape. A
+upright, and anamorphic video (DVDs, anamorphic lenses) is widened to its real
+shape. A full side-by-side file marked to show at one eye's shape in 2D
+players (a 1:2 pixel aspect), and an MKV marked side by side or top and bottom
+with the whole frame's display size, still show each eye at its own shape. A
 portrait video's screen is as tall as **Screen width**. When a 3D file's
 metadata says the right eye comes first, the eyes are swapped to match.
 
@@ -823,15 +852,14 @@ subtitle languages. Menus, extras and other titles aren't offered.
 
 ### 3D films and spatial video (MV-HEVC)
 
-MV-HEVC holds both eyes in one HEVC video: the 3D films of streaming
-services, and spatial videos recorded on an iPhone, an Apple Vision Pro or
-a PICO headset. They play as full 3D, each eye at its full size, on the
-Frame's hardware decoder, with each eye shown as the file says. They are
-found from the video itself, whatever the file is called. The few streams
-the hardware decoder can't take that way play with software decoding,
-which can fall behind at 4K per eye; the decoder pill on the control bar
-then says SW. Their Dolby Vision colours are shown as
-[Codecs and HDR](#codecs-and-hdr) describes.
+MV-HEVC holds both eyes in one HEVC video: the 3D films of streaming services,
+and spatial videos recorded on an iPhone, an Apple Vision Pro or a PICO
+headset. They play as full 3D, each eye at its full size, on the Frame's
+hardware decoder, with each eye shown as the file says. They are found from
+the video itself, whatever the file is called. The few streams the hardware
+decoder can't take that way play with software decoding, which can fall behind
+at 4K per eye; the decoder pill on the control bar then says SW. Their Dolby
+Vision colours are shown as [Codecs and HDR](#codecs-and-hdr) describes.
 
 ### Frame sequential 3D
 
@@ -885,20 +913,22 @@ eyes stop lining up towards the edges, use the sliders:
 
 ### Codecs and HDR
 
-Codecs: H.264, HEVC (8/10-bit, HDR10, HLG and Dolby Vision tone-mapped,
-and MV-HEVC 3D), AV1, VP9, VP8,
-VC-1, MPEG-4, MPEG-2, ProRes. Audio: AAC, AC-3/E-AC-3, Opus, Vorbis, FLAC,
-MP3, DTS, TrueHD, PCM (Blu-ray and DVD LPCM too), and spatial (ambisonic)
-audio that follows your head. Subtitles: SRT, ASS/SSA (with their styles),
-WebVTT, Blu-ray SUP, and embedded text or picture subtitles. Which of these the Frame decodes in
-hardware is under [Hardware decoding](#hardware-decoding).
+| Kind | What plays |
+|---|---|
+| Files | MP4, M4V, MOV, MKV, WebM, AVI, Windows Media (`.wmv`), MPEG (`.mpg`, `.mpeg`), transport streams (`.ts`, `.m2ts`, `.mts`), Blu-ray `.ssif` files and `.iso` images, FLV and OGV |
+| Video | H.264, HEVC (8- and 10-bit, HDR10, HLG and Dolby Vision, and MV-HEVC 3D), AV1, VP9, VP8, VC-1, WMV, MPEG-4, MPEG-2, MPEG-1 and ProRes |
+| Audio | AAC, AC-3 and E-AC-3, Opus, Vorbis, FLAC, MP3, DTS, TrueHD, WMA, PCM (Blu-ray and DVD LPCM too), and spatial (ambisonic) audio that follows your head |
+| Subtitles | SRT, ASS and SSA (with their styles), WebVTT, Blu-ray SUP, and text or picture subtitles inside the video |
 
-HDR videos (HDR10, HLG and Dolby Vision) are fitted to the headset's screen as they play.
-Each scene's brightest parts are measured, so midtones keep the brightness
-they were graded at and only the highlights are compressed, keeping their
-detail. Colours richer than the screen can show are toned down smoothly
-instead of being cut off, and the most vivid ones it can show lose a
-little saturation to make room for them.
+Which of these the Frame decodes in hardware is under
+[Hardware decoding](#hardware-decoding).
+
+HDR videos (HDR10, HLG and Dolby Vision) are fitted to the headset's screen as
+they play. Each scene's brightest parts are measured, so midtones keep the
+brightness they were graded at and only the highlights are compressed, keeping
+their detail. Colours richer than the screen can show are toned down smoothly
+instead of being cut off, and the most vivid ones it can show lose a little
+saturation to make room for them.
 
 A Dolby Vision video with an HDR10 picture inside (profiles 7 and 8, most
 films on Blu-ray or from streaming services) plays that picture. One
@@ -913,11 +943,19 @@ scene rather than Dolby's.
 **Adjust** (the sliders button on the control bar, or X on the left
 controller) opens the adjust panel for the video playing. Its tabs are
 Format, Position, VR (for a 3D 180°, 360° or fisheye video), Picture,
-Passthrough, Chapters and, with haptics on, Haptics; between them they
-hold the format, position, size, IPD/depth, stereo alignment, picture
-controls and keyframes (adjustments that change smoothly along the video). **Save for this
-video** keeps the changes with that video; **Reset** puts the picture's
-own adjustments back.
+Passthrough, Chapters and, with haptics on, Haptics. **Save for this video**
+keeps the changes with that video; **Reset** puts the picture's own
+adjustments back.
+
+The **VR** tab has [Comfort focus](#comfort-focus), **Depth**, how far apart
+the two eyes' pictures are (lower it if the picture is hard to fuse), and
+**Vertical align** and **Rotation align**, for a video whose two pictures
+don't line up.
+
+**Keyframes** change adjustments along a video: at one moment set the sliders
+and press **Keyframe** (the timer beside Reset), then do the same at another,
+and the picture moves smoothly from one to the other between them. The button
+beside it clears them.
 
 Pull the trigger on a slider's knob and move the pointer to drag it;
 pulled elsewhere on the slider, the knob jumps there first. To fine-tune a
@@ -929,14 +967,14 @@ zoom, height and background, **Picture** for the picture and a 3D video's
 depth and eye alignment, and Sound and subtitles for how far away, how
 big and how high subtitles show, and their colour.
 
-A flat screen's **Height**, **Distance**, **Width** and **Curvature** are
-on the Position tab. Its Height raises or lowers the screen itself (the
-subtitles go with it; the control bar and panels stay where they are), as
-the right grip and thumbstick up / down do while the controls are hidden;
-**Forward**, which moves you in a
-180°, 360° or fisheye video, isn't shown, its Distance doing that. Its size
-is its width, so zooming a flat screen with the controller makes it wider
-or narrower, and **Zoom** shows only for 180°, 360° and fisheye videos.
+A flat screen's **Height**, **Distance**, **Width** and **Curvature** are on
+the Position tab. Its Height raises or lowers the screen itself (the subtitles
+go with it; the control bar and panels stay where they are), as the right grip
+and thumbstick up / down do while the controls are hidden; **Forward**, which
+moves you in a 180°, 360° or fisheye video, isn't shown, its Distance doing
+that. Its size is its width, so zooming a flat screen with the controller
+makes it wider or narrower, and **Zoom** shows only for 180°, 360° and fisheye
+videos.
 
 **Crop black bars**, under Flat videos in Settings › Video position, gives
 a flat video with black bars above and below, or beside it, a screen of
@@ -950,22 +988,20 @@ bars have been back for two seconds. Subtitles placed in a bar keep the
 room they need for the rest of the video. In a cinema, the cropped picture
 fills as much of the screen as its shape allows.
 
-Around a flat screen, and behind the menus, is an aurora: you stand on a
-tiled platform at your real floor's height, which shows your eyes how far
-away the screen is, floating in a starry night sky, with northern lights all
-round the horizon going on down past the platform's edge, all of it dimming
-as a video plays and brightening when you pause, as a cinema's house lights
-do (see **Dimming** under [Cinema](#cinema)). The screen stays
-just above the floor: one that would reach into it is lifted, and grows
-upwards from its bottom edge. Recentering centres the platform where you
-are.
-Settings › Video position › **Background** picks what videos start with:
-**Aurora**; **Colour**, black, grey, navy, or any colour with the
-red/green/blue sliders; or a [cinema](#cinema). The same at the bottom of
-the Position tab changes it for the video that is playing, and **Save for
-this video** keeps it with the rest of its adjustments. Your room replaces
-it while it shows. With the aurora, the colour is still round 180° and
-360° videos.
+Around a flat screen, and behind the menus, is an aurora: you stand on a tiled
+platform at your real floor's height, which shows your eyes how far away the
+screen is, floating in a starry night sky, with northern lights all round the
+horizon going on down past the platform's edge, all of it dimming as a video
+plays and brightening when you pause, as a cinema's house lights do (see
+**Dimming** under [Cinema](#cinema)). The screen stays just above the floor:
+one that would reach into it is lifted, and grows upwards from its bottom
+edge. Recentering centres the platform where you are. Settings › Video
+position › **Background** picks what videos start with: **Aurora**;
+**Colour**, black, grey, navy, or any colour with the red/green/blue sliders;
+or a [cinema](#cinema). The same at the bottom of the Position tab changes it
+for the video that is playing, and **Save for this video** keeps it with the
+rest of its adjustments. Your room replaces it while it shows. With the
+aurora, the colour is still round 180° and 360° videos.
 
 **Screen glow**, under the colour in Settings › Video position, lights the
 background round a flat screen the way an LED strip behind a television
@@ -978,6 +1014,27 @@ the colour on the Position tab changes it for the video that is playing,
 and the button beside its switch puts the video back on Settings. It shows
 on a colour background or the aurora, not in a cinema, over your room or
 with a chroma key.
+
+### Picture
+
+The adjust panel's **Picture** tab changes the colours of the video that is
+playing, and Settings › **Picture** where every video starts:
+
+- **Exposure** gives more or less light, as on a camera: 1 doubles it, -1
+  halves it. Black stays black and bright parts keep their detail, so it
+  suits a video that is too dark or too bright as a whole.
+- **Brightness** lifts or lowers everything by the same amount, black too.
+- **Contrast** spreads dark and bright further apart, and **Saturation**
+  makes colours stronger or weaker, down to black and white at 0.
+- **Warmth** makes the picture bluer to the left and more orange to the
+  right, and **Tint** greener to the left and pinker to the right. They
+  correct a video whose white isn't white, and leave it as bright as it
+  was.
+- **Gamma** makes the middle tones darker or lighter, and black and white
+  stay where they are. **TV 2.4** beside it sets a TV's gamma (BT.1886),
+  with darker shadows, and pressing it again goes back. It's on the adjust
+  panel only, and not for HDR videos, which have a curve of their own.
+- **Sharpen** makes edges stand out more.
 
 ### Comfort focus
 
@@ -1015,31 +1072,32 @@ again. The picture fills as much of the cinema's screen as its shape
 allows, with black beside or above it, and the house lights dim as it
 plays and come up when you pause.
 
-You sit in the middle of a row, facing the screen. **Row** and
-**Curvature**, under the rooms, pick the row, 1 being the front row, and
-how much the screen curves round you, from flat at 0 to its edges 0.8 m
-nearer at 1. They start at row 2 and flat, and a video follows Settings'
-until you change them on its Position tab. In a cinema, zooming with the
-controller moves you a row forward or back, and the Position tab leaves
-out the floating screen's Height, Distance, Width and Curvature, which stay
-as they are for when the cinema doesn't show. Recentering, **Put back** and
-dragging the picture with grip and trigger turn the whole cinema with it,
-and recentering lying back tips it back with you. **Screen follows you** stays off in a cinema.
+You sit in the middle of a row, facing the screen. **Row** and **Curvature**,
+under the rooms, pick the row, 1 being the front row, and how much the screen
+curves round you, from flat at 0 to its edges 0.8 m nearer at 1. They start at
+row 2 and flat, and a video follows Settings' until you change them on its
+Position tab. In a cinema, zooming with the controller moves you a row forward
+or back, and the Position tab leaves out the floating screen's Height,
+Distance, Width and Curvature, which stay as they are for when the cinema
+doesn't show. Recentering, **Put back** and dragging the picture with grip and
+trigger turn the whole cinema with it, and recentering lying back tips it back
+with you. **Screen follows you** stays off in a cinema.
 
 Under **Dimming** in Settings › Video position, whatever background is
 picked there, **Lights while playing** and **Dimming time** set how much of
 the aurora's or the cinema's light stays on while a video plays, down to
 0%, where even the stars and the exit signs go out and only the screen
 shows, and how long the lights take to go down, from 0.5 to 10 seconds.
-They apply to every video that plays with the aurora or in a cinema and to
-nothing else, and the lights still come up quickly when you pause.
+They apply to every video that plays with the aurora or in a cinema, and
+the lights still come up quickly when you pause. If you dim your room (see
+[Passthrough videos](#passthrough-videos)), it takes the same Dimming time.
 
 The cinema doesn't show while your room does, or for a chroma-keyed video.
 
 ### Presets
 
 A preset keeps everything a video saves, to use on any video: the
-format, if you picked one, and the Position, Stereo, Picture and
+format, if you picked one, and the Position, VR, Picture and
 Passthrough tabs. A flat screen's place, where you moved it, isn't saved
 for a video, so a preset leaves it too. Presets sit at the top of the
 adjust panel, above the tabs:
@@ -1058,12 +1116,11 @@ adjust panel, above the tabs:
 
 ## Subtitles
 
-Subtitles come from inside the video or from files beside it, named after
-it: `Movie.srt`, `Movie.en.srt`, `Movie.de.forced.ass`, and Blu-ray
-pictures in `Movie.en.sup`. Jellyfin and Emby
-servers offer the subtitle files they keep, and DeoVR feeds and HereSphere
-APIs those they list. Any video can also get subtitles from
-[OpenSubtitles](#find-subtitles-on-opensubtitles).
+Subtitles come from inside the video or from files beside it, named after it:
+`Movie.srt`, `Movie.en.srt`, `Movie.de.forced.ass`, and Blu-ray pictures in
+`Movie.en.sup`. Jellyfin and Emby servers offer the subtitle files they keep,
+and DeoVR feeds and HereSphere APIs those they list. Any video can also get
+subtitles from [OpenSubtitles](#find-subtitles-on-opensubtitles).
 
 Settings › Sound and subtitles › **Subtitles** sets what a video starts with:
 
@@ -1075,19 +1132,26 @@ Settings › Sound and subtitles › **Subtitles** sets what a video starts with
 - **Off**: none.
 
 **Your language** starts as the one Steam is set to. While a video plays,
-the pill beside its format on the control bar names the subtitles showing,
-and the audio track when there is more than one. Press it for the audio
-tracks and subtitles side by side, subtitles in your language first, each
-with what tells it apart: forced, SDH, its title or file name, and its
-format. Pick one and it plays at once; a long list scrolls. Press the pill
-again, or point off the lists and press, to close it. With no tracks to
-list, the pill says **Subtitles**, and its panel still has **Find
-subtitles**.
+the pill beside its format on the control bar names the audio track playing
+and the subtitles showing. Press it for their lists side by side, in the
+same order: the audio tracks, then the subtitles, those in your language
+first, each with what tells it apart: forced, SDH, its title or file name,
+and its format. Pick one and it plays at once; a long list scrolls. Press
+the pill again, or point off the lists and press, to close it. A video
+without sound has no audio list.
 
-What you pick there is kept with the video: it opens with the same audio
-track or subtitles next time, while they are still there. Only what you
-picked is kept, so a video whose subtitles you never changed follows
-**Subtitles** above, even after you change it.
+When a file has more than one video track, such as other camera angles or a
+black-and-white version, the pill names the one playing before the audio,
+and a **Video** list comes before the audio tracks: each by its title, with
+its codec and size, and 3D or HDR when it is. Pick one and the video opens
+again on it, where you were, in that track's own format unless you picked
+[one by hand](#changing-the-format). While a server transcodes the video,
+it chooses the track, so there is no list.
+
+What you pick there is kept with the video: it opens with the same video
+track, audio track or subtitles next time, while they are still there. Only
+what you picked is kept, so a video whose subtitles you never changed
+follows **Subtitles** above, even after you change it.
 
 When the sound or the subtitles are out of step with the picture, press
 **Timing** over their list. In the list's place it shows how far the
@@ -1102,7 +1166,7 @@ no subtitles show, and while a Plex server draws its subtitles into the
 picture.
 
 To change how the subtitles look while you watch, press **Style** over
-their list. In place of the lists it shows **Subtitle size**, **Subtitle
+their list. In the list's place it shows **Subtitle size**, **Subtitle
 height** and **Subtitle depth**, and the **Colour** of text subtitles:
 white, yellow, green or cyan with one press, or any colour with the red,
 green and blue sliders (to soften the yellow, say). Styled and picture
@@ -1110,14 +1174,17 @@ subtitles keep their own colours. These change the video playing, and
 **Save for this video** on the adjust panel keeps them with it, as it does
 its other adjustments; each one's reset puts back the value from Settings ›
 Sound and subtitles, which sets what every video starts with. Press
-**Style** again for the lists.
+**Style** again for the list.
 
 Subtitles show in any script, with the fonts on the headset: Arabic and
 Hebrew read right to left, and Chinese, Japanese or Korean need a font
 that covers them. If subtitles in a language show nothing or boxes, copy a
 font for it (the Noto fonts cover every language) into
 `~/.local/share/fonts` and restart FramePlayerX; frameplayerx.log names
-the characters it had no font for.
+the characters it had no font for. Subtitle files don't have to be in UTF-8:
+older encodings such as Windows-1250, Big5 and Shift JIS are recognised from
+the text, and from the language in the file's name when it has one
+(`Movie.hu.srt`), which helps with files of only a few lines.
 
 ASS and SSA subtitles, common on anime, keep their own fonts, colours,
 outlines and effects on a flat video and in the cinema: they are drawn
@@ -1159,18 +1226,17 @@ subtitles** or sign in.
 ## Hardware decoding
 
 The Frame's hardware decoder plays 4:2:0 HEVC (H.265, 8- and 10-bit, MV-HEVC
-3D included), AV1
-(8- and 10-bit on SteamOS 0.5.10 and later), and H.264 (8-bit) smoothly up
-to 8K. There is no hardware decoder for 4:2:2 or 4:4:4 colour, 10-bit H.264,
-or AV1 on earlier SteamOS versions, so those decode on the CPU, which can
-fall behind at VR sizes; a warning pill on the control bar shows when a
-video plays this way, and pointing at it says why ("No hardware decoding
-for AV1", "… for 4:2:2 HEVC"). Converted once to 4:2:0 HEVC on a PC, they
-play as smoothly as the rest.
+3D included), AV1 (8- and 10-bit on SteamOS 0.5.10 and later), and H.264
+(8-bit) smoothly up to 8K. There is no hardware decoder for 4:2:2 or 4:4:4
+colour, 10-bit H.264, or AV1 on earlier SteamOS versions, so those decode on
+the CPU, which can fall behind at VR sizes; a warning pill on the control bar
+shows when a video plays this way, and pointing at it says why ("No hardware
+decoding for AV1", "… for 4:2:2 HEVC"). Converted once to 4:2:0 HEVC on a PC,
+they play as smoothly as the rest.
 
-VP9 is intentionally decoded on the CPU rather than in hardware: VP9
-sessions on the Frame's video driver can hit firmware errors that leave
-playback stuck or hang the headset (reported to Valve as
+VP9 is intentionally decoded on the CPU rather than in hardware: VP9 sessions
+on the Frame's video driver can hit firmware errors that leave playback stuck
+or hang the headset (reported to Valve as
 [ValveSoftware/SteamOS#2865](https://github.com/ValveSoftware/SteamOS/issues/2865)),
 and hardware VP9 also flickered on hidden reference frames and froze when
 restarting after the end of a video. Software VP9 keeps up at 4K and lower
@@ -1245,7 +1311,8 @@ how much video in all.
 The pill next to the format on the control bar says which decoder plays
 the video: HW, or SW in amber, with the codec and bit depth. Point at it
 to see the decoder, the format and the resolution, and why a video isn't
-decoded in hardware.
+decoded in hardware. Leave **Hardware video decoding** in Settings › General
+on: it's there only to rule the decoder out when a video plays wrong.
 
 To check a file: `ffprobe -v error -select_streams v:0 -show_entries
 stream=codec_name,profile,pix_fmt video.mp4` (`yuv422p` or `yuv422p10le`
@@ -1346,7 +1413,9 @@ Changes apply at once, also while a video plays.
 - **Render resolution**: the size of the picture drawn for each eye. Above
   the Frame's 2160-pixel panels, 8K video looks sharper and fine detail
   shimmers less. The menus and the control bar look the same at any
-  resolution.
+  resolution. The resolution in Steam's own video settings for the app, often
+  1728, is only what SteamVR suggests, and FramePlayerX doesn't use it: this
+  setting is the one that counts.
 - **Foveated rendering**: the picture keeps full detail within 30° of where
   you look (Low) or 18° (High) and less beyond, where your eyes don't see
   detail anyway. It follows your eyes; without eye tracking, or while eye
@@ -1364,6 +1433,9 @@ on, every frame is drawn.
 As they start, these settings play the most demanding videos (8K 10-bit,
 and passthrough videos with a mask) at full frame rate. With foveation off,
 8K 10-bit video needs a lower resolution or refresh rate to play smoothly.
+
+**Interface size**, near the top of Settings › General, makes the text and
+buttons on every panel smaller or bigger, from 0.8 to 1.5 times their size.
 
 ## Controls
 
@@ -1391,27 +1463,56 @@ picture. Play/pause and seeking are under either thumb.
 | Hold grip + trigger, move | Swing the picture round you (a flat screen tilts to face you; a 180° or 360° picture turns); a panel you hold tilts the same way | The same |
 | Thumbstick, while holding the picture or a panel | Forward pushes it away, back brings it closer | The same |
 
-On the control bar, point at the speaker for the volume slider above it;
-press the speaker to mute. Pointing along the seek bar shows the time there
-and a picture of that moment: the server's own where it has made them
-(Jellyfin's trickplay images, Emby's and Plex's video preview thumbnails, or
-a DeoVR feed's timeline preview), else one FramePlayerX takes from the video
-itself, the keyframe just before that moment. Over a network it reads the
-video for them only while playback is well ahead, so they never make it
-stutter, and on a slow connection a picture can take a moment; a video the
-server transcodes has none. **Settings › Playback › Seek bar previews** turns
-the pictures off. Press the video's length after the seek bar to show how
-much is left instead, and again for the length; FramePlayerX keeps your
-choice. Above the bar's left end are the time of day, when the video ends
-at the speed playing (unless it loops) and how full the headset's battery
-is: amber once it is nearly empty, with a bolt while it charges. The
-library's top bar shows the time and the battery too; point at the battery
-there for its percentage. The time is in the headset's time zone and on a
-12-hour clock, or a 24-hour one with **24-hour clock** on in Settings ›
-General. What a
-controller shortcut changes, such as the
-volume or a minute's skip, shows for a moment in a small message above where
-the control bar sits.
+### The control bar
+
+From left to right:
+
+| Button | What it does |
+|---|---|
+| Browse (four squares) | Shows the library over the video |
+| Up next | Shows [what plays in turn](#up-next-and-playlists) |
+| Loop this video | Starts it again each time it ends |
+| Autoplay | Goes on to the next video in Up next when one ends |
+| Speed (**1×**) | Plays faster with each press, up to 2×, then from 0.5× again |
+| Speaker | Mutes; point at it for the volume slider above it, up to 150% |
+| ⏮ and ⏭ | Previous and next video in Up next |
+| Back and forward, either side of Play | Skip 10 seconds, or what **Thumbstick seek** says |
+| Adjust (sliders) | Opens the [adjust panel](#adjusting-a-video) |
+| Bookmark | [Marks where you are](#chapters-and-bookmarks) |
+| Screen follows you (bed) | [Keeps a flat video in front of you](#watching-lying-down) |
+| Room (armchair) | Shows [your room](#passthrough-videos) around a flat video, or through a passthrough video's mask |
+| Hide (crossed-out eye) | Hides the controls |
+| Close (×) | Closes the video |
+
+While a video plays the controls hide by themselves 4 seconds after you last
+moved the pointer, unless a panel is open. **Hide controls after** in Settings
+› Playback makes that 2 to 15 seconds, and **Thumbstick seek** there sets how
+far the thumbstick and the skip buttons go, 5 to 60 seconds. The volume stays
+as you set it from video to video; it's in Settings › Sound and subtitles too,
+with **Audio device**, where `default` plays through whatever the headset
+does.
+
+Pointing along the seek bar shows the time there and a picture of that moment:
+the server's own where it has made them (Jellyfin's trickplay images, Emby's
+and Plex's video preview thumbnails, or a DeoVR feed's timeline preview), else
+one FramePlayerX takes from the video itself, the keyframe just before that
+moment. Over a network it reads the video for them only while playback is well
+ahead, so they never make it stutter, and on a slow connection a picture can
+take a moment; a video the server transcodes has none. **Settings › Playback ›
+Seek bar previews** turns the pictures off. Press the video's length after the
+seek bar to show how much is left instead, and again for the length;
+FramePlayerX keeps your choice.
+
+Above the bar's left end are the time of day, when the video ends at the speed
+playing (unless it loops) and how full the headset's battery is: amber once it
+is nearly empty, with a bolt while it charges. They hide while the audio and
+subtitles panel is open. The library's top bar shows the time and the battery
+too; point at the battery there for its percentage. The time is in the
+headset's time zone and on a 12-hour clock, or a 24-hour one with **24-hour
+clock** on in Settings › General.
+
+What a controller shortcut changes, such as the volume or a minute's skip,
+shows for a moment in a small message above where the control bar sits.
 
 ### Recentering and moving things
 
@@ -1426,35 +1527,34 @@ panel faces, at the height and distance set in Settings › Video position:
 which way you turn it lasts while you watch and isn't kept with the video.
 Only the control bar is tilted back towards you.
 
-Each piece moves on its own and takes what hangs off it along, and
-everything moves the same way: squeeze a grip on it and move your hand to
-move it round you and straight up or down, upright, with the spot you took
-under the pointer; pull the trigger as well to swing it round you instead,
-tilting to face you, and let the trigger go to move it straight again.
-What you move follows your hand smoothly, without its shake. Only a
-controller's grip moves things: a hand followed by hand tracking curls its
-fingers to point, so its grip is left alone. A flat screen
-takes a grip anywhere off the panels while the controls show (the trigger
-on it is a click, which shows or hides the controls); with them hidden,
-grip and trigger swing it, as Yaw and Pitch do. Point near one of its
-corners and a bracket shows there: grip it and the screen grows or shrinks
-with your hand, keeping its shape and its middle, as Width does. While you
-hold it, push the thumbstick forward to send the screen away or pull it
-back to bring it closer. The control bar and the adjust panel go with it. Hold grip on the
-control bar to move it about the screen: the adjust panel goes with it.
-Hold grip on the adjust panel to move it about the bar. During a 180° or
-360° video, Yaw, Pitch and dragging turn only the picture; the control bar
-and adjust panel stay where they are. The browse panel (or the keyboard
-under it) moves the same way, with grip, and stays where you leave it.
-While you hold a panel, the thumbstick pushes it away or brings it closer
-too, keeping its size, so it looks smaller further away: the browse panel
-goes from 1 m to 3 m. To put
-them all back where they start, press **Put back** at the top of the
-adjust panel's Position tab, or of Settings › Video position, which needs
-no video open: a flat screen (at its starting height and
-distance too), the control bar, the adjust panel and the browse panel
-return, each at its usual distance (a 180° or 360° picture keeps its turn;
-the adjust panel's **Reset** puts the picture's own adjustments back).
+Each piece moves on its own and takes what hangs off it along, and everything
+moves the same way: squeeze a grip on it and move your hand to move it round
+you and straight up or down, upright, with the spot you took under the
+pointer; pull the trigger as well to swing it round you instead, tilting to
+face you, and let the trigger go to move it straight again. What you move
+follows your hand smoothly, without its shake. Only a controller's grip moves
+things: a hand followed by hand tracking curls its fingers to point, so its
+grip is left alone. A flat screen takes a grip anywhere off the panels while
+the controls show (the trigger on it is a click, which shows or hides the
+controls); with them hidden, grip and trigger swing it, as Yaw and Pitch do.
+Point near one of its corners and a bracket shows there: grip it and the
+screen grows or shrinks with your hand, keeping its shape and its middle, as
+Width does. While you hold it, push the thumbstick forward to send the screen
+away or pull it back to bring it closer. The control bar and the adjust panel
+go with it. Hold grip on the control bar to move it about the screen: the
+adjust panel goes with it. Hold grip on the adjust panel to move it about the
+bar. During a 180° or 360° video, Yaw, Pitch and dragging turn only the
+picture; the control bar and adjust panel stay where they are. The browse
+panel (or the keyboard under it) moves the same way, with grip, and stays
+where you leave it. While you hold a panel, the thumbstick pushes it away or
+brings it closer too, keeping its size, so it looks smaller further away: the
+browse panel goes from 1 m to 3 m. To put them all back where they start,
+press **Put back** at the top of the adjust panel's Position tab, or of
+Settings › Video position, which needs no video open: a flat screen (at its
+starting height and distance too), the control bar, the adjust panel and the
+browse panel return, each at its usual distance (a 180° or 360° picture keeps
+its turn; the adjust panel's **Reset** puts the picture's own adjustments
+back).
 
 Drags, turns, tilts, zoom and a flat screen's height and distance count as
 adjustments: keep them for that video with **Save for this video** on the
@@ -1490,11 +1590,10 @@ later) with a plugin such as Intro Skipper, Plex with Plex Pass. Only
 Jellyfin marks recaps.
 
 In the last credits of an episode followed in
-[Up next](#up-next-and-playlists) by the series' next episode, a card
-shows that episode and the server's picture of it instead, with **Play
-now** and **Hide**. With
-Autoplay on it counts down and plays it once the credits have run 10
-seconds. **Hide** keeps you in the credits; Autoplay then plays it when
+[Up next](#up-next-and-playlists) by the series' next episode, a card shows
+that episode and the server's picture of it instead, with **Play now** and
+**Hide**. With Autoplay on it counts down and plays it once the credits have
+run 10 seconds. **Hide** keeps you in the credits; Autoplay then plays it when
 the video ends.
 
 ### Changing the controls
@@ -1505,7 +1604,9 @@ Controller: point at a button, pull the trigger and pick an action.
 controller's grip held, and changes it there; one left at **Same as press**
 does what it does without the grip. **Reset to defaults** puts this layout
 back. For example, to zoom with the right thumbstick, set the right
-controller's thumbstick **↑↓ Up / down** (or **Grip + ↑↓**) to Zoom. The
+controller's thumbstick **↑↓ Up / down** (or **Grip + ↑↓**) to Zoom, or to
+click with a bumper, set it to **Click**: it then does all the trigger
+does, dragging included, and the trigger still works. The
 trigger, a grip on a panel or flat screen, grip + trigger, the thumbstick
 while you hold something, both grips, menu paging and slider steps are
 fixed.
@@ -1560,33 +1661,61 @@ once; nudging the mouse brings the mouse dot back.
 
 ### Typing
 
-Text fields bring up a keyboard below the panel you type in; **#+=**
+Text fields bring up a keyboard below the panel you type in, and a click in
+the text puts the cursor there. The eye in a password field shows what you
+typed; a password saved earlier is never shown, only replaced. **#+=**
 switches it to symbols (`! # $ % ( ) [ ] { }` and the rest) and **abc**
-back. While a Bluetooth or USB keyboard is connected, the floating keyboard
+back.
+
+The keyboard is in the app's language: **Settings › General › Keyboard**
+picks another. Hold a letter for its accents, then let go over the one you
+want, or press it. In German, French, Chinese and Japanese, **EN** switches
+to the English keyboard, and the key in its place switches back.
+
+- **Simplified Chinese** types in Pinyin and **Traditional Chinese** in
+  Zhuyin. The characters your typing may stand for show over the keys: press
+  one, or the space bar for the lit one.
+- **Japanese** types in Latin letters. The space bar (**変換**) turns the
+  kana into words to choose from, and Enter types what shows.
+- In fields for an address, a user name or a password, all three start on
+  the English keyboard.
+
+They use the input methods SteamOS has for Steam's own keyboard; on a system
+without them, the keyboard is in English. The Japanese one remembers the
+words you choose, on the headset (`~/.anthy`).
+
+While a Bluetooth or USB keyboard is connected, the floating keyboard
 stays hidden behind a **Show keyboard** button, which brings it up for that
 field, and typing goes straight into the field, without setting off
 single-key playback shortcuts. It types in the layout chosen in Desktop
 Mode, dead keys included (´ then e types é), and `Esc` leaves the field.
+
+With the Chinese or Japanese keyboard set, a connected one types those too,
+with the suggestions beside **Show keyboard**. The space bar and the number
+keys pick one (in Zhuyin, press `↓` first, as its letters are on the number
+keys), `PgUp` and `PgDn` turn the page, `Esc` clears what you were typing,
+and `Ctrl + Space` switches to English and back.
+
 You can also type on your phone through the [web remote](#remote-control).
 
 ### Hands-free navigation
 
-To use FramePlayerX without a controller, press the hands-free key (a
-person in a frame) in the library's top bar, beside **Room**, and put the
-controllers down; press it again, or rest the dot on it, to turn it off. A
-dot then shows where your head points: rest it on a button, a card or a spot
-on a slider until the ring round it fills, and that is pressed, as the
-trigger would press it. The ring fills only while your head is still, so
-the dot passing over things presses nothing. **Hold time** in Settings ›
-Controller sets how long that takes (0.75 s to start with). Once something is pressed, nothing else
-is until you look away from it, so what opens in its place isn't pressed
-too; to press the same button again, look off it and back.
+To use FramePlayerX without a controller, press the hands-free key (a person
+in a frame) in the library's top bar, beside **Room**, and put the controllers
+down; press it again, or rest the dot on it, to turn it off. A dot then shows
+where your head points: rest it on a button, a card or a spot on a slider
+until the ring round it fills, and that is pressed, as the trigger would press
+it. The ring fills only while your head is still, so the dot passing over
+things presses nothing. **Hold time** in Settings › Controller sets how long
+that takes (0.75 s to start with). Once something is pressed, nothing else is
+until you look away from it, so what opens in its place isn't pressed too; to
+press the same button again, look off it and back.
 
-What doesn't fit scrolls with keys just outside a panel's right edge: up
-and down beside a page, and back and on level with each row of pictures,
-each moving it by most of what shows. While a video plays the control bar hides as usual: look up above
-the picture and **Show controls** appears there; rest the dot on it to
-bring the bar back. It stays out of sight while you watch.
+What doesn't fit scrolls with keys just outside a panel's right edge: up and
+down beside a page, and back and on level with each row of pictures, each
+moving it by most of what shows. While a video plays the control bar hides as
+usual: look up above the picture and **Show controls** appears there; rest the
+dot on it to bring the bar back. It stays out of sight while you watch.
 
 The screen and the menus stay where they are, since you couldn't point at
 them if they followed your head: **Screen follows you** is off, and on the
@@ -1603,6 +1732,13 @@ shows behind it. The **Room** button (the armchair) on the bar shows your
 room around a flat video's screen; on a side-by-side 180° or fisheye
 video it turns the video's own mask on and off.
 
+If your room is too bright for dark scenes, **Dim your room** makes it darker
+round a flat video while it plays, down to black at 100%, and it comes back
+when you pause. It's in Settings › **Passthrough**, and at the top of the
+adjust panel's Passthrough tab while your room shows, and holds for every
+video. Your room isn't dimmed behind a video whose background is taken out, by
+its own mask or a chroma key.
+
 ### Videos with their own mask (`_alpha`)
 
 Many passthrough videos carry a see-through mask inside the
@@ -1614,18 +1750,23 @@ For a file whose name doesn't say so (renamed, or named by a server), press
 Passthrough tab; either is remembered for that file. Only side-by-side
 videos can carry a mask.
 
+A few newer videos have a mask in two layers, a part of the body kept apart
+in the second so that it can be hidden. Both show; turn off **Show the
+mask's second layer** in the Passthrough tab to hide that part, which is
+remembered for the video. On other videos the switch changes nothing.
+
 ### Green and blue screens (chroma key)
 
 Videos filmed against a green or blue screen can show your room instead of
 the screen: turn on **Remove the background**.
 
-For a video without its own mask and with no Passthrough settings of its
-own yet, the colour to remove is found in the video itself, usually a
-second or two after it starts playing. It comes from a frame in the middle of the video,
-so a studio's intro doesn't decide it, and is used at full strength like
-the one-tap colours. The Colour row then says "Found in this video". Until
-then, or if no screen colour is found in that frame, the colour from
-**Settings > Passthrough** is used.
+For a video without its own mask and with no Passthrough settings of its own
+yet, the colour to remove is found in the video itself, usually a second or
+two after it starts playing. It comes from a frame in the middle of the video,
+so a studio's intro doesn't decide it, and is used at full strength like the
+one-tap colours. The Colour row then says "Found in this video". Until then,
+or if no screen colour is found in that frame, the colour from **Settings ›
+Passthrough** is used.
 
 To use another colour, pick green screen, blue screen or magenta, or set one
 with the red/green/blue sliders; that replaces the found one.
@@ -1633,7 +1774,7 @@ with the red/green/blue sliders; that replaces the found one.
 feathers the cut, and **Spill removal** takes the screen's tint off hair and
 edges. A keyed video turns passthrough on by itself, whatever its format.
 
-**Settings > Passthrough** sets this for every video. To change one video,
+**Settings › Passthrough** sets this for every video. To change one video,
 open the adjust panel's **Passthrough** tab while it plays: changing anything
 there gives that video its own settings (save them like any other
 adjustment), and turning **Own settings for this video** off makes it follow
@@ -1644,28 +1785,34 @@ Settings again.
 Haptics are off until you turn on **Settings › General › Haptic devices**.
 Until then FramePlayerX shows nothing about them and loads no scripts.
 
-Scripts (`.funscript`, including multi-axis `video.surge.funscript` etc.)
-are found next to the video, in `~/.local/share/frameplayerx/Interactive`
-(Settings › Haptics shows it), or supplied by the server.
-Add a device in **Settings › Haptics**: Intiface Central, TCode devices
-(OSR2/SR6 over USB serial, TCP or UDP), or The Handy (connection key). The
-seek bar shows the script's intensity.
+Scripts (`.funscript`, including multi-axis `video.surge.funscript` etc.) are
+found next to the video, in `~/.local/share/frameplayerx/Interactive`
+(Settings › Haptics shows it), or supplied by the server. Add a device in
+**Settings › Haptics**: Intiface Central, TCode devices (OSR2/SR6 over USB
+serial, TCP or UDP), or The Handy (connection key). The seek bar shows the
+script's intensity.
+
+**Timing offset** moves the strokes up to half a second earlier or later,
+**Speed limit** keeps them from going faster than you want, and **Strokes as
+vibration** is for devices that only vibrate. The adjust panel's **Haptics**
+tab has the timing too, with how far the strokes go at either end and a switch
+that turns them round. All of these hold for every video.
 
 ## Remote control
 
-With **Settings › Remote control › Phone and browser remote** on, your
-phone controls the video playing in the headset: play and pause, skipping,
-seeking (the bar splits at chapters and bookmarks), previous and next in Up
-next, volume and mute, audio and subtitles, speed, Recenter and closing the
-video. **Up next** lists what plays in turn (tap one to play it), with its
-**Loop**; **Loop video** and **Autoplay** are the switches beside it, the
-same ones as on the headset. The field at the bottom types into the headset,
-into whichever field is open there. To pair a phone,
-open the address that tab shows (such as `192.168.1.20:8790`) in the phone's
-browser and enter the 6-digit code under it; the phone stays paired. A code
-pairs one phone, and stops working ten minutes after the tab last showed it.
-After five wrong codes pairing stops until you press **New pairing code**.
-**Unpair all phones** makes every paired phone pair again.
+With **Settings › Remote control › Phone and browser remote** on, your phone
+controls the video playing in the headset: play and pause, skipping, seeking
+(the bar splits at chapters and bookmarks), previous and next in Up next,
+volume and mute, audio and subtitles, speed, Recenter and closing the video.
+**Up next** lists what plays in turn (tap one to play it), with its **Loop**;
+**Loop video** and **Autoplay** are the switches beside it, the same ones as
+on the headset. The field at the bottom types into the headset, into whichever
+field is open there. To pair a phone, open the address that tab shows (such as
+`192.168.1.20:8790`) in the phone's browser and enter the 6-digit code under
+it; the phone stays paired. A code pairs one phone, and stops working ten
+minutes after the tab last showed it. After five wrong codes pairing stops
+until you press **New pairing code**. **Unpair all phones** makes every paired
+phone pair again.
 
 The **DeoVR remote API** (port 23554) works with apps that speak DeoVR's
 protocol, without pairing. Both only answer devices on your local network.
@@ -1673,19 +1820,20 @@ The phone's page is in the headset's language, and changes with it.
 
 ## Language
 
-FramePlayerX comes in English, German, Spanish, French, Japanese and
-Simplified Chinese. **Settings › General › Language** starts on
-**Automatic**, which follows the language Steam is set to (English when
-Steam's isn't one of these); choose one to keep it whatever Steam's is.
+FramePlayerX comes in English, German, Spanish, French, Polish, Japanese,
+and Simplified and Traditional Chinese. **Settings › General › Language**
+starts on **Automatic**, which follows the language Steam is set to
+(English when Steam's isn't one of these); choose one to keep it whatever
+Steam's is. The on-screen keyboard follows it ([Typing](#typing)).
 Server names, titles and other text from your servers show as they come.
 
 The translations started as machine drafts, so some wording is likely to be
 wrong or awkward. To correct it, open
 [Codeberg Translate](https://translate.codeberg.org/projects/frameplayerx/),
-sign in with a Codeberg account, pick a language and edit its messages; no
-Git is needed. A note beside each message says where it shows, and "Short"
-marks a button, chip or tab, which should stay about as long as the English.
-To report a mistake without correcting it, open a
+sign in with a Codeberg account, pick a language and edit its messages; no Git
+is needed. A note beside each message says where it shows, and "Short" marks a
+button, chip or tab, which should stay about as long as the English. To report
+a mistake without correcting it, open a
 [Translation problem](https://github.com/remotesojourner/frameplayerx/issues/new?template=translation.yml)
 issue with the language, where it shows and the wording you'd expect.
 

@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "When a file has more than one video track, such as other camera angles or a black-and-white version, you can now pick the one to watch in the audio and subtitles panel.",
+  "de": "Wenn eine Datei mehrere Videospuren hat, etwa andere Kameraperspektiven oder eine Schwarz-Weiß-Fassung, können Sie jetzt unter Ton und Untertitel wählen, welche Sie sehen.",
+  "es": "Cuando un archivo tiene varias pistas de vídeo, como otros ángulos de cámara o una versión en blanco y negro, ahora puedes elegir cuál ver en Audio y subtítulos.",
+  "fr": "Quand un fichier contient plusieurs pistes vidéo, comme d’autres angles de caméra ou une version en noir et blanc, vous pouvez maintenant choisir celle à regarder dans Son et sous-titres.",
+  "pl": "Gdy plik ma więcej niż jedną ścieżkę wideo, na przykład inne ujęcia kamery lub wersję czarno-białą, można teraz wybrać, którą oglądać, w panelu dźwięku i napisów.",
+  "ja": "別のカメラアングルや白黒版など、1つのファイルに複数の映像トラックがある場合に、見るものを「音声と字幕」で選べるようになりました。",
+  "zh-CN": "当文件包含多条视频轨（例如其他机位或黑白版本）时，现在可以在“音频和字幕”中选择要观看的一条。",
+  "zh-TW": "當檔案有多個影片軌時，例如其他攝影角度或黑白版本，您現在可以在音訊與字幕面板中選擇要觀看的影片軌。"
+}

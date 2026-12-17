@@ -141,15 +141,25 @@ impl Grabber {
         })
     }
 
+    /// Takes the pictures from video stream `stream`, when the file has it,
+    /// rather than from the file's own choice. Call it before the first.
+    pub fn pick_video(&mut self, stream: Option<usize>) {
+        debug_assert!(self.video.is_none(), "already grabbing");
+        self.info.pick_video(stream);
+    }
+
     /// The video stream, its shape, whether it is interlaced, and its decoder,
     /// opened on first use: in software (the hardware decoder is playback's),
     /// keyframes only when progressive, and no B-pictures when interlaced.
     fn video(&mut self) -> Result<&mut (usize, (u32, f64), bool, Decoder)> {
         if self.video.is_none() {
+            // Of a file with only sound, its cover.
             let index = self
-                .input
-                .best_stream(ff::AVMEDIA_TYPE_VIDEO)
+                .info
+                .video
+                .or_else(|| self.input.best_stream(ff::AVMEDIA_TYPE_VIDEO))
                 .ok_or(Error::NoStream("video"))?;
+            self.input.play_video(index);
             let shape = crate::info::picture_shape(&self.input, index);
             // SAFETY: stream belongs to the open input.
             let interlaced =
@@ -827,6 +837,10 @@ mod tests {
                 ts.extend_from_slice(&pkt);
             }
         }
+        // An empty packet: under 2 KB FFmpeg doesn't know a transport stream.
+        let mut empty = [0xffu8; 188];
+        empty[..4].copy_from_slice(&[0x47, 0x1f, 0xff, 0x10]);
+        ts.extend_from_slice(&empty);
         ts
     }
 
@@ -912,5 +926,20 @@ mod tests {
             cpu1 - cpu0,
             rss / 1024
         );
+    }
+
+    #[test]
+    fn pictures_are_of_the_video_track_picked() {
+        for (video, size) in [
+            (None, (160, 90)),
+            (Some(1), (128, 64)),
+            (Some(9), (160, 90)),
+        ] {
+            let mut g =
+                Grabber::open(src("two_videos.mkv"), "two_videos.mkv", no_interrupt()).unwrap();
+            g.pick_video(video);
+            let picture = g.grab(1.0, 160, 90, Crop::Full).unwrap();
+            assert_eq!((picture.width, picture.height), size, "{video:?}");
+        }
     }
 }

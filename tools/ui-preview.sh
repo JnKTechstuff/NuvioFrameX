@@ -14,7 +14,7 @@ data=crates/fp-media/tests/data
 
 home="$(mktemp -d)"
 # Fonts you installed yourself, such as the headset's Noto Sans CJK for
-# UI_LANGUAGE=ja or zh-CN, which the throwaway home would hide.
+# UI_LANGUAGE=ja, zh-CN or zh-TW, which the throwaway home would hide.
 if [ -d "$HOME/.local/share/fonts" ]; then
   mkdir -p "$home/.local/share"
   ln -s "$HOME/.local/share/fonts" "$home/.local/share/fonts"
@@ -434,6 +434,12 @@ frames 8
 panel keyboard keyboard-symbols
 click
 frames 3
+# Another language's, and one that offers characters for what is typed.
+keyboard fr
+panel keyboard keyboard-french
+keyboard zh-CN ni_hao 你好 你 拟 尼 呢 泥 妳 妮
+panel keyboard keyboard-suggestions
+keyboard en
 button secondary
 frames 3
 # The player.
@@ -458,7 +464,7 @@ panel bar player-bar-adjust
 adjust 1
 frames 8
 panel adjust adjust-position
-look -21 -3
+look -21 -12
 point bar 0.52 0.65
 frames 4
 shot player

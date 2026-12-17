@@ -4,6 +4,8 @@
   "de": "Videos in einem Ordner zeigen, wie weit Sie sie angesehen haben, mit einem Balken auf dem Bild und einem Haken, sobald sie gesehen sind: laut Ihrem Jellyfin-Server oder nach dem, was Sie auf dem Headset angesehen haben.",
   "es": "Los vídeos de una carpeta muestran hasta dónde los has visto, con una barra sobre la imagen, y una marca cuando ya los has visto: según tu servidor Jellyfin, o según lo que viste en el visor.",
   "fr": "Les vidéos d’un dossier montrent jusqu’où vous les avez regardées, par une barre sur l’image, et une coche une fois vues : d’après votre serveur Jellyfin, ou ce que vous avez regardé sur le casque.",
+  "pl": "Filmy w folderze pokazują, ile z nich obejrzano, jako pasek na obrazku, a obejrzane mają znacznik: według serwera Jellyfin lub tego, co oglądano na goglach.",
   "ja": "フォルダー内の映像に、どこまで見たかが画像上のバーで、見終わった映像にはチェックが表示されるようになりました。Jellyfin サーバーの記録、またはヘッドセットで見た記録に基づきます。",
-  "zh-CN": "文件夹中的视频会在图片上用进度条显示看到哪里，看完的会显示对勾：依据你的 Jellyfin 服务器的记录，或你在头显上的观看记录。"
+  "zh-CN": "文件夹中的视频会在图片上用进度条显示看到哪里，看完的会显示对勾：依据你的 Jellyfin 服务器的记录，或你在头显上的观看记录。",
+  "zh-TW": "資料夾中的影片會在圖片上以進度條顯示看到哪裡，看完後則顯示勾號：依據您的 Jellyfin 伺服器，或您在頭戴顯示器上觀看的記錄。"
 }

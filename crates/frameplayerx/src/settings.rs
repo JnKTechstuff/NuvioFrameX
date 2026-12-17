@@ -141,6 +141,9 @@ pub struct Settings {
     /// The interface's language, one of [`crate::i18n::LANGUAGES`]; none
     /// follows Steam's.
     pub language: Option<String>,
+    /// The on-screen keyboard's language, one of the same; none follows the
+    /// interface's.
+    pub keyboard: Option<String>,
     /// The time shows on a 24-hour clock (22:05), else a 12-hour one
     /// (10:05 PM).
     pub clock_24_hour: bool,
@@ -150,6 +153,9 @@ pub struct Settings {
     pub presets: Vec<Preset>,
     /// Show the real world around flat screens and the UI.
     pub passthrough: bool,
+    /// How much darker it looks while a flat video plays, 1 being black. It
+    /// dims as fast as the house lights go down.
+    pub room_dim: f32,
     pub screen_glow: ScreenGlow,
     /// A flat video's black bars are cropped off its screen.
     pub crop_bars: bool,
@@ -226,6 +232,9 @@ pub struct Settings {
     pub panel_offsets: PanelOffsets,
     /// How folders are ordered when browsing a source.
     pub browse_sort: fp_sources::EntrySort,
+    /// Pages of picture tiles (libraries, Watch history, feeds, playlists)
+    /// show a row per title, with its whole name, instead.
+    pub list_view: bool,
     /// Sources locked with a PIN: source id to the PIN's hash (see
     /// [`crate::pin`]). Left out of the file when empty.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -391,10 +400,12 @@ impl Default for Settings {
                 .unwrap_or("en")
                 .to_string(),
             language: None,
+            keyboard: None,
             clock_24_hour: false,
             default_view: ViewSettings::default(),
             presets: Vec::new(),
             passthrough: false,
+            room_dim: 0.0,
             screen_glow: ScreenGlow::default(),
             crop_bars: false,
             house_lights: HouseLights::default(),
@@ -436,6 +447,7 @@ impl Default for Settings {
             keyboard_mouse: crate::km_bindings::KeyboardMouseSettings::default(),
             panel_offsets: PanelOffsets::default(),
             browse_sort: fp_sources::EntrySort::default(),
+            list_view: false,
             source_pins: Default::default(),
             play_all_limits: Default::default(),
             queue_all_off: Default::default(),
@@ -545,6 +557,14 @@ impl Settings {
             .unwrap_or_else(|| crate::i18n::automatic().to_string())
     }
 
+    /// The on-screen keyboard's language: the one picked, else the
+    /// interface's.
+    pub fn keyboard_language(&self) -> String {
+        self.keyboard
+            .clone()
+            .unwrap_or_else(|| self.interface_language())
+    }
+
     /// Loads settings, falling back to defaults (and logging why) when the
     /// file is missing or unreadable.
     pub fn load(path: &Path) -> Settings {
@@ -559,6 +579,7 @@ impl Settings {
                         *crate::km_bindings::POINTER_SPEED_RANGE.start(),
                         *crate::km_bindings::POINTER_SPEED_RANGE.end(),
                     );
+                    s.room_dim = s.room_dim.clamp(0.0, 1.0);
                     s.house_lights.playing = s.house_lights.playing.clamp(0.0, 1.0);
                     s.house_lights.dim_secs = s
                         .house_lights
@@ -761,8 +782,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("fp-lights-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("settings.json");
-        std::fs::write(&path, r#"{"house_lights": {"playing": 2, "dim_secs": 0}}"#).unwrap();
+        std::fs::write(
+            &path,
+            r#"{"room_dim": 2, "house_lights": {"playing": 2, "dim_secs": 0}}"#,
+        )
+        .unwrap();
         let s = Settings::load(&path);
+        assert_eq!(s.room_dim, 1.0);
         assert_eq!(s.house_lights.playing, 1.0);
         assert_eq!(s.house_lights.dim_secs, *HOUSE_LIGHTS_DIM_SECS.start());
         // Saved before they existed: as the room was lit then.

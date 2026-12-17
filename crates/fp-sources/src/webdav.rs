@@ -177,6 +177,9 @@ impl Source for WebDavSource {
     }
 
     fn list(&self, location: Option<&str>) -> Result<Vec<Entry>> {
+        if location.is_none() {
+            self.client.ask_again();
+        }
         let url = with_trailing_slash(&self.current_url(location.unwrap_or(&self.root))?);
         let reply = self
             .client

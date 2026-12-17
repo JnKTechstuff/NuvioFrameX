@@ -4,6 +4,8 @@
   "de": "Mit Handtracking greift das Zeigen nicht mehr versehentlich den Bildschirm oder ein Panel: Nur der Griff eines Controllers bewegt etwas.",
   "es": "Con el seguimiento de manos, señalar ya no agarra por error la pantalla ni un panel: solo el agarre de un mando mueve las cosas.",
   "fr": "Avec le suivi des mains, pointer ne saisit plus par erreur l’écran ou un panneau : seule la poignée d’une manette déplace les éléments.",
+  "pl": "Przy śledzeniu dłoni wskazywanie nie chwyta już przez pomyłkę ekranu ani panelu: przesuwa je tylko uchwyt kontrolera.",
   "ja": "ハンドトラッキングで指さしても、誤ってスクリーンやパネルをつかまなくなりました。物を動かせるのはコントローラーのグリップだけです。",
-  "zh-CN": "使用手部追踪时，指向不会再误抓屏幕或面板：只有控制器的握把才能移动它们。"
+  "zh-CN": "使用手部追踪时，指向不会再误抓屏幕或面板：只有控制器的握把才能移动它们。",
+  "zh-TW": "使用手部追蹤時，指向動作不會再誤抓螢幕或面板：只有控制器的握持鍵才能移動它們。"
 }

@@ -4,6 +4,8 @@
   "de": "Die Ordner-Bibliothek eines Jellyfin-Servers, die Sie im Dashboard von Jellyfin einschalten, zeigt jetzt ihre Videos: Sie öffnet sich wie andere Netzwerkordner, Ordner für Ordner, so wie sie auf dem Server liegen.",
   "es": "La biblioteca Carpetas de un servidor Jellyfin, que se activa en el panel de control de Jellyfin, ya muestra sus vídeos: se abre como las demás carpetas de red, carpeta a carpeta, tal como están en el servidor.",
   "fr": "La bibliothèque Dossiers d’un serveur Jellyfin, à activer dans le tableau de bord de Jellyfin, affiche désormais ses vidéos : elle s’ouvre comme les autres dossiers réseau, dossier par dossier, tels qu’ils sont sur le serveur.",
+  "pl": "Biblioteka Foldery serwera Jellyfin, włączana w kokpicie Jellyfin, pokazuje teraz swoje filmy: otwiera się jak inne foldery sieciowe, folder po folderze, tak jak na serwerze.",
   "ja": "Jellyfin サーバーの「フォルダー」ライブラリ（Jellyfin のダッシュボードで有効にします）に映像が表示されるようになりました。ほかのネットワークフォルダーと同じように、サーバー上の構成のままフォルダーごとに開きます。",
-  "zh-CN": "Jellyfin 服务器的“文件夹”媒体库（在 Jellyfin 的控制台中开启）现在会显示其中的视频：它像其他网络文件夹一样按服务器上的结构逐个文件夹打开。"
+  "zh-CN": "Jellyfin 服务器的“文件夹”媒体库（在 Jellyfin 的控制台中开启）现在会显示其中的视频：它像其他网络文件夹一样按服务器上的结构逐个文件夹打开。",
+  "zh-TW": "在 Jellyfin 控制台中開啟的「資料夾」媒體庫，現在會顯示其影片：它會像其他網路資料夾一樣開啟，依伺服器上的結構一次瀏覽一個資料夾。"
 }

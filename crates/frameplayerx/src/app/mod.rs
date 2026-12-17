@@ -12,6 +12,7 @@ mod seek_preview;
 mod sources;
 mod subtitle_search;
 mod tasks;
+mod typing;
 
 use frame::{escape, key};
 use tasks::Job;
@@ -139,6 +140,10 @@ const VIDEO_TOAST_SECS: f32 = 3.0;
 const BAR_PX: [u32; 2] = [1400, 268];
 /// Metres per pixel of the control bar and of the picker on it.
 const BAR_M_PER_PX: f32 = 1.2 / 1400.0;
+/// The audio and subtitles picker's body in pixels: as wide as what the
+/// control bar holds (inside its margins, of points 1.25 pixels each), so
+/// that the picker can reach from end to end of it.
+const PICKER_PX: [u32; 2] = [BAR_PX[0] - 2 * ui::player::BAR_MARGIN as u32 * 5 / 4, 560];
 /// The performance overlay's quad layer (the panels' are their indices).
 const PERF_LAYER: u64 = 9;
 /// The panels with a strip of keys beside them that scroll their lists
@@ -263,6 +268,10 @@ pub struct App {
     head_pointer: hands_free::HeadPointer,
     evdev: Option<crate::evdev::EvdevReader>,
     injected_km: Vec<crate::evdev::KmEvent>,
+    /// Composes Chinese or Japanese typed on the on-screen keyboard.
+    ime: Option<crate::ime::Ime>,
+    /// One that couldn't start: its keyboard is the English one from then on.
+    ime_failed: Option<crate::ime::Method>,
     mouse: crate::mouse::MousePointer,
     km_controls: crate::mouse::KmControls,
     /// What the panels last heard of Settings › Controls › Hands-free
@@ -307,8 +316,9 @@ pub struct App {
     /// Where the aurora's floor is centred and which way its tiles run:
     /// where you stood and faced at the last recenter, level.
     surroundings: Option<(Vec3, Quat)>,
-    /// The aurora's house lights round the open video (see `lights_at`).
-    aurora_lights: f32,
+    /// The house lights of the aurora or your room round the open video (see
+    /// `lights_at`).
+    background_lights: f32,
     /// The flat screen as last drawn (see [`Renderer::screen_shape`]).
     screen_shape: Option<Vec3>,
     panel_drag: Option<PanelDrag>,
@@ -456,9 +466,9 @@ impl App {
             floating_panel([1600, 1000], 1.8, 1.25),
             growing_panel(BAR_PX, BAR_PX[0] as f32 * BAR_M_PER_PX, 1.25),
             floating_panel([900, 1020], 0.75, 1.25),
-            growing_panel([1200, 456], 1.0, 1.25),
+            growing_panel([1200, 540], 1.0, 1.25),
             // As fine as the bar it sits on, and growing with it.
-            growing_panel([850, 560], 850.0 * BAR_M_PER_PX, 1.25),
+            growing_panel(PICKER_PX, PICKER_PX[0] as f32 * BAR_M_PER_PX, 1.25),
             // As fine as the bar it stands in for.
             growing_panel([400, 100], 400.0 * BAR_M_PER_PX, 1.25),
             growing_panel([1100, 90], 1100.0 * BAR_M_PER_PX, 1.25),
@@ -512,6 +522,8 @@ impl App {
             head_pointer: hands_free::HeadPointer::default(),
             evdev: None,
             injected_km: Vec::new(),
+            ime: None,
+            ime_failed: None,
             mouse: crate::mouse::MousePointer::default(),
             km_controls: crate::mouse::KmControls::default(),
             hands_free_ui: false,
@@ -539,7 +551,7 @@ impl App {
             corner_hover: None,
             floor_shown: None,
             surroundings: None,
-            aurora_lights: 1.0,
+            background_lights: 1.0,
             screen_shape: None,
             panel_drag: None,
             adjust_hold: None,
@@ -726,6 +738,10 @@ impl App {
             for p in self.panels.iter_mut() {
                 ui::theme::set_fonts(&p.ctx);
             }
+        }
+        if self.settings.keyboard != self.saved.keyboard {
+            self.ui.keyboard.english = false;
+            self.ime_failed = None;
         }
         if self.settings.image_cache_mb != self.saved.image_cache_mb {
             self.services.images.set_limit(self.settings.image_cache_mb);

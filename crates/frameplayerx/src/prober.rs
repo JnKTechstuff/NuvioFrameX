@@ -1,6 +1,9 @@
 //! The library's metadata worker, implemented with FFmpeg through fp-media.
 
 use crate::services::Opener;
+use fp_core::format::{DetectedFormat, Evidence};
+use fp_core::halves::{self, Halves};
+use fp_core::{Projection, StereoLayout, VideoFormat};
 use fp_library::{MediaProber, ProbeInfo, RgbaImage, ThumbnailCrop};
 use fp_media::thumb::{Crop, Grabber};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -51,6 +54,15 @@ impl FfmpegProber {
         Grabber::open(src, location, self.busy.clone()).map_err(|e| self.err(e))
     }
 
+    /// Keeps `location` open for what is asked of it next.
+    fn keep(&self, location: &str, grabber: Grabber) {
+        *self
+            .open
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some((location.to_string(), grabber));
+    }
+
     /// `location` open for thumbnails: as its probe left it, or anew.
     fn take(&self, location: &str) -> fp_library::Result<Grabber> {
         let open = self
@@ -93,6 +105,50 @@ pub(crate) fn crop(crop: ThumbnailCrop) -> Crop {
     }
 }
 
+/// The format the picture of a video `length` seconds long shows, by a few
+/// of its keyframes. None when they don't tell, or when its metadata does.
+/// Of one whose metadata only says its eyes are side by side, whether they
+/// are YouTube's VR180 ones.
+pub(crate) fn format_by_picture(
+    grabber: &mut Grabber,
+    length: f64,
+) -> fp_media::Result<Option<DetectedFormat>> {
+    let info = grabber.info();
+    let hints = info.hints;
+    let Some((width, height)) = info
+        .video_stream()
+        // The eyes of these two aren't halves of the frame decoded here.
+        .filter(|v| !v.mvc && !v.mv_hevc)
+        .map(fp_media::StreamInfo::display_size)
+        .filter(|_| hints.projection.is_none() && length > 0.0)
+    else {
+        return Ok(None);
+    };
+    let mut halves = Halves::default();
+    for at in halves::POSITIONS {
+        let p = grabber.grab(at * length, halves::PICTURE, halves::PICTURE, Crop::Full)?;
+        halves.look(&p.pixels, p.width as usize, p.height as usize);
+        if hints.stereo.is_none() {
+            if let Some(format) = halves.format(width, height) {
+                return Ok(Some(DetectedFormat {
+                    format,
+                    evidence: Evidence::Picture,
+                }));
+            }
+        } else if let Some(vr180) = halves.youtube_vr180() {
+            return Ok(vr180.then(|| DetectedFormat {
+                format: VideoFormat {
+                    eyes_swapped: hints.eyes_swapped,
+                    ..VideoFormat::new(Projection::EQUIRECT_180, StereoLayout::SideBySide)
+                },
+                // The file's own word on the eyes, completed.
+                evidence: Evidence::Metadata,
+            }));
+        }
+    }
+    Ok(None)
+}
+
 impl MediaProber for FfmpegProber {
     fn probe(&self, location: &str) -> fp_library::Result<ProbeInfo> {
         self.check()?;
@@ -107,11 +163,17 @@ impl MediaProber for FfmpegProber {
             video_codec: v.map(|v| v.codec.clone()),
             hints: info.hints,
         };
-        *self
-            .open
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((location.to_string(), g));
+        self.keep(location, g);
         Ok(probed)
+    }
+
+    fn format_by_picture(&self, location: &str) -> fp_library::Result<Option<DetectedFormat>> {
+        self.check()?;
+        let mut g = self.take(location)?;
+        let length = g.info().duration;
+        let format = format_by_picture(&mut g, length).map_err(|e| self.err(e))?;
+        self.keep(location, g);
+        Ok(format)
     }
 
     fn thumbnail(

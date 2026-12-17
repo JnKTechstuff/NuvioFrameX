@@ -4,6 +4,8 @@
   "de": "Ist eine Bluetooth- oder USB-Tastatur verbunden, erscheint unter einem Textfeld, in das Sie tippen, jetzt die Schaltfläche „Tastatur zeigen“, die die Bildschirmtastatur trotzdem einblendet, etwa um eine PIN mit den Controllern einzugeben, wenn die Tastatur außer Reichweite ist.",
   "es": "Con un teclado Bluetooth o USB conectado, ahora aparece un botón Mostrar teclado bajo el campo de texto en el que escribes, para abrir igualmente el teclado en pantalla, por ejemplo para introducir un PIN con los mandos cuando el teclado no está a mano.",
   "fr": "Avec un clavier Bluetooth ou USB connecté, un bouton « Afficher le clavier » apparaît désormais sous le champ de texte où vous tapez, pour ouvrir quand même le clavier à l’écran, par exemple pour saisir un code PIN avec les manettes quand le clavier est hors de portée.",
+  "pl": "Gdy podłączona jest klawiatura Bluetooth lub USB, pod polem tekstowym, w którym piszesz, jest teraz przycisk Pokaż klawiaturę. Wywołuje on klawiaturę ekranową, na przykład aby wpisać kod PIN kontrolerami, gdy klawiatura jest poza zasięgiem.",
   "ja": "Bluetooth または USB キーボードが接続されているとき、入力中のテキスト欄の下に「キーボードを表示」ボタンが出るようになり、手の届かない所にキーボードがあってもコントローラーで PIN を入力するなど、画面キーボードを表示できます。",
-  "zh-CN": "连接了蓝牙或 USB 键盘时，正在输入的文本框下方现在会出现“显示键盘”按钮，可照样调出屏幕键盘，例如在键盘不在手边时用控制器输入 PIN。"
+  "zh-CN": "连接了蓝牙或 USB 键盘时，正在输入的文本框下方现在会出现“显示键盘”按钮，可照样调出屏幕键盘，例如在键盘不在手边时用控制器输入 PIN。",
+  "zh-TW": "連接藍牙或 USB 鍵盤時，您正在輸入的文字欄位下方現在會有「顯示鍵盤」按鈕，仍可叫出螢幕鍵盤，例如在搆不到鍵盤時，用控制器輸入 PIN 碼。"
 }

@@ -383,6 +383,10 @@ impl Source for SftpSource {
     }
 
     fn list(&self, location: Option<&str>) -> Result<Vec<Entry>> {
+        #[cfg(feature = "sftp")]
+        if location.is_none() {
+            self.sessions.sign_in.ask_again();
+        }
         let segments = self.segments(location)?;
         let mut out = Vec::new();
         for item in self.list_dir(&segments)? {
@@ -509,6 +513,8 @@ mod imp {
     use crate::cache::{CacheOptions, CachedSource, RangeFetch};
     use crate::config::SftpConfig;
     use crate::error::{Error, Result};
+    use crate::sign_in::SignIn;
+    use crate::spread::{EXTRA_CONNECTIONS, Spread};
     use fp_core::source::{ByteSource, NetCounters};
     use fp_core::sync::lock;
     use russh::client::{self, Handle};
@@ -629,6 +635,7 @@ mod imp {
     pub(super) struct Sessions {
         config: Arc<Mutex<SftpConfig>>,
         changed: Arc<AtomicBool>,
+        pub(super) sign_in: SignIn,
         current: Mutex<Option<Arc<Session>>>,
     }
 
@@ -637,6 +644,7 @@ mod imp {
             Sessions {
                 config,
                 changed,
+                sign_in: SignIn::default(),
                 current: Mutex::new(None),
             }
         }
@@ -647,7 +655,18 @@ mod imp {
             if let Some(s) = &*current {
                 return Ok(s.clone());
             }
-            let session = Arc::new(run(self.connect())?);
+            let url = {
+                let config = lock(&self.config);
+                sftp_url(&config.host, config.port, &config.path)
+            };
+            let _turn = self.sign_in.begin(&url)?;
+            let session = run(self.connect());
+            match &session {
+                Ok(_) => self.sign_in.accepted(),
+                Err(Error::SignInRefused(_)) => self.sign_in.stop(),
+                Err(_) => {}
+            }
+            let session = Arc::new(session?);
             *current = Some(session.clone());
             Ok(session)
         }
@@ -767,7 +786,7 @@ mod imp {
                     .success();
             }
             if !signed_in {
-                return Err(Error::Auth(url));
+                return Err(Error::SignInRefused(url));
             }
             let channel = ssh.channel_open_session().await.map_err(ssh_err)?;
             channel
@@ -877,36 +896,14 @@ mod imp {
 
         /// Opens a file for reading on the current session.
         fn open_file(&self, segments: &[String]) -> Result<OpenFile> {
-            self.with_session(|s| {
-                let path = s.path(segments);
-                run(async {
-                    let handle = s
-                        .sftp
-                        .open(path.clone(), OpenFlags::READ, FileAttributes::default())
-                        .await
-                        .map_err(|e| map_err(e, &path))?
-                        .handle;
-                    let size = match s.sftp.fstat(handle.clone()).await {
-                        Ok(a) => a.attrs.size,
-                        Err(e) => {
-                            let _ = s.sftp.close(handle).await;
-                            return Err(map_err(e, &path));
-                        }
-                    };
-                    let Some(size) = size else {
-                        let _ = s.sftp.close(handle).await;
-                        return Err(Error::Sftp(format!("{path}: the server gives no size")));
-                    };
-                    Ok(OpenFile {
-                        handle: Arc::new(FileHandle {
-                            session: s.clone(),
-                            handle,
-                        }),
-                        size,
-                        generation: 0,
-                    })
-                })
-            })
+            self.with_session(|s| OpenFile::open(s, segments))
+        }
+
+        /// Opens a file for reading on a connection of its own, signed in to
+        /// as the source's was.
+        fn open_apart(&self, segments: &[String], url: &str) -> Result<OpenFile> {
+            let _turn = self.sign_in.begin(url)?;
+            OpenFile::open(&Arc::new(run(self.connect())?), segments)
         }
 
         /// The path the server resolves `segments` to, links followed.
@@ -975,6 +972,11 @@ mod imp {
                 segments: segments.to_vec(),
                 size: open.size,
                 open: Mutex::new(open),
+                spread: Spread::new(if lock(&self.sessions.config).parallel_downloads {
+                    EXTRA_CONNECTIONS
+                } else {
+                    0
+                }),
                 url,
                 net: net.clone(),
             };
@@ -983,7 +985,7 @@ mod imp {
             }
             Ok(Arc::new(CachedSource::counted(
                 fetcher,
-                &CacheOptions::default(),
+                &CacheOptions::overlapping(),
                 net,
             )))
         }
@@ -1015,6 +1017,37 @@ mod imp {
     }
 
     impl OpenFile {
+        fn open(s: &Arc<Session>, segments: &[String]) -> Result<OpenFile> {
+            let path = s.path(segments);
+            run(async {
+                let handle = s
+                    .sftp
+                    .open(path.clone(), OpenFlags::READ, FileAttributes::default())
+                    .await
+                    .map_err(|e| map_err(e, &path))?
+                    .handle;
+                let size = match s.sftp.fstat(handle.clone()).await {
+                    Ok(a) => a.attrs.size,
+                    Err(e) => {
+                        let _ = s.sftp.close(handle).await;
+                        return Err(map_err(e, &path));
+                    }
+                };
+                let Some(size) = size else {
+                    let _ = s.sftp.close(handle).await;
+                    return Err(Error::Sftp(format!("{path}: the server gives no size")));
+                };
+                Ok(OpenFile {
+                    handle: Arc::new(FileHandle {
+                        session: s.clone(),
+                        handle,
+                    }),
+                    size,
+                    generation: 0,
+                })
+            })
+        }
+
         /// Reads `len` bytes at `offset` as reads of the session's size, up
         /// to [`IN_FLIGHT`] at once; fewer bytes only at the end of the file.
         fn read(&self, offset: u64, len: usize, url: &str) -> Result<Vec<u8>> {
@@ -1084,7 +1117,9 @@ mod imp {
     struct SftpFetcher {
         sessions: Arc<Sessions>,
         segments: Vec<String>,
+        /// On the source's connection.
         open: Mutex<OpenFile>,
+        spread: Spread<OpenFile>,
         size: u64,
         url: String,
         net: Arc<NetCounters>,
@@ -1105,10 +1140,9 @@ mod imp {
             *open = fresh.clone();
             Ok(fresh)
         }
-    }
 
-    impl RangeFetch for SftpFetcher {
-        fn fetch(&self, offset: u64, len: usize) -> io::Result<Vec<u8>> {
+        /// Reads on the source's connection.
+        fn read(&self, offset: u64, len: usize) -> Result<Vec<u8>> {
             let open = lock(&self.open).clone();
             match open.read(offset, len, &self.url) {
                 Ok(data) => Ok(data),
@@ -1118,13 +1152,30 @@ mod imp {
                     // again, once.
                     log::warn!("{e} at {offset}; reconnecting");
                     let fresh = self.reopen(&open)?;
-                    Ok(fresh.read(offset, len, &self.url)?)
+                    fresh.read(offset, len, &self.url)
                 }
             }
+        }
+    }
+
+    impl RangeFetch for SftpFetcher {
+        fn fetch(&self, offset: u64, len: usize) -> io::Result<Vec<u8>> {
+            if !self.net.playing() {
+                return Ok(self.read(offset, len)?);
+            }
+            Ok(self.spread.read(
+                || self.sessions.open_apart(&self.segments, &self.url),
+                |own| own.read(offset, len, &self.url),
+                || self.read(offset, len),
+            )?)
         }
 
         fn size(&self) -> Option<u64> {
             Some(self.size)
+        }
+
+        fn overlaps(&self) -> bool {
+            true
         }
 
         fn describe(&self) -> String {
@@ -1153,6 +1204,7 @@ mod tests {
             key_file: None,
             key_passphrase: String::new(),
             host_key: None,
+            parallel_downloads: true,
         })
         .unwrap();
         // All of it, so neither the user nor the password is in it.
@@ -1298,6 +1350,7 @@ mod server_tests {
     use std::io::{Read, Seek, SeekFrom};
     use std::path::{Path, PathBuf};
     use std::result::Result;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
     fn random<const N: usize>() -> [u8; N] {
@@ -1321,6 +1374,8 @@ mod server_tests {
         user: String,
         password: String,
         key: Option<PublicKey>,
+        /// Passwords tried.
+        tries: Arc<AtomicUsize>,
     }
 
     struct Ssh {
@@ -1333,6 +1388,7 @@ mod server_tests {
         type Error = russh::Error;
 
         async fn auth_password(&mut self, user: &str, password: &str) -> Result<Auth, Self::Error> {
+            self.accepts.tries.fetch_add(1, Ordering::Relaxed);
             Ok(
                 if user == self.accepts.user && password == self.accepts.password {
                     Auth::Accept
@@ -1604,6 +1660,7 @@ mod server_tests {
             key_file: None,
             key_passphrase: String::new(),
             host_key: None,
+            parallel_downloads: true,
         }
     }
 
@@ -1642,6 +1699,51 @@ mod server_tests {
             user: "viewer".into(),
             password: password.into(),
             key,
+            tries: Arc::default(),
+        }
+    }
+
+    #[test]
+    fn a_playing_video_is_read_over_connections_of_its_own_unless_turned_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let video: Vec<u8> = (0..40_000_000u32)
+            .map(|i| (i * 7 + i / 251) as u8)
+            .collect();
+        std::fs::write(dir.path().join("clip.mp4"), &video).unwrap();
+        for (parallel, playing, own) in [
+            (true, true, 1..=3),
+            (true, false, 0..=0),
+            (false, true, 0..=0),
+        ] {
+            let password = new_password();
+            let accepts = accepts(&password, None);
+            let server = serve(dir.path(), accepts.clone());
+            let source = SftpSource::new(&SftpConfig {
+                parallel_downloads: parallel,
+                ..config(&server, "", "viewer", &password)
+            })
+            .unwrap();
+            let file = source
+                .open(&source.list(None).unwrap()[0].location)
+                .unwrap();
+            if playing {
+                file.net().unwrap().set_playing();
+            }
+            let mut read = Vec::new();
+            let mut buf = vec![0; 300_000];
+            loop {
+                let n = file.read_at(read.len() as u64, &mut buf).unwrap();
+                if n == 0 {
+                    break;
+                }
+                read.extend_from_slice(&buf[..n]);
+            }
+            assert!(read == video, "switch {parallel}, playing {playing}");
+            let opened = accepts.tries.load(Ordering::SeqCst) - 1;
+            assert!(
+                own.contains(&opened),
+                "switch {parallel}, playing {playing}: {opened} more connections"
+            );
         }
     }
 
@@ -1723,11 +1825,27 @@ mod server_tests {
     }
 
     #[test]
-    fn a_wrong_password_is_refused() {
+    fn a_wrong_password_is_tried_once_each_time_the_source_is_opened() {
         let (dir, _) = home();
-        let server = serve(dir.path(), accepts(&new_password(), None));
+        let accepts = accepts(&new_password(), None);
+        let tries = accepts.tries.clone();
+        let server = serve(dir.path(), accepts);
         let source = SftpSource::new(&config(&server, "", "viewer", &new_password())).unwrap();
-        assert!(matches!(source.list(None), Err(Error::Auth(_))));
+        let refused = |r: crate::Result<Vec<Entry>>| {
+            assert!(matches!(r, Err(Error::SignInRefused(_))), "{r:?}");
+        };
+        let clip = source.location(&["Clip_180_LR.mp4".to_string()], false);
+        let shows = source.location(&["Shows".to_string()], true);
+        std::thread::scope(|s| {
+            for _ in 0..4 {
+                s.spawn(|| refused(source.list(Some(&shows))));
+                s.spawn(|| assert!(source.open(&clip).is_err()));
+            }
+        });
+        assert_eq!(tries.load(Ordering::Relaxed), 1);
+        refused(source.list(None));
+        refused(source.list(Some(&shows)));
+        assert_eq!(tries.load(Ordering::Relaxed), 2);
     }
 
     /// `key` as an unencrypted PuTTY v3 file, MAC included.
@@ -1817,7 +1935,7 @@ mod server_tests {
         )
         .unwrap();
         let source = SftpSource::new(&key_config(&server, &other)).unwrap();
-        assert!(matches!(source.list(None), Err(Error::Auth(_))));
+        assert!(matches!(source.list(None), Err(Error::SignInRefused(_))));
     }
 
     #[test]

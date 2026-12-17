@@ -272,7 +272,7 @@ mod tests {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../fp-media/tests/data/styled.ass");
         let source = fp_core::source::FileSource::open(&path).unwrap();
-        let subs = fp_media::subtitle::load_file(Arc::new(source), "styled.ass").unwrap();
+        let subs = fp_media::subtitle::load_file(Arc::new(source), "styled.ass", None).unwrap();
         let inter = Font {
             name: "Inter-Regular.ttf".into(),
             data: crate::ui::theme::INTER_REGULAR.to_vec(),

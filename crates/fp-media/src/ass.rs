@@ -352,7 +352,12 @@ mod tests {
     fn styled() -> AssRenderer {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
         let path = dir.join("tests/data/styled.ass");
-        let subs = load_file(Arc::new(FileSource::open(&path).unwrap()), "styled.ass").unwrap();
+        let subs = load_file(
+            Arc::new(FileSource::open(&path).unwrap()),
+            "styled.ass",
+            None,
+        )
+        .unwrap();
         let inter = Font {
             name: "Inter-Regular.ttf".into(),
             data: std::fs::read(dir.join("../frameplayerx/assets/fonts/Inter-Regular.ttf"))

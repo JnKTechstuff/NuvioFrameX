@@ -4,6 +4,8 @@
   "de": "In MP4-Dateien enthaltene Untertitel werden jetzt angezeigt; bisher erschien nach der Auswahl nichts.",
   "es": "Los subtítulos incluidos en archivos MP4 ahora se muestran; antes, al elegirlos no aparecía nada.",
   "fr": "Les sous-titres intégrés aux fichiers MP4 s’affichent désormais ; auparavant, les choisir n’affichait rien.",
+  "pl": "Napisy zapisane w plikach MP4 są teraz widoczne; wcześniej ich wybranie nic nie dawało.",
   "ja": "MP4 ファイルに含まれる字幕が表示されるようになりました。これまでは選択しても何も表示されませんでした。",
-  "zh-CN": "MP4 文件内的字幕现在可以显示了；以前选择后不会显示任何内容。"
+  "zh-CN": "MP4 文件内的字幕现在可以显示了；以前选择后不会显示任何内容。",
+  "zh-TW": "儲存在 MP4 檔案中的字幕現在會顯示；以前選擇後不會出現任何字幕。"
 }

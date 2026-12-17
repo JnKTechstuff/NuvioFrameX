@@ -4,7 +4,7 @@ use crate::bluray::Title;
 use crate::decode::Packet;
 use crate::io::IoContext;
 use crate::nal::{NalReader, Packing};
-use crate::second_view::{BASE_PID, SECOND_PID, SecondView};
+use crate::second_view::{BASE_PID, ENHANCEMENT_PID, SECOND_PID, SecondView};
 use crate::{Result, check};
 use fp_core::ByteSource;
 use fp_ffmpeg_sys as ff;
@@ -52,6 +52,8 @@ pub struct Input {
     pair: Option<Pair>,
     /// A Blu-ray title, of which this input reads the first clip itself.
     title: Option<Box<Playing>>,
+    /// The video stream being played, once chosen ([`Input::play_video`]).
+    video: Option<usize>,
     unlisted: Unlisted,
 }
 
@@ -233,12 +235,14 @@ impl Input {
                 deinterlace: None,
                 pair: None,
                 title: None,
+                video: None,
                 unlisted: Unlisted::default(),
             };
             check(
                 ff::avformat_find_stream_info(fmt, std::ptr::null_mut()),
                 "find stream info",
             )?;
+            input.find_wmv_length()?;
             // MPEG-TS streams appear while probing.
             input.pair_views(src);
             input.origin = input.timeline_start();
@@ -306,6 +310,50 @@ impl Input {
             .unwrap_or(0.0)
     }
 
+    /// Finds a Windows Media file's length from its last packets when its
+    /// header doesn't say: a recording never finished, or a download cut
+    /// short, whose header is about the whole file. FFmpeg then gives none,
+    /// or a guess from the bit rate.
+    fn find_wmv_length(&mut self) -> Result<()> {
+        // SAFETY: fmt is open, with a demuxer and our IO context.
+        let (fmt, wmv, seekable) = unsafe {
+            let fmt = &*self.fmt;
+            let name = CStr::from_ptr((*fmt.iformat).name);
+            (fmt, name == c"asf", (*fmt.pb).seekable != 0)
+        };
+        let known =
+            fmt.duration > 0 && fmt.duration_estimation_method != ff::AVFMT_DURATION_FROM_BITRATE;
+        if !wmv || !seekable || known {
+            return Ok(());
+        }
+        // Past the end of any file, so the seek lands on its last keyframe.
+        const FAR: f64 = 1e9;
+        let mut end: f64 = 0.0;
+        if self.seek_file(FAR).is_ok() {
+            let mut pkt = Packet::new();
+            while matches!(self.demux(pkt.as_ptr()), Ok(true)) {
+                // SAFETY: a packet just read, of a stream of this input.
+                let (p, tb) = unsafe {
+                    let p = &*pkt.as_ptr();
+                    (
+                        p,
+                        crate::q2d((*self.streams()[pkt.stream_index()]).time_base),
+                    )
+                };
+                if p.pts != ff::AV_NOPTS_VALUE {
+                    end = end.max((p.pts + p.duration.max(0)) as f64 * tb);
+                }
+                pkt.unref();
+            }
+        }
+        let length = end - self.timeline_start();
+        if length > 0.0 {
+            // SAFETY: as above; FFmpeg leaves the field to its callers.
+            unsafe { (*self.fmt).duration = (length * ff::AV_TIME_BASE as f64) as i64 };
+        }
+        self.seek_file(0.0)
+    }
+
     /// Pairs Blu-ray's base view (PID 0x1011) with its second view (0x1012)
     /// when both are H.264 streams and the second holds MVC.
     fn pair_views(&mut self, src: Arc<dyn ByteSource>) {
@@ -327,10 +375,45 @@ impl Input {
         self.pair = Some(Pair { base, second, view });
     }
 
-    /// Stream `index` is a part of another (the second view of 3D Blu-ray),
-    /// not one to show or choose.
+    /// Stream `index` is a part of another (the second view of 3D Blu-ray,
+    /// Dolby Vision's enhancement layer), not one to show or choose.
     pub(crate) fn hidden(&self, index: usize) -> bool {
-        self.pair.as_ref().is_some_and(|p| p.second == index)
+        self.pair.as_ref().is_some_and(|p| p.second == index) || self.enhances(index)
+    }
+
+    /// Whether stream `index` is the enhancement layer of dual-layer Dolby
+    /// Vision: its configuration says so, or on Blu-ray, which has none, its
+    /// PID beside the film's.
+    fn enhances(&self, index: usize) -> bool {
+        // SAFETY: streams and their parameters are valid while open.
+        let hevc = |st: *mut ff::AVStream| unsafe {
+            let (st, par) = (&*st, &*(*st).codecpar);
+            (par.codec_id == ff::AV_CODEC_ID_HEVC).then_some((st.id, par))
+        };
+        let Some((pid, par)) = self.streams().get(index).and_then(|&st| hevc(st)) else {
+            return false;
+        };
+        crate::dovi::enhancement_layer(par)
+            || pid == ENHANCEMENT_PID
+                && self
+                    .streams()
+                    .iter()
+                    .filter_map(|&st| hevc(st))
+                    .any(|(pid, _)| pid == BASE_PID)
+    }
+
+    /// Plays video stream `index`: FFmpeg skips the file's others, which an
+    /// MP4 would otherwise be read for too.
+    pub(crate) fn play_video(&mut self, index: usize) {
+        self.video = Some(index);
+        for (i, &st) in self.streams().iter().enumerate() {
+            // SAFETY: streams and their parameters are valid while open.
+            unsafe {
+                if i != index && (*(*st).codecpar).codec_type == ff::AVMEDIA_TYPE_VIDEO {
+                    (*st).discard = ff::AVDISCARD_ALL;
+                }
+            }
+        }
     }
 
     /// Reads up to the second packet of each H.264 and HEVC video stream,
@@ -865,7 +948,9 @@ impl Input {
     /// With the views paired, the base view's: FFmpeg would seek by the
     /// first video stream, the discarded second view.
     fn seek_stream(&mut self, ts: i64) -> (c_int, i64) {
-        let Some(p) = &mut self.pair else {
+        let video = self.video;
+        let playing = |p: &&mut Pair| video.is_none_or(|v| v == p.base);
+        let Some(p) = self.pair.as_mut().filter(playing) else {
             return (-1, ts);
         };
         p.view.seek();
@@ -923,8 +1008,10 @@ impl Input {
             };
             if ts != ff::AV_NOPTS_VALUE && ts >= out_time {
                 // Past the play item: on to the next once its video is.
-                let video =
-                    Some(p.stream_index as usize) == self.best_stream(ff::AVMEDIA_TYPE_VIDEO);
+                let playing = self
+                    .video
+                    .or_else(|| self.best_stream(ff::AVMEDIA_TYPE_VIDEO));
+                let video = Some(p.stream_index as usize) == playing;
                 // SAFETY: as above.
                 unsafe { ff::av_packet_unref(pkt) };
                 if video && !self.next_clip()? {
@@ -1175,5 +1262,26 @@ mod tests {
             !after.contains(&all[0]) && !after.contains(&all[1]),
             "{after:?}"
         );
+    }
+
+    #[test]
+    fn only_the_video_track_playing_is_read() {
+        for file in ["two_videos.mkv", "two_videos.mp4"] {
+            for video in [0, 1] {
+                let (mut input, _) = open_counted(file);
+                input.play_video(video);
+                // Back to the start: opening read some of both.
+                input.seek(0.0).unwrap();
+                let mut read = [0; 3];
+                let mut pkt = Packet::new();
+                while input.read(pkt.as_ptr()).unwrap() {
+                    read[pkt.stream_index()] += 1;
+                    pkt.unref();
+                }
+                assert_eq!(read[video], 20, "{file}: its 20 pictures");
+                assert_eq!(read[1 - video], 0, "{file}: not the other's");
+                assert!(read[2] > 0, "{file}: the sound");
+            }
+        }
     }
 }

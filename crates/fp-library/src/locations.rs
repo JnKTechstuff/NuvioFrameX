@@ -234,6 +234,7 @@ mod tests {
             .set_tracks(
                 id,
                 &PickedTracks {
+                    video: Some(0),
                     audio: Some(2),
                     subtitles: Some(PickedSubtitles::File(format!("{OLD}movie.srt"))),
                     timing: vec![

@@ -36,6 +36,7 @@ pub(crate) mod nal;
 pub mod player;
 pub(crate) mod second_view;
 pub mod subtitle;
+pub(crate) mod subtitle_text;
 pub mod thumb;
 #[cfg(test)]
 pub(crate) mod ts_fixture;

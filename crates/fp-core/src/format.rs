@@ -115,7 +115,8 @@ pub struct VideoFormat {
     pub eyes_swapped: bool,
     /// A passthrough video carrying its own see-through mask (`_ALPHA`):
     /// each eye's mask, scaled to [`ALPHA_PACK_SCALE`], sits in the red
-    /// channel outside the fisheye circles of a side-by-side frame.
+    /// channel outside the fisheye circles of a side-by-side frame. Some
+    /// hold a second layer in the blue one (SLR's layered passthrough).
     #[serde(default)]
     pub alpha_packed: bool,
     /// Whether the viewer says the video is interlaced, to deinterlace it;
@@ -201,6 +202,9 @@ pub enum Evidence {
     Metadata,
     /// Tokens in the file name.
     FileName,
+    /// The picture: whether the frame's halves show the same scene
+    /// ([`crate::halves`]).
+    Picture,
     /// Guessed from the frame aspect ratio.
     AspectRatio,
     /// Nothing known: plain flat 2D.
@@ -214,6 +218,7 @@ impl Evidence {
             Evidence::User => "your choice",
             Evidence::Metadata => "from file metadata",
             Evidence::FileName => "from the file name",
+            Evidence::Picture => "from the picture",
             Evidence::AspectRatio => "guessed from the shape",
             Evidence::Default => "default",
         }
@@ -361,6 +366,11 @@ pub fn detect_from_name(name: &str) -> Option<VideoFormat> {
     })
 }
 
+/// Whether a frame has the shape of YouTube's 3:2 cubemap (EAC).
+pub(crate) fn cubemap_shape(width: u32, height: u32) -> bool {
+    (width as f32 / height as f32 - 1.5).abs() < 0.02 && width >= 2560
+}
+
 /// Guesses a format from the frame size, as shown, when nothing else is
 /// known. Only confident cases: 2:1 is mono 360 or (from 4K up) stereo
 /// 180, a big 1:1 frame is 360 top/bottom, and a movie's shape (4:3 to
@@ -374,7 +384,7 @@ pub fn guess_from_aspect(width: u32, height: u32) -> Option<VideoFormat> {
     }
     let ar = width as f32 / height as f32;
     let near = |target: f32, tolerance: f32| (ar - target).abs() < tolerance;
-    let cubemap = near(1.5, 0.02) && width >= 2560;
+    let cubemap = cubemap_shape(width, height);
     let movie = (1.25..1.9).contains(&ar) || (2.1..2.8).contains(&ar);
     let portrait = (0.44..0.49).contains(&ar) || (0.52..0.81).contains(&ar);
     if (movie && !cubemap) || portrait {
@@ -422,6 +432,30 @@ pub struct ContainerHints {
     pub eyes_swapped: bool,
 }
 
+impl ContainerHints {
+    /// These hints, with the projection of `known`, a format found out
+    /// before, where the file only says how its eyes are packed.
+    pub fn with_projection_of(mut self, known: &VideoFormat) -> ContainerHints {
+        let same_packing = self.stereo.is_some_and(|s| {
+            (s.is_side_by_side() && known.stereo.is_side_by_side())
+                || (s.is_top_bottom() && known.stereo.is_top_bottom())
+        });
+        if self.projection.is_none() && same_packing && known.projection != Projection::Flat {
+            self.projection = Some(known.projection);
+        }
+        self
+    }
+
+    /// Whether the file says its eyes are side by side and neither it nor its
+    /// `name` says of what, so it is taken to be a film. YouTube's VR180
+    /// videos lose their projection when a download is put together.
+    pub fn may_be_vr180(&self, name: &str) -> bool {
+        self.projection.is_none()
+            && self.stereo.is_some_and(|s| s.is_side_by_side())
+            && detect_from_name(name).is_none()
+    }
+}
+
 /// For flat screens, refines generic SideBySide or TopBottom into HalfSideBySide
 /// or HalfTopBottom if the frame aspect ratio indicates squeezed 3D (e.g. 16:9
 /// container) rather than full-resolution 3D (32:9 or 8:9), unless the file
@@ -445,8 +479,9 @@ fn refine_flat_stereo(format: &mut VideoFormat, name: &str, width: u32, height: 
     }
 }
 
-/// Combines every source of evidence. `user` wins, then container metadata,
-/// then the file name, then the aspect ratio.
+/// Combines the evidence that needs no decoding. `user` wins, then container
+/// metadata, then the file name, then the aspect ratio. A guess from the
+/// last can be bettered by the picture ([`crate::halves`]).
 pub fn resolve(
     user: Option<VideoFormat>,
     hints: ContainerHints,
@@ -773,6 +808,34 @@ mod tests {
         assert_eq!(guess_from_aspect(3072, 2048), None);
         assert_eq!(guess_from_aspect(1080, 1080), None);
         assert_eq!(guess_from_aspect(0, 0), None);
+    }
+
+    #[test]
+    fn a_projection_found_before_completes_the_files_hints() {
+        let side_by_side = ContainerHints {
+            stereo: Some(S::SideBySide),
+            eyes_swapped: true,
+            ..Default::default()
+        };
+        assert!(side_by_side.may_be_vr180("Temple.webm"));
+        assert!(!side_by_side.may_be_vr180("Temple VR180.webm"));
+        assert!(!ContainerHints::default().may_be_vr180("Temple.webm"));
+        let format = |known: VideoFormat| {
+            let hints = side_by_side.with_projection_of(&known);
+            let d = resolve(None, hints, "Temple.webm", 3840, 2048);
+            assert_eq!(d.evidence, Evidence::Metadata);
+            assert!(d.format.eyes_swapped);
+            (d.format.projection, d.format.stereo)
+        };
+        let vr180 = (P::EQUIRECT_180, S::SideBySide);
+        assert_eq!(format(VideoFormat::new(vr180.0, vr180.1)), vr180);
+        // Nothing to add from a film, or from eyes packed another way.
+        let film = (P::Flat, S::HalfSideBySide);
+        assert_eq!(format(VideoFormat::new(film.0, film.1)), film);
+        assert_eq!(
+            format(VideoFormat::new(P::EQUIRECT_360, S::TopBottom)),
+            film
+        );
     }
 
     #[test]

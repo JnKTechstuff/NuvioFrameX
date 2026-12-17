@@ -193,6 +193,7 @@ mod tests {
             credentials: None,
             insecure_tls: false,
             parallel_downloads: false,
+            folders_library: false,
             max_height: None,
             access_token: Some("source-token".into()),
             user_id: Some("user".into()),

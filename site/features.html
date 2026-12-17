@@ -16,7 +16,7 @@
   <meta property="og:image" content="https://frameplayerx.org.uk/media/og.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="FramePlayerX's playback controls over a 180° beach video">
+  <meta property="og:image:alt" content="FramePlayerX's control bar over a 360° ride through the Alps, with a cow beside the road">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="preload" href="/fonts/Inter-Regular.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="preload" href="/fonts/Inter-Bold.ttf" as="font" type="font/ttf" crossorigin>
@@ -55,13 +55,20 @@
     </div>
 
     <section class="section band" aria-labelledby="cinema-title">
-      <div class="wrap split">
-        <figure class="split-media">
-          <img src="/media/cinema.webp" alt="The Luxe cinema in FramePlayerX from the sixth row, with a beach at sunset on its wide screen, neon lights by the exits and rows of leather recliners" width="1650" height="1045" decoding="async">
-        </figure>
-        <div class="split-copy">
+      <div class="wrap">
+        <div class="section-head">
           <h2 id="cinema-title">Cinema</h2>
           <p>Watch flat videos in a full-size cinema instead of on a floating screen: the Classic, a stadium hall with red velvet seats, or the Luxe, an open room with neon lights and leather recliners. Pick your row and how much the screen curves around you, and the house lights dim as the film starts, as far and as slowly as you like, and come up when you pause.</p>
+        </div>
+        <div class="tour">
+          <figure>
+            <img src="/media/cinema.webp" alt="A cinema in FramePlayerX: rows of brown leather recliners, neon lights along the dark walls, and golden dunes on the wide screen" width="1650" height="1045" decoding="async">
+            <figcaption><strong>The Luxe</strong></figcaption>
+          </figure>
+          <figure>
+            <img src="/media/cinema-classic.webp" alt="A cinema in FramePlayerX: rows of red velvet seats, wall lamps between wooden fins, and a film about a sheep on the screen" width="1650" height="1045" decoding="async">
+            <figcaption><strong>The Classic</strong></figcaption>
+          </figure>
         </div>
       </div>
     </section>
@@ -69,10 +76,13 @@
     <section class="section" aria-labelledby="playback-title">
       <div class="wrap">
         <h2 id="playback-title">Playback</h2>
+        <figure class="wide">
+          <img src="/media/player.webp" alt="FramePlayerX's control bar floating over a 360° ride through the Alps, with cows grazing beside the road; it says the headset's hardware decodes the video" width="1650" height="1045" loading="lazy" decoding="async">
+        </figure>
         <div class="ruled">
           <div>
             <h3>Video formats</h3>
-            <p>Flat, 180°, 360° and fisheye videos, in 2D or 3D: side by side or top and bottom at full or half size, or frame sequential, and interlaced video from TV recordings and DVDs. The format comes from the file's metadata, its name or its shape, and you can change it for any video.</p>
+            <p>Flat, 180°, 360° and fisheye videos, in 2D or 3D: side by side or top and bottom at full or half size, or frame sequential, in MP4, MKV, WebM, AVI, Windows Media, MPEG and other files, interlaced TV recordings and DVDs included. The format comes from the file's metadata, its name, its picture or its shape, and you can change it for any video.</p>
           </div>
           <div>
             <h3>3D Blu-rays</h3>
@@ -128,7 +138,7 @@
           </div>
           <div>
             <h3>Picture</h3>
-            <p>Brightness, contrast, saturation, gamma and sharpening for each video, or as the start for every video.</p>
+            <p>Exposure, brightness, contrast, saturation, warmth, tint, gamma and sharpening for each video, or as the start for every video.</p>
           </div>
           <div>
             <h3>Comfort focus</h3>
@@ -152,7 +162,7 @@
           </div>
           <div>
             <h3>Your room around the screen</h3>
-            <p>The Room button shows your room around a flat video's screen and the menus.</p>
+            <p>The Room button shows your room around a flat video's screen and the menus, and a slider dims it while the video plays.</p>
           </div>
         </div>
       </div>
@@ -176,7 +186,7 @@
           </div>
           <div>
             <h3>Audio</h3>
-            <p>Pick the audio track and subtitles side by side while you watch, kept with the video, and hear 360° audio that follows your head.</p>
+            <p>Pick the audio track and subtitles side by side while you watch, and the video track when a file has more than one, such as another camera angle. Each choice is kept with the video, and so is moving the sound or subtitles earlier or later to match the picture. 360° audio follows your head.</p>
           </div>
         </div>
       </div>
@@ -192,11 +202,11 @@
           </div>
           <div>
             <h3>Libraries</h3>
-            <p>Make libraries of your folders, with thumbnails, search, filters and sorting.</p>
+            <p>Make libraries of your folders, with thumbnails, search, filters and sorting, shown as a grid of pictures or, as any page of videos can be, a list with whole titles.</p>
           </div>
           <div>
             <h3>Network shares</h3>
-            <p>SMB shares from Windows, Samba and most NAS, and NFS exports.</p>
+            <p>SMB shares from Windows, Samba and most NAS, and NFS exports, read over several connections at once so detailed 8K videos stop to load less often.</p>
           </div>
           <div>
             <h3>SFTP, WebDAV and web folders</h3>
@@ -208,11 +218,11 @@
           </div>
           <div>
             <h3>Jellyfin and Emby</h3>
-            <p>Browse your libraries with filters, and play with the server's transcoding, its watch state, its preview pictures above the seek bar and Skip intro, Skip recap and Skip credits where it marks them.</p>
+            <p>Browse your libraries with filters, or as the folders on the server, and play with the server's transcoding, its watch state, its preview pictures above the seek bar and Skip intro, Skip recap and Skip credits where it marks them.</p>
           </div>
           <div>
             <h3>Plex</h3>
-            <p>Link your Plex account to find your servers, then browse and play with Plex's transcoding, watch state, preview thumbnails and intro and credits markers.</p>
+            <p>Link your Plex account to find your servers, then browse them by library or by folder and play with Plex's transcoding, watch state, preview thumbnails and intro and credits markers.</p>
           </div>
           <div>
             <h3>DeoVR feeds and HereSphere APIs</h3>
@@ -229,7 +239,7 @@
     <section class="section" aria-labelledby="library-title">
       <div class="wrap split">
         <figure class="split-media">
-          <img src="/media/up-next.webp" alt="The Up next queue in FramePlayerX, with buttons to save it as a playlist, shuffle it and loop it" width="1650" height="1045" loading="lazy" decoding="async">
+          <img src="/media/library.webp" alt="A library in FramePlayerX: pictures of its videos with their formats and lengths, filters, and how far each has been watched" width="1650" height="1045" loading="lazy" decoding="async">
         </figure>
         <div class="split-copy">
           <h2 id="library-title">Your library</h2>
@@ -280,6 +290,10 @@
               <dd>Choose what each button and thumbstick direction does, with and without the grip held.</dd>
             </div>
             <div>
+              <dt>Keyboard, mouse and media remote</dt>
+              <dd>Pair them over Bluetooth or plug them in to point, scroll, type and control playback, with every shortcut yours to change.</dd>
+            </div>
+            <div>
               <dt>Hands-free</dt>
               <dd>Put the controllers down: point with your head, and rest its dot on a button to press it.</dd>
             </div>
@@ -306,11 +320,15 @@
         <div class="ruled two">
           <div>
             <h3>Languages</h3>
-            <p>English, German, Spanish, French, Japanese and Simplified Chinese, following the language Steam is set to; the phone remote follows the headset. <a href="https://translate.codeberg.org/projects/frameplayerx/">Help translate</a>.</p>
+            <p>English, German, Spanish, French, Polish, Japanese, and Simplified and Traditional Chinese, following the language Steam is set to; the on-screen keyboard types in each of them, with accents and Chinese and Japanese suggestions, and the phone remote follows the headset. <a href="https://translate.codeberg.org/projects/frameplayerx/">Help translate</a>.</p>
           </div>
           <div>
             <h3>Updates</h3>
             <p>Checks for a new version when it starts, installs it from Settings when you choose to, on a Stable or a Beta channel, and then shows what's new since the version you had.</p>
+          </div>
+          <div>
+            <h3>Performance overlay</h3>
+            <p>When a video stutters, shows whether the display, the decoder, the buffer, the network or heat is holding it back.</p>
           </div>
           <div>
             <h3>Send diagnostics</h3>
@@ -356,6 +374,7 @@
           <li><a href="https://github.com/remotesojourner/frameplayerx/blob/main/LICENSE">Licence</a></li>
         </ul>
       </div>
+      <p class="credits">In the pictures: an Alps ride by <a href="https://www.youtube.com/watch?v=57bicze2rFU">ImRidingNow</a> (<a href="https://creativecommons.org/licenses/by/3.0/">CC BY</a>), cut and turned to face the cows; <a href="https://durian.blender.org/">Sintel</a> and <a href="https://peach.blender.org/">Big Buck Bunny</a> (CC BY 3.0), <a href="https://studio.blender.org/films/spring/">Spring</a> and <a href="https://studio.blender.org/films/cosmos-laundromat/">Cosmos Laundromat</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>), © Blender Foundation; panoramas by <a href="https://polyhaven.com/">Poly Haven</a> (CC0).</p>
       <p class="fine">FramePlayerX is built with extensive help from Claude Code. It's an independent project, not affiliated with or endorsed by Valve. Steam and Steam Frame are trademarks of Valve Corporation.</p>
     </div>
   </footer>

@@ -1,5 +1,6 @@
 //! Sources: the list, the browser each kind gets, adding one, PINs.
 
+use super::keyboard::latin_field;
 use super::page::{self, Card, Go};
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
@@ -503,6 +504,7 @@ fn pin_form(ui: &mut egui::Ui, v: &mut View) {
                 .font(theme::font(Weight::Regular, 17.0))
                 .desired_width(220.0),
         );
+        latin_field(&r);
         value.retain(|c| c.is_ascii_digit());
         r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
     };
@@ -771,6 +773,21 @@ fn form_play_all_limit(form: &SourceForm) -> Result<Option<usize>, String> {
         .map_err(|_| tr!("source-play-all-limit-invalid").into())
 }
 
+/// The switch for a media server's Folders library. Jellyfin can show one of
+/// its own, which is then the only one.
+pub(super) fn folders_library_row(r: &mut widgets::Rows, f: &mut SourceForm) {
+    let desc = if f.kind == SourceKind::MediaBrowser {
+        tr!("source-folders-library-jellyfin-desc")
+    } else {
+        tr!("source-folders-library-desc")
+    };
+    r.switch(
+        tr!("source-folders-library"),
+        Some(desc),
+        &mut f.folders_library,
+    );
+}
+
 fn play_all_limit_row(rows: &mut widgets::Rows<'_>, form: &mut SourceForm) {
     rows.row(
         tr!("source-play-all-limit"),
@@ -778,12 +795,13 @@ fn play_all_limit_row(rows: &mut widgets::Rows<'_>, form: &mut SourceForm) {
         |ui| {
             widgets::switch(ui, &mut form.limit_play_all);
             if form.limit_play_all {
-                ui.add(
+                let field = ui.add(
                     egui::TextEdit::singleline(&mut form.play_all_limit)
                         .margin(egui::Margin::symmetric(12, 9))
                         .font(theme::font(Weight::Regular, 17.0))
                         .desired_width(104.0),
                 );
+                latin_field(&field);
             }
         },
     );
@@ -804,7 +822,7 @@ fn library_form(
         r.row(
             tr!("source-name"),
             Some(tr!("source-name-desc-folder")),
-            |ui| text_field(ui, &mut f.name, name_hint(f.kind), false),
+            |ui| name_field(ui, &mut f.name, name_hint(f.kind)),
         );
         r.row(tr!("sources-folder"), None, |ui| {
             text_field(ui, &mut f.address, address_hint(f.kind), false);
@@ -889,11 +907,12 @@ fn dlna_edit_form(ui: &mut egui::Ui, f: &mut SourceForm, id: String) -> Option<S
         r.row(
             tr!("source-name"),
             Some(tr!("source-name-desc-server")),
-            |ui| text_field(ui, &mut f.name, name_hint(f.kind), false),
+            |ui| name_field(ui, &mut f.name, name_hint(f.kind)),
         );
         r.row(tr!("source-address"), None, |ui| {
             text_field(ui, &mut f.address, address_hint(f.kind), false);
         });
+        parallel_downloads_row(r, f);
         play_all_limit_row(r, f);
     });
     ui.add_space(12.0);
@@ -952,6 +971,7 @@ fn dlna_search(
         }
     } else {
         widgets::rows(ui, |r| {
+            parallel_downloads_row(r, f);
             play_all_limit_row(r, f);
             let limit = form_play_all_limit(f);
             if let Err(e) = &limit {
@@ -972,13 +992,25 @@ fn dlna_search(
                         .inner
                         .clicked()
                     {
-                        save = Some(SourceConfig::Dlna(d.to_config(id.to_string())));
+                        save = Some(SourceConfig::Dlna(fp_sources::DlnaConfig {
+                            parallel_downloads: f.parallel_downloads,
+                            ..d.to_config(id.to_string())
+                        }));
                     }
                 });
             }
         });
     }
     save
+}
+
+/// The Parallel downloads switch of a server's form.
+pub(super) fn parallel_downloads_row(r: &mut widgets::Rows, f: &mut SourceForm) {
+    r.switch(
+        tr!("source-parallel-downloads"),
+        Some(tr!("source-parallel-downloads-on-desc")),
+        &mut f.parallel_downloads,
+    );
 }
 
 /// The form for a server or folder: where it is and how to sign in.
@@ -1002,7 +1034,7 @@ fn server_form(
         r.row(
             tr!("source-name"),
             Some(tr!("source-name-desc-server")),
-            |ui| text_field(ui, &mut f.name, name_hint(f.kind), false),
+            |ui| name_field(ui, &mut f.name, name_hint(f.kind)),
         );
         r.row(
             if local {
@@ -1040,6 +1072,7 @@ fn server_form(
             r.row(tr!("source-nfs-gid"), None, |ui| {
                 text_field(ui, &mut f.nfs_gid, &default_id(false), false);
             });
+            parallel_downloads_row(r, f);
         } else if !local {
             if is_mb && f.use_quick_connect {
                 quick_connect_rows(r, f, actions);
@@ -1065,11 +1098,10 @@ fn server_form(
                     Some(tr!("source-self-signed-desc")),
                     &mut f.insecure_tls,
                 );
-                r.switch(
-                    tr!("source-parallel-downloads"),
-                    Some(tr!("source-parallel-downloads-play-desc")),
-                    &mut f.parallel_downloads,
-                );
+            }
+            parallel_downloads_row(r, f);
+            if is_mb {
+                folders_library_row(r, f);
             }
         }
         if supports_play_all_limit(f.kind) {
@@ -1114,15 +1146,86 @@ fn default_id(user: bool) -> String {
     if user { uid } else { gid }.to_string()
 }
 
+/// A field for an address, a user name or a password.
 pub(super) fn text_field(ui: &mut egui::Ui, value: &mut String, hint: &str, masked: bool) {
-    ui.add(
+    let field = form_field(ui, value, hint, masked);
+    latin_field(&field);
+}
+
+/// A field for a name, in any language.
+pub(super) fn name_field(ui: &mut egui::Ui, value: &mut String, hint: &str) {
+    form_field(ui, value, hint, false);
+}
+
+fn form_field(ui: &mut egui::Ui, value: &mut String, hint: &str, masked: bool) -> egui::Response {
+    const EYE: f32 = 36.0;
+    let id = ui.next_auto_id().with("eye");
+    let mut eye = Eye::of(ui, id, value, masked);
+    let mut margin = egui::Margin::symmetric(12, 9);
+    if eye.offered {
+        margin.right += EYE as i8;
+    }
+    let field = ui.add(
         egui::TextEdit::singleline(value)
-            .margin(egui::Margin::symmetric(12, 9))
-            .password(masked)
+            .margin(margin)
+            .password(masked && !eye.open)
             .hint_text(hint)
             .font(theme::font(Weight::Regular, 17.0))
-            .desired_width(460.0),
+            .desired_width(460.0 + 24.0 - margin.sum().x),
     );
+    if eye.offered {
+        let at = egui::Rect::from_center_size(
+            field.rect.right_center() - Vec2::new(6.0 + EYE / 2.0, 0.0),
+            Vec2::splat(EYE),
+        );
+        let mut over = ui.new_child(egui::UiBuilder::new().max_rect(at));
+        let (icon, tip) = if eye.open {
+            (icons::EYE_SLASH, tr!("password-hide"))
+        } else {
+            (icons::EYE, tr!("password-show"))
+        };
+        if widgets::icon_button(&mut over, icon, EYE, false)
+            .tip(tip)
+            .clicked()
+        {
+            eye.open = !eye.open;
+        }
+    }
+    if masked {
+        ui.data_mut(|d| d.insert_temp(id, eye));
+    }
+    field
+}
+
+/// A password field's eye, which shows what was typed in it. A password
+/// saved earlier is never shown: there is no eye until the field has been
+/// emptied.
+#[derive(Clone, Copy, Default)]
+struct Eye {
+    offered: bool,
+    open: bool,
+    /// The field has been empty since the page opened.
+    emptied: bool,
+    /// The pass it was last drawn in: one drawn again later starts afresh.
+    drawn: u64,
+}
+
+impl Eye {
+    fn of(ui: &egui::Ui, id: egui::Id, value: &str, masked: bool) -> Eye {
+        if !masked {
+            return Eye::default();
+        }
+        let now = ui.ctx().cumulative_pass_nr();
+        let mut eye = ui
+            .data(|d| d.get_temp::<Eye>(id))
+            .filter(|eye| now <= eye.drawn + 1)
+            .unwrap_or_default();
+        eye.drawn = now;
+        eye.emptied |= value.is_empty();
+        eye.offered = eye.emptied && !value.is_empty();
+        eye.open &= eye.offered;
+        eye
+    }
 }
 
 /// While a pairing code shows, asks the server every few seconds whether
@@ -1310,11 +1413,15 @@ pub fn edit_form(cfg: &SourceConfig) -> SourceForm {
             f.insecure_tls = c.insecure_tls;
             f.parallel_downloads = c.parallel_downloads;
         }
-        SourceConfig::Dlna(c) => f.address = c.location.clone(),
+        SourceConfig::Dlna(c) => {
+            f.address = c.location.clone();
+            f.parallel_downloads = c.parallel_downloads;
+        }
         SourceConfig::Plex(c) => {
             f.address = c.url.clone();
             f.insecure_tls = c.insecure_tls;
             f.parallel_downloads = c.parallel_downloads;
+            f.folders_library = c.folders_library;
             f.plex.manual = c.auth.is_none();
             f.plex.token = c.access_token.clone();
             f.plex.connection = super::plex::ConnectionMode::from_config(c);
@@ -1330,6 +1437,7 @@ pub fn edit_form(cfg: &SourceConfig) -> SourceForm {
         SourceConfig::Smb(c) => {
             creds(&c.credentials);
             f.address = fp_sources::smb::smb_url(&c.host, c.port, &c.share, &c.path);
+            f.parallel_downloads = c.parallel_downloads;
         }
         SourceConfig::Sftp(c) => {
             creds(&c.credentials);
@@ -1340,17 +1448,20 @@ pub fn edit_form(cfg: &SourceConfig) -> SourceForm {
                 .map(|p| p.display().to_string())
                 .unwrap_or_default();
             f.key_passphrase = c.key_passphrase.clone();
+            f.parallel_downloads = c.parallel_downloads;
         }
         SourceConfig::Nfs(c) => {
             f.address = fp_sources::nfs::nfs_url(&c.host, c.port, &c.export);
             f.nfs_uid = c.uid.map(|u| u.to_string()).unwrap_or_default();
             f.nfs_gid = c.gid.map(|g| g.to_string()).unwrap_or_default();
+            f.parallel_downloads = c.parallel_downloads;
         }
         SourceConfig::MediaBrowser(c) => {
             creds(&c.credentials);
             f.address = c.url.clone();
             f.insecure_tls = c.insecure_tls;
             f.parallel_downloads = c.parallel_downloads;
+            f.folders_library = c.folders_library;
             // Signed in with Quick Connect: kept until cleared.
             if c.credentials.is_none() {
                 f.use_quick_connect = true;
@@ -1581,6 +1692,7 @@ pub fn build_config(f: &SourceForm, id: String) -> Result<SourceConfig, String> 
                 share,
                 path,
                 credentials,
+                parallel_downloads: f.parallel_downloads,
             })
         }
         SourceKind::Sftp => {
@@ -1619,6 +1731,7 @@ pub fn build_config(f: &SourceForm, id: String) -> Result<SourceConfig, String> 
                 },
                 key_file,
                 host_key: None,
+                parallel_downloads: f.parallel_downloads,
             })
         }
         SourceKind::Nfs => {
@@ -1653,6 +1766,7 @@ pub fn build_config(f: &SourceForm, id: String) -> Result<SourceConfig, String> 
                 port: loc.port,
                 uid: id_field(&f.nfs_uid)?,
                 gid: id_field(&f.nfs_gid)?,
+                parallel_downloads: f.parallel_downloads,
             })
         }
         SourceKind::MediaBrowser => {
@@ -1678,6 +1792,7 @@ pub fn build_config(f: &SourceForm, id: String) -> Result<SourceConfig, String> 
                 credentials,
                 insecure_tls: f.insecure_tls,
                 parallel_downloads: f.parallel_downloads,
+                folders_library: f.folders_library,
                 max_height: None,
                 access_token,
                 user_id,
@@ -1696,6 +1811,7 @@ pub fn build_config(f: &SourceForm, id: String) -> Result<SourceConfig, String> 
             }
             let mut config = old.clone();
             config.name = name;
+            config.parallel_downloads = f.parallel_downloads;
             if location != old.location {
                 config.location = location;
                 config.control_url = None;
@@ -1710,6 +1826,83 @@ pub fn build_config(f: &SourceForm, id: String) -> Result<SourceConfig, String> 
 mod tests {
     use super::*;
 
+    /// Paints a password field, as it stands in a panel of its own; returns
+    /// what it shows.
+    fn painted(ctx: &egui::Context, value: &mut String, click: Option<egui::Pos2>) -> String {
+        let button = |pressed| egui::Event::PointerButton {
+            pos: click.unwrap_or_default(),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let mut shown = String::new();
+        let steps = match click {
+            Some(at) => vec![
+                vec![egui::Event::PointerMoved(at)],
+                vec![button(true)],
+                vec![button(false)],
+                vec![],
+            ],
+            None => vec![vec![]],
+        };
+        for events in steps {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(600.0, 100.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let out = ctx.run(input, |ctx| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(ctx, |ui| text_field(ui, value, "", true));
+            });
+            shown = out
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text().to_string()),
+                    _ => None,
+                })
+                .collect();
+        }
+        shown
+    }
+
+    #[test]
+    fn the_eye_shows_a_typed_password_and_never_a_saved_one() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let on_eye = Some(egui::pos2(484.0 - 24.0, 20.0));
+        // Made at run time, for code scanning.
+        let typed = std::process::id().to_string();
+        let saved = format!("saved{typed}");
+
+        let mut value = saved.clone();
+        let shown = painted(&ctx, &mut value, on_eye);
+        assert!(!shown.contains(icons::EYE) && !shown.contains(&saved));
+        value.push('x');
+        let shown = painted(&ctx, &mut value, on_eye);
+        assert!(!shown.contains(icons::EYE), "still holds the saved one");
+
+        value.clear();
+        assert!(!painted(&ctx, &mut value, None).contains(icons::EYE));
+        value = typed.clone();
+        let shown = painted(&ctx, &mut value, None);
+        assert!(shown.contains(icons::EYE) && !shown.contains(&typed));
+        assert!(painted(&ctx, &mut value, on_eye).contains(&typed));
+        assert!(!painted(&ctx, &mut value, on_eye).contains(&typed));
+
+        // Shown, then the page is left and opened again: hidden, and as
+        // saved as any other.
+        assert!(painted(&ctx, &mut value, on_eye).contains(&typed));
+        let _ = ctx.run(egui::RawInput::default(), |_| {});
+        let shown = painted(&ctx, &mut value, None);
+        assert!(!shown.contains(icons::EYE) && !shown.contains(&typed));
+    }
+
     #[test]
     fn editing_dlna_keeps_identity_and_refreshes_control_after_an_address_change() {
         let saved = fp_sources::DlnaConfig {
@@ -1718,6 +1911,7 @@ mod tests {
             location: "http://old.example:8200/description/".into(),
             control_url: Some("http://old.example:8200/control/content".into()),
             service_type: Some("urn:schemas-upnp-org:service:ContentDirectory:1".into()),
+            parallel_downloads: false,
         };
         let mut form = edit_form(&SourceConfig::Dlna(saved.clone()));
         assert_eq!(form.address, saved.location);
@@ -1740,6 +1934,7 @@ mod tests {
                 location: "https://new.example:8443/device.xml?instance=2".into(),
                 control_url: None,
                 service_type: None,
+                parallel_downloads: false,
             })
         );
         for address in ["", "ftp://new.example/device.xml", "http://"] {
@@ -1768,6 +1963,7 @@ mod tests {
             )),
             insecure_tls: false,
             parallel_downloads: false,
+            folders_library: false,
             max_height: None,
             local_only: false,
             allow_relay: true,
@@ -1994,6 +2190,7 @@ mod tests {
                 share: "videos".into(),
                 path: "vr".into(),
                 credentials: creds.clone(),
+                parallel_downloads: false,
             }),
             SourceConfig::WebDav(HttpConfig {
                 id: "w".into(),
@@ -2019,6 +2216,7 @@ mod tests {
                 credentials: None,
                 insecure_tls: false,
                 parallel_downloads: false,
+                folders_library: false,
                 max_height: None,
                 access_token: Some("tok".into()),
                 user_id: Some("u".into()),

@@ -4,6 +4,8 @@
   "de": "Ein Video aus einem Ordner, das Sie beim ersten Mal fast bis zum Ende ansehen, gilt jetzt als gesehen, wie bei späteren Wiedergaben.",
   "es": "Un vídeo de una carpeta que ves casi hasta el final la primera vez ahora cuenta como visto, igual que en las siguientes reproducciones.",
   "fr": "Une vidéo d’un dossier regardée presque jusqu’à la fin la première fois compte désormais comme vue, comme lors des lectures suivantes.",
+  "pl": "Film z folderu obejrzany prawie do końca za pierwszym razem liczy się teraz jako obejrzany, tak jak przy kolejnych odtworzeniach.",
   "ja": "フォルダー内の映像を初回にほぼ最後まで見た場合も、2回目以降と同じく視聴済みになるようになりました。",
-  "zh-CN": "首次播放文件夹中的视频时，看到接近结尾也会像之后的播放一样算作已看过。"
+  "zh-CN": "首次播放文件夹中的视频时，看到接近结尾也会像之后的播放一样算作已看过。",
+  "zh-TW": "資料夾中的影片，第一次就看到接近結尾時，現在也會算作已觀看，與之後的播放一致。"
 }

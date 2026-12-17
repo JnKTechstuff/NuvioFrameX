@@ -734,7 +734,7 @@ fn persist_download(
     let download = client.download(file.id)?;
     let staged = store.stage(&download.bytes).map_err(|_| Error::Storage)?;
     let input = FileSource::open(staged.path()).map_err(|_| Error::Storage)?;
-    let cues = fp_media::subtitle::load_file(Arc::new(input), "download.srt")
+    let cues = fp_media::subtitle::load_file(Arc::new(input), "download.srt", Some(&file.language))
         .map_err(|_| Error::InvalidSubtitle)?
         .cues;
     if !cues
@@ -782,7 +782,7 @@ fn persist_download(
         let input = store
             .open(&attachment.location())
             .map_err(|_| Error::Storage)?;
-        fp_media::subtitle::load_file(Arc::new(input), "download.srt")
+        fp_media::subtitle::load_file(Arc::new(input), "download.srt", Some(&attachment.language))
             .map_err(|_| Error::InvalidSubtitle)?
             .cues
     };

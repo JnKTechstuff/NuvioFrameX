@@ -54,6 +54,8 @@ enum Kind {
         opener: Arc<Opener>,
         source_id: Option<String>,
         location: String,
+        /// The video stream they are of.
+        video: Option<usize>,
     },
 }
 
@@ -103,12 +105,19 @@ impl Preview {
             .then(|| Self::with(Kind::Server(source, Box::new(entry.clone()))))
     }
 
-    /// Pictures made from `location` itself as the pointer moves.
-    pub fn live(opener: Arc<Opener>, source_id: Option<String>, location: String) -> Self {
+    /// Pictures made from stream `video` of `location` itself as the pointer
+    /// moves.
+    pub fn live(
+        opener: Arc<Opener>,
+        source_id: Option<String>,
+        location: String,
+        video: Option<usize>,
+    ) -> Self {
         Self::with(Kind::Live {
             opener,
             source_id,
             location,
+            video,
         })
     }
 
@@ -445,6 +454,7 @@ impl LiveCache {
                 opener,
                 source_id,
                 location,
+                video,
             } = &self.query.kind
             else {
                 return None;
@@ -456,7 +466,10 @@ impl LiveCache {
                         .map_err(|e| e.to_string())
                 });
             match opened {
-                Ok(g) => self.grabber = Some(g),
+                Ok(mut g) => {
+                    g.pick_video(*video);
+                    self.grabber = Some(g);
+                }
                 Err(e) => {
                     log::info!("no live seek previews: {e}");
                     return None;
@@ -580,6 +593,7 @@ mod tests {
             Arc::new(Opener::new()),
             None,
             file.to_string_lossy().into_owned(),
+            None,
         );
         let until = Instant::now() + Duration::from_secs(20);
         let mut shown = false;
@@ -594,7 +608,7 @@ mod tests {
         let tile = p.take_tile().expect("a new tile");
         assert_eq!(tile.size, [144, 144], "the left eye, as large as fits");
         // Not while the stream isn't ahead.
-        let mut q = Preview::live(Arc::new(Opener::new()), None, "/nowhere.mp4".into());
+        let mut q = Preview::live(Arc::new(Opener::new()), None, "/nowhere.mp4".into(), None);
         q.update(Some(1.0), 2.0, Crop::Full, false);
         assert!(!q.pending);
     }

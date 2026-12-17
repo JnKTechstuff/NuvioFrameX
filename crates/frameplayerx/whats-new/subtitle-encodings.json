@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "Subtitle files saved in an older text format, common for Polish, Chinese, Russian and many other languages, now show every line. Before, lines with accented or non-Latin letters were missing.",
+  "de": "Untertiteldateien in einem älteren Textformat, wie bei Polnisch, Chinesisch, Russisch und vielen anderen Sprachen üblich, zeigen jetzt jede Zeile. Vorher fehlten Zeilen mit Akzenten, Umlauten oder nichtlateinischen Buchstaben.",
+  "es": "Los archivos de subtítulos guardados en un formato de texto antiguo, habitual en polaco, chino, ruso y muchos otros idiomas, ahora muestran todas las líneas. Antes faltaban las que tenían acentos o letras no latinas.",
+  "fr": "Les fichiers de sous-titres enregistrés dans un ancien format de texte, courant en polonais, en chinois, en russe et dans bien d’autres langues, affichent maintenant toutes leurs lignes. Avant, celles avec des accents ou des lettres non latines manquaient.",
+  "pl": "Pliki z napisami zapisane w starszym formacie tekstu, częstym w języku polskim, chińskim, rosyjskim i wielu innych, pokazują teraz wszystkie linie. Wcześniej brakowało tych z polskimi znakami, akcentami lub literami spoza alfabetu łacińskiego.",
+  "ja": "日本語、中国語、ロシア語、ポーランド語などでよく使われる古い文字形式で保存された字幕ファイルも、すべての行が表示されるようになりました。これまでは、日本語の文字やアクセント付きの文字を含む行が抜けていました。",
+  "zh-CN": "以较旧文本格式保存的字幕文件（常见于中文、波兰语、俄语等许多语言）现在会显示每一行。以前，含有中文、重音字母或其他非拉丁字母的行会缺失。",
+  "zh-TW": "以較舊文字格式儲存的字幕檔（常見於中文、波蘭文、俄文等許多語言），現在會顯示每一行。以前，含有中文、重音字母或其他非拉丁字母的行會消失。"
+}

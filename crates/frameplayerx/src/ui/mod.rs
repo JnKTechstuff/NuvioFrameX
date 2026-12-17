@@ -13,6 +13,7 @@ pub mod feeds;
 pub mod folders;
 pub mod icons;
 pub mod keyboard;
+pub mod keyboard_layouts;
 pub mod km_settings;
 pub mod library;
 pub mod local;
@@ -98,6 +99,7 @@ pub fn evidence_label(e: fp_core::format::Evidence) -> &'static str {
         Evidence::User => tr!("evidence-user"),
         Evidence::Metadata => tr!("evidence-metadata"),
         Evidence::FileName => tr!("evidence-file-name"),
+        Evidence::Picture => tr!("evidence-picture"),
         Evidence::AspectRatio => tr!("evidence-shape"),
         Evidence::Default => tr!("evidence-default"),
     }
@@ -294,6 +296,9 @@ pub enum Action {
     AddBookmark,
     /// Removes the viewer's bookmark at this index in the playback's markers.
     RemoveBookmark(usize),
+    /// Plays this video stream of the file from where it is, and keeps it as
+    /// this video's pick.
+    SelectVideo(usize),
     /// Plays this audio stream, and keeps it as this video's pick.
     SelectAudio(usize),
     SelectSourceAudio(String),
@@ -871,6 +876,8 @@ pub struct SourceForm {
     pub key_locked: Option<(String, Option<bool>)>,
     pub insecure_tls: bool,
     pub parallel_downloads: bool,
+    /// A media server's page has a Folders library.
+    pub folders_library: bool,
     /// The user and group IDs an NFS source sends; blank for this device's.
     pub nfs_uid: String,
     pub nfs_gid: String,
@@ -921,7 +928,8 @@ impl Default for SourceForm {
             key_files: None,
             key_locked: None,
             insecure_tls: false,
-            parallel_downloads: false,
+            parallel_downloads: true,
+            folders_library: false,
             nfs_uid: String::new(),
             nfs_gid: String::new(),
             limit_play_all: true,
@@ -1010,6 +1018,7 @@ pub struct UiState {
     pub languages_open: bool,
     /// The interface's languages are listed in Settings › General.
     pub interface_languages_open: bool,
+    pub keyboards_open: bool,
     pub history: LibraryGrid,
     /// "Clear history" was pressed once: pressing again within a few
     /// seconds clears it.
@@ -1068,7 +1077,7 @@ pub struct UiState {
     /// The picker shows this list's timing in its place.
     pub timing_open: Option<crate::playback::TrackKind>,
     /// The picker shows the subtitles' size, height, depth and colour in
-    /// place of its lists.
+    /// place of their list.
     pub subtitle_style_open: bool,
     pub subtitle_search: Option<subtitle_search::Search>,
     pub subtitle_account: subtitle_search::Account,
@@ -1113,9 +1122,7 @@ pub struct UiState {
     pub scrub: Option<f64>,
     /// The volume before muting from the control bar.
     pub unmute_volume: Option<f32>,
-    pub keyboard_shift: bool,
-    /// The keyboard shows its symbols page.
-    pub keyboard_symbols: bool,
+    pub keyboard: keyboard::Keyboard,
     /// Show keyboard was pressed while a keyboard with letter keys is
     /// connected: the floating keyboard shows anyway, until no text field
     /// is being typed in.
@@ -1153,6 +1160,7 @@ impl Default for UiState {
             km_status: Default::default(),
             languages_open: false,
             interface_languages_open: false,
+            keyboards_open: false,
             history: LibraryGrid::history(),
             clear_armed: None,
             history_off_asked: false,
@@ -1206,8 +1214,7 @@ impl Default for UiState {
             toast: None,
             scrub: None,
             unmute_volume: None,
-            keyboard_shift: false,
-            keyboard_symbols: false,
+            keyboard: Default::default(),
             keyboard_anyway: false,
             about: Vec::new(),
         }

@@ -4,6 +4,8 @@
   "de": "Verschieben Sie den Ton oder die Untertitel eines Videos mit Zeitversatz unter Ton und Untertitel nach vorne oder hinten; FramePlayerX merkt sich die Einstellung für dieses Video.",
   "es": "Adelanta o retrasa el audio o los subtítulos de un vídeo con Desfase en Audio y subtítulos; FramePlayerX recuerda el ajuste para ese vídeo.",
   "fr": "Avancez ou retardez le son ou les sous-titres d’une vidéo avec Décalage dans Son et sous-titres ; FramePlayerX conserve ce réglage pour cette vidéo.",
+  "pl": "Przesuń dźwięk lub napisy filmu wcześniej lub później przyciskiem Czas w panelu dźwięku i napisów, a FramePlayerX zapamięta to ustawienie dla tego filmu.",
   "ja": "音声と字幕パネルの「タイミング」で、動画の音声や字幕を早めたり遅らせたりできるようになりました。設定したタイミングはその動画ごとに記憶されます。",
-  "zh-CN": "可在音频和字幕面板中通过“时间偏移”提前或延后视频的音频或字幕，FramePlayerX 会为该视频记住此设置。"
+  "zh-CN": "可在音频和字幕面板中通过“时间偏移”提前或延后视频的音频或字幕，FramePlayerX 会为该视频记住此设置。",
+  "zh-TW": "使用音訊與字幕面板中的「時間」，可讓影片的聲音或字幕提早或延後，FramePlayerX 會為該影片記住這個時間設定。"
 }

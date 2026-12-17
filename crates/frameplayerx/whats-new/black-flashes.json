@@ -4,6 +4,8 @@
   "de": "Das Bild, die Menüs und Passthrough werden nicht mehr kurz schwarz, wenn SteamVR ein Einzelbild auslässt.",
   "es": "La imagen, los menús y el passthrough ya no parpadean en negro cuando SteamVR omite un fotograma.",
   "fr": "L’image, les menus et le passthrough ne clignotent plus en noir lorsque SteamVR saute une image.",
+  "pl": "Obraz, menu i passthrough nie migają już na czarno, gdy SteamVR pominie klatkę.",
   "ja": "SteamVR がフレームを飛ばしたときに、映像・メニュー・パススルーが一瞬黒くなることがなくなりました。",
-  "zh-CN": "SteamVR 跳过某一帧时，画面、菜单和透视不再闪黑。"
+  "zh-CN": "SteamVR 跳过某一帧时，画面、菜单和透视不再闪黑。",
+  "zh-TW": "SteamVR 漏掉一個影格時，畫面、選單與穿透影像不會再閃黑。"
 }

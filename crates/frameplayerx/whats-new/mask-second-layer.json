@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "Passthrough videos whose mask has two layers show whole, without a hole where the second layer is. A switch in the Passthrough tab hides that layer.",
+  "de": "Passthrough-Videos, deren Maske zwei Ebenen hat, werden vollständig angezeigt, ohne Loch an der Stelle der zweiten Ebene. Ein Schalter im Tab „Passthrough“ blendet diese Ebene aus.",
+  "es": "Los vídeos passthrough cuya máscara tiene dos capas se ven completos, sin un hueco donde está la segunda. Un interruptor en la pestaña Passthrough oculta esa capa.",
+  "fr": "Les vidéos passthrough dont le masque a deux couches s’affichent en entier, sans trou à l’endroit de la deuxième. Un interrupteur de l’onglet Passthrough masque cette couche.",
+  "pl": "Filmy passthrough, których maska ma dwie warstwy, są widoczne w całości, bez dziury w miejscu drugiej warstwy. Przełącznik na karcie Passthrough ukrywa tę warstwę.",
+  "ja": "マスクが2つのレイヤーに分かれたパススルー映像が、2つ目のレイヤーの部分に穴が開かず、全体が表示されるようになりました。「パススルー」タブのスイッチでそのレイヤーを隠せます。",
+  "zh-CN": "遮罩分为两层的透视视频现在可以完整显示，第二层的位置不再出现空洞。“透视”标签页中的开关可以隐藏这一层。",
+  "zh-TW": "遮罩有兩層的穿透影片現在會完整顯示，第二層所在之處不會再出現破洞。「穿透」分頁中的開關可以隱藏該層。"
+}

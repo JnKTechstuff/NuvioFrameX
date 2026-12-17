@@ -18,6 +18,7 @@ fn mb_config(url: &str) -> MediaBrowserConfig {
         credentials: None,
         insecure_tls: false,
         parallel_downloads: false,
+        folders_library: false,
         max_height: None,
         access_token: Some("current-token".into()),
         user_id: Some("alice".into()),
@@ -321,6 +322,7 @@ fn dlna_config(base: &str) -> DlnaConfig {
         location: format!("{base}/description"),
         control_url: Some(format!("{base}/control")),
         service_type: None,
+        parallel_downloads: true,
     }
 }
 

@@ -17,6 +17,7 @@
 //! | `mouse-move DX DY` | move the virtual mouse pointer by DX, DY counts |
 //! | `mouse-click [left\|right\|middle\|back\|forward]` | press and release a mouse button |
 //! | `wheel DY [DX]` | turn the mouse scroll wheel |
+//! | `keyboard LANGUAGE [TYPED [CHOICE ...]]` | show the on-screen keyboard of a language (`de`, `zh-TW`), as if TYPED were being composed and the CHOICEs offered for it |
 //! | `km-devices [NAMES]` | list connected keyboard/mouse names in Settings › Controls |
 //! | `look-at PANEL X Y` | turn the head to a panel's fractional X, Y: with hands-free navigation, its dot goes there |
 //! | `foveation off/low/high` | set Settings › General › Display › Foveated rendering |
@@ -52,6 +53,16 @@
 //! | `chroma` | turn chroma key on for the open video |
 //! | `bookmark` | press Bookmark, as on the control bar |
 //! | `panel PANEL NAME` | save a panel's image flat, pixel for pixel, as OUT_DIR/NAME.png |
+//! | `camera W H [HFOV] [SHIFT_Y] [SSAA]` | set showcase camera size, horizontal FOV (deg), vertical lens shift and supersampling |
+//! | `head-offset X Y Z` | offset the camera from `(0, 1.6, 0)` in metres |
+//! | `lights LEVEL` / `lights auto` | hold cinema and aurora house lights at `0..1`, or restore auto dimming |
+//! | `pointer-hide` / `pointer-show` | hide or show the simulated controller ray and cursor dot |
+//! | `wait-cinema [TIMEOUT]` | run until the active cinema room has finished loading on the GPU |
+//! | `resume` | resume playback of a paused open video |
+//! | `sweep YAW0 PITCH0 YAW1 PITCH1 FRAMES [L0 L1]` | smooth eased camera pan (with optional lights fade) |
+//! | `glide PANEL X0 Y0 X1 Y1 FRAMES` | smooth eased pointer sweep across a panel |
+//! | `fade-lights L0 L1 FRAMES` | smooth eased house-lights transition |
+//! | `record-start FILE [FPS]` / `record-stop` | pipe supersampled frames into `ffmpeg` |
 
 use crate::app::{App, FrameInput};
 use crate::{Args, Error};
@@ -60,7 +71,9 @@ use fp_render::math::{Fov, projection, view};
 use fp_render::{EyeView, Gpu, Renderer};
 use fp_xr::Hand;
 use glam::{EulerRot, Quat, Vec2, Vec3};
+use std::io::Write;
 use std::path::Path;
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -68,11 +81,29 @@ const DEFAULT_SCRIPT: &str = "wait 1.5\nshot home\n";
 const EYE_HEIGHT: f32 = 1.6;
 const IPD: f32 = 0.064;
 
+struct Recorder {
+    child: Child,
+    stdin: ChildStdin,
+    fps: f32,
+    frames: u64,
+    path: std::path::PathBuf,
+}
+
 struct Sim {
     app: App,
     renderer: Renderer,
     eyes: OffscreenEyes,
-    size: u32,
+    eyes_drawn: bool,
+    width: u32,
+    height: u32,
+    ssaa: u32,
+    hfov_deg: f32,
+    shift_y: f32,
+    centered_eye: bool,
+    head_offset: Vec3,
+    lights: Option<f32>,
+    recorder: Option<Recorder>,
+    virtual_time: f64,
     head: Quat,
     /// Where the eyes look, from where the head faces.
     gaze: Option<Quat>,
@@ -104,24 +135,55 @@ fn dir_quat(yaw: f32, pitch: f32) -> Quat {
 
 impl Sim {
     fn head_pos(&self) -> Vec3 {
-        Vec3::new(0.0, EYE_HEIGHT, 0.0)
+        Vec3::new(0.0, EYE_HEIGHT, 0.0) + self.head_offset
     }
 
     fn hand_pos(&self) -> Vec3 {
         self.head_pos() + Vec3::new(0.18, -0.3, -0.25)
     }
 
+    fn render_size(&self) -> (u32, u32) {
+        (self.width * self.ssaa, self.height * self.ssaa)
+    }
+
+    fn camera_fov(&self) -> Fov {
+        let tan_x = (self.hfov_deg * 0.5).to_radians().tan();
+        let aspect = self.height as f32 / self.width.max(1) as f32;
+        let tan_y = tan_x * aspect;
+        let tan_u = tan_y * (1.0 + 2.0 * self.shift_y);
+        let tan_d = tan_y * (-1.0 + 2.0 * self.shift_y);
+        Fov {
+            left: (-tan_x).atan(),
+            right: tan_x.atan(),
+            up: tan_u.atan(),
+            down: tan_d.atan(),
+        }
+    }
+
     fn step(&mut self) -> Result<bool, Error> {
-        let dt = self.last.elapsed().as_secs_f32().clamp(0.001, 0.1);
+        let (dt, time) = if let Some(rec) = &self.recorder {
+            let dt = 1.0 / rec.fps;
+            self.virtual_time += f64::from(dt);
+            if let Some(p) = &self.app.playback {
+                p.player.set_manual_clock(true);
+                p.player.step_manual_clock(f64::from(dt));
+            }
+            (dt, self.virtual_time)
+        } else {
+            let dt = self.last.elapsed().as_secs_f32().clamp(0.001, 0.1);
+            let t = self.start.elapsed().as_secs_f64();
+            self.virtual_time = t;
+            (dt, t)
+        };
         self.last = Instant::now();
         self.renderer.begin_frame()?;
         self.gpu_ms.push(self.renderer.gpu_times());
         let hands = [Hand::default(), self.hand];
         let head = Some((self.head_pos(), self.head));
-        let out = self.app.frame(
+        let mut out = self.app.frame(
             &mut self.renderer,
             FrameInput {
-                time: self.start.elapsed().as_secs_f64(),
+                time,
                 dt,
                 head,
                 head_aim: head,
@@ -136,12 +198,21 @@ impl Sim {
                 floor: Some(0.0),
             },
         );
+        if let Some(level) = self.lights {
+            if let Some(c) = &mut out.video.cinema {
+                c.lights = level;
+            }
+            if let Some(a) = &mut out.video.aurora {
+                a.lights = level;
+            }
+        }
         if let Err(e) = self.renderer.set_video(out.frame.as_ref()) {
             log::warn!("set_video: {e}");
             let _ = self.renderer.set_video(None);
         }
-        let proj = projection(Fov::symmetric(100.0), 0.05, 200.0);
-        let right = self.head * Vec3::X * (IPD / 2.0);
+        let proj = projection(self.camera_fov(), 0.05, 200.0);
+        let ipd = if self.centered_eye { 0.0 } else { IPD };
+        let right = self.head * Vec3::X * (ipd / 2.0);
         let ev = |p: Vec3| EyeView {
             view: view(p, self.head),
             proj,
@@ -152,16 +223,25 @@ impl Sim {
         self.renderer
             .set_foveation(self.app.settings.display.foveation);
         let targets = self.eyes.targets();
-        if self
+        let can_reuse = self
             .renderer
-            .prepare(targets[0].extent, &eyes, &out.video, &out.quads)?
-        {
+            .prepare(targets[0].extent, &eyes, &out.video, &out.quads)?;
+        if can_reuse && self.eyes_drawn {
             self.renderer.reuse_eyes();
         } else {
             self.renderer.record_eyes(&targets)?;
+            self.eyes_drawn = true;
         }
         self.renderer.end_frame()?;
         self.frames += 1;
+        if self.recorder.is_some() {
+            let raw = self.eyes.read(&self.renderer, 0)?;
+            let rgba = self.resolve_eye(&raw);
+            if let Some(rec) = &mut self.recorder {
+                rec.stdin.write_all(&rgba)?;
+                rec.frames += 1;
+            }
+        }
         Ok(out.quit)
     }
 
@@ -179,20 +259,43 @@ impl Sim {
             .collect()
     }
 
+    fn frame_pace(&self) -> Duration {
+        match &self.recorder {
+            Some(_) => Duration::ZERO,
+            None => Duration::from_millis(11),
+        }
+    }
+
     fn run_frames(&mut self, n: u32) -> Result<(), Error> {
         for _ in 0..n {
+            let started = Instant::now();
             self.step()?;
-            std::thread::sleep(Duration::from_millis(11));
+            let pace = self.frame_pace();
+            if let Some(left) = pace.checked_sub(started.elapsed()) {
+                std::thread::sleep(left);
+            }
         }
         Ok(())
     }
 
+    fn resolve_eye(&self, raw: &[u8]) -> Vec<u8> {
+        let (rw, rh) = self.render_size();
+        supersampled(raw, rw, rh, self.ssaa)
+    }
+
     fn save(&mut self, name: &str, both: bool) -> Result<(), Error> {
+        if both && self.centered_eye {
+            self.centered_eye = false;
+            self.step()?;
+            self.centered_eye = true;
+        }
         self.renderer.wait_idle();
-        let l = self.eyes.read(&self.renderer, 0)?;
-        let (w, h) = (self.size, self.size);
+        let l_raw = self.eyes.read(&self.renderer, 0)?;
+        let l = self.resolve_eye(&l_raw);
+        let (w, h) = (self.width, self.height);
         let img = if both {
-            let r = self.eyes.read(&self.renderer, 1)?;
+            let r_raw = self.eyes.read(&self.renderer, 1)?;
+            let r = self.resolve_eye(&r_raw);
             let mut out = image::RgbaImage::new(w * 2, h);
             for y in 0..h {
                 for x in 0..w {
@@ -203,15 +306,26 @@ impl Sim {
             }
             out
         } else {
-            let mut px = l;
-            for a in px.chunks_mut(4) {
-                a[3] = 255;
-            }
-            image::RgbaImage::from_raw(w, h, px).ok_or("bad image size")?
+            image::RgbaImage::from_raw(w, h, l).ok_or("bad image size")?
         };
         let path = self.out.join(format!("{name}.png"));
         img.save(&path)?;
         println!("saved {}", path.display());
+        Ok(())
+    }
+
+    fn stop_recording(&mut self) -> Result<(), Error> {
+        if let Some(p) = &self.app.playback {
+            p.player.set_manual_clock(false);
+        }
+        if let Some(mut rec) = self.recorder.take() {
+            drop(rec.stdin);
+            let status = rec.child.wait()?;
+            if !status.success() {
+                return Err(format!("ffmpeg exited with {status}").into());
+            }
+            println!("recorded {} frames to {}", rec.frames, rec.path.display());
+        }
         Ok(())
     }
 
@@ -474,6 +588,12 @@ impl Sim {
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
+            Some("resume") => {
+                if let Some(p) = &self.app.playback {
+                    p.player.play();
+                }
+                self.app.repaint_all();
+            }
             Some("close") => {
                 self.app.apply(crate::ui::Action::ClosePlayback);
                 self.run_frames(3)?;
@@ -622,6 +742,23 @@ impl Sim {
                     Some("high") => Foveation::High,
                     _ => return Err("foveation needs off, low or high".into()),
                 };
+            }
+            Some("keyboard") => {
+                let language = parts.get(1).copied().unwrap_or("en");
+                let typed = parts.get(2).copied().unwrap_or_default();
+                let choices: Vec<_> = parts.iter().skip(3).map(ToString::to_string).collect();
+                self.app.settings.keyboard = Some(language.to_string());
+                let keyboard = &mut self.app.ui.keyboard;
+                keyboard.enter(keyboard.field);
+                keyboard.preview = true;
+                keyboard.composing = crate::ime::Composing {
+                    typed: typed.replace('_', " "),
+                    more: !choices.is_empty(),
+                    choices,
+                    ..Default::default()
+                };
+                self.app.repaint_all();
+                self.run_frames(3)?;
             }
             Some("subtitles") => {
                 use crate::settings::SubtitleMode;
@@ -1369,6 +1506,190 @@ impl Sim {
             }
             Some("shot") => self.save(parts.get(1).copied().unwrap_or("shot"), false)?,
             Some("sbs") => self.save(parts.get(1).copied().unwrap_or("sbs"), true)?,
+            Some("camera") => {
+                self.stop_recording()?;
+                let w = (num(1)? as u32).max(64);
+                let h = (num(2)? as u32).max(64);
+                let hfov = num(3).unwrap_or(self.hfov_deg).clamp(20.0, 140.0);
+                let shift_y = num(4).unwrap_or(0.0).clamp(-0.5, 0.5);
+                let ssaa = (num(5).unwrap_or(1.0) as u32).clamp(1, 4);
+                self.width = w;
+                self.height = h;
+                self.hfov_deg = hfov;
+                self.shift_y = shift_y;
+                self.ssaa = ssaa;
+                self.centered_eye = true;
+                let (rw, rh) = self.render_size();
+                let cur = self.eyes.targets()[0].extent;
+                if cur.width != rw || cur.height != rh {
+                    let new_eyes = OffscreenEyes::new(&self.renderer, rw, rh)?;
+                    let mut old_eyes = std::mem::replace(&mut self.eyes, new_eyes);
+                    old_eyes.destroy(&self.renderer);
+                }
+                // The renderer takes eyes that didn't move for the same
+                // picture, whatever the lens.
+                self.eyes_drawn = false;
+                self.run_frames(2)?;
+            }
+            Some("wait-cinema") => {
+                let timeout = num(1).unwrap_or(30.0);
+                let until = Instant::now() + Duration::from_secs_f32(timeout);
+                loop {
+                    self.step()?;
+                    let ready = self
+                        .app
+                        .playback
+                        .as_ref()
+                        .and_then(|p| p.cinema_room(&self.app.settings, true))
+                        .is_some_and(|room| self.renderer.load_cinema(room));
+                    if ready {
+                        break;
+                    }
+                    if Instant::now() > until {
+                        return Err(format!("cinema not loaded after {timeout}s").into());
+                    }
+                    std::thread::sleep(Duration::from_millis(11));
+                }
+                self.run_frames(8)?;
+            }
+            Some("head-offset") => {
+                self.head_offset = Vec3::new(num(1)?, num(2)?, num(3)?);
+                if self.hand.active {
+                    let rot = self.hand.aim.map_or(Quat::IDENTITY, |(_, r)| r);
+                    self.hand.aim = Some((self.hand_pos(), rot));
+                }
+                self.run_frames(2)?;
+            }
+            Some("lights") => {
+                if parts.get(1) == Some(&"auto") {
+                    self.lights = None;
+                } else {
+                    self.lights = Some(num(1)?.clamp(0.0, 1.0));
+                }
+                self.run_frames(2)?;
+            }
+            Some("pointer-hide") => {
+                self.hand.active = false;
+                self.hand.aim = None;
+                self.app.repaint_all();
+                self.run_frames(2)?;
+            }
+            Some("pointer-show") => {
+                self.hand.active = true;
+                self.hand.aim = Some((self.hand_pos(), Quat::IDENTITY));
+                self.app.repaint_all();
+                self.run_frames(2)?;
+            }
+            Some("sweep") => {
+                let (y0, p0, y1, p1) = (num(1)?, num(2)?, num(3)?, num(4)?);
+                let frames = (num(5)? as u32).max(1);
+                let lights_fade = match (num(6).ok(), num(7).ok()) {
+                    (Some(l0), Some(l1)) => Some((l0.clamp(0.0, 1.0), l1.clamp(0.0, 1.0))),
+                    _ => None,
+                };
+                for i in 0..frames {
+                    let t = ease_in_out((i + 1) as f32 / frames as f32);
+                    self.head = dir_quat(y0 + (y1 - y0) * t, p0 + (p1 - p0) * t);
+                    if let Some((l0, l1)) = lights_fade {
+                        self.lights = Some(l0 + (l1 - l0) * t);
+                    }
+                    self.run_frames(1)?;
+                }
+            }
+            Some("glide") => {
+                let name = parts.get(1).copied().unwrap_or("main");
+                let (x0, y0, x1, y1) = (num(2)?, num(3)?, num(4)?, num(5)?);
+                let frames = (num(6)? as u32).max(1);
+                self.hand.active = true;
+                for i in 0..frames {
+                    let t = ease_in_out((i + 1) as f32 / frames as f32);
+                    let target = self
+                        .app
+                        .panel_point(name, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t)
+                        .ok_or(format!("panel {name} is not visible"))?;
+                    let dir = (target - self.hand_pos()).normalize();
+                    self.hand.aim =
+                        Some((self.hand_pos(), Quat::from_rotation_arc(Vec3::NEG_Z, dir)));
+                    self.run_frames(1)?;
+                }
+            }
+            Some("fade-lights") => {
+                let (l0, l1) = (num(1)?.clamp(0.0, 1.0), num(2)?.clamp(0.0, 1.0));
+                let frames = (num(3)? as u32).max(1);
+                for i in 0..frames {
+                    let t = ease_in_out((i + 1) as f32 / frames as f32);
+                    self.lights = Some(l0 + (l1 - l0) * t);
+                    self.run_frames(1)?;
+                }
+            }
+            Some("record-start") => {
+                self.stop_recording()?;
+                let file = parts.get(1).ok_or("record-start needs a file name")?;
+                let fps = num(2).unwrap_or(60.0).clamp(1.0, 120.0);
+                let path = self.out.join(file);
+                let bin = std::env::var("FFMPEG").unwrap_or_else(|_| "ffmpeg".into());
+                let out_arg = ffmpeg_output_arg(&bin, &path);
+                let size_arg = format!("{}x{}", self.width, self.height);
+                let fps_arg = format!("{fps}");
+                let mut cmd = Command::new(&bin);
+                cmd.args([
+                    "-y",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "rawvideo",
+                    "-pix_fmt",
+                    "rgba",
+                    "-s",
+                    &size_arg,
+                    "-r",
+                    &fps_arg,
+                    "-i",
+                    "-",
+                ]);
+                if file.ends_with(".webm") {
+                    cmd.args([
+                        "-c:v",
+                        "libvpx-vp9",
+                        "-b:v",
+                        "0",
+                        "-crf",
+                        "20",
+                        "-pix_fmt",
+                        "yuv420p",
+                    ]);
+                } else {
+                    cmd.args([
+                        "-c:v",
+                        "libx264",
+                        "-preset",
+                        "slow",
+                        "-crf",
+                        "17",
+                        "-pix_fmt",
+                        "yuv420p",
+                        "-movflags",
+                        "+faststart",
+                    ]);
+                }
+                cmd.arg(&out_arg)
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::inherit())
+                    .stderr(Stdio::inherit());
+                let mut child = cmd.spawn().map_err(|e| format!("spawning {bin:?}: {e}"))?;
+                let stdin = child.stdin.take().ok_or("no ffmpeg stdin")?;
+                if let Some(p) = &self.app.playback {
+                    p.player.set_manual_clock(true);
+                }
+                self.recorder = Some(Recorder {
+                    child,
+                    stdin,
+                    fps,
+                    frames: 0,
+                    path,
+                });
+            }
+            Some("record-stop") => self.stop_recording()?,
             Some(c) => return Err(format!("unknown script command {c:?}").into()),
         }
         Ok(false)
@@ -1505,7 +1826,17 @@ pub fn run(args: &Args, out: &Path) -> Result<(), Error> {
         app,
         renderer,
         eyes,
-        size,
+        eyes_drawn: false,
+        width: size,
+        height: size,
+        ssaa: 1,
+        hfov_deg: 100.0,
+        shift_y: 0.0,
+        centered_eye: false,
+        head_offset: Vec3::ZERO,
+        lights: None,
+        recorder: None,
+        virtual_time: 0.0,
         head: Quat::IDENTITY,
         gaze: None,
         hand: Hand {
@@ -1530,11 +1861,22 @@ pub fn run(args: &Args, out: &Path) -> Result<(), Error> {
             Ok(true) => break,
             Ok(false) => {}
             Err(e) => {
-                sim.renderer.wait_idle();
+                let _ = sim.stop_recording();
+                let Sim {
+                    app,
+                    renderer,
+                    mut eyes,
+                    ..
+                } = sim;
+                renderer.wait_idle();
+                eyes.destroy(&renderer);
+                app.shutdown();
+                renderer.wait_idle();
                 return Err(format!("script line {}: {line}: {e}", n + 1).into());
             }
         }
     }
+    sim.stop_recording()?;
     println!(
         "{} frames rendered; eye pictures {}",
         sim.frames,
@@ -1569,9 +1911,80 @@ fn without_comment(line: &str) -> &str {
     line.find(" #").map_or(line, |i| line[..i].trim_end())
 }
 
+fn ease_in_out(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    0.5 - 0.5 * (std::f32::consts::PI * t).cos()
+}
+
+/// Converts a WSL `/mnt/<drive>/...` path for a Windows `ffmpeg.exe` binary.
+fn ffmpeg_output_arg(bin: &str, path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    if bin.to_ascii_lowercase().ends_with(".exe")
+        && let Some(rest) = raw.strip_prefix("/mnt/")
+        && let Some((drive, tail)) = rest.split_once('/')
+        && drive.len() == 1
+    {
+        return format!("{}:/{tail}", drive.to_ascii_uppercase());
+    }
+    raw.into_owned()
+}
+
+fn srgb_lut() -> [f32; 256] {
+    std::array::from_fn(|i| {
+        let s = i as f32 / 255.0;
+        if s <= 0.04045 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    })
+}
+
+fn linear_to_srgb_u8(x: f32) -> u8 {
+    let x = x.clamp(0.0, 1.0);
+    let s = if x <= 0.003_130_8 {
+        x * 12.92
+    } else {
+        1.055 * x.powf(1.0 / 2.4) - 0.055
+    };
+    (s * 255.0).round() as u8
+}
+
+/// An eye's picture `rw` by `rh` made `ssaa` times smaller each way, each
+/// pixel the mean light of those it covers.
+fn supersampled(raw: &[u8], rw: u32, rh: u32, ssaa: u32) -> Vec<u8> {
+    let (rw, rh, n) = (rw as usize, rh as usize, ssaa.max(1) as usize);
+    let (w, h) = (rw / n, rh / n);
+    let lut = srgb_lut();
+    let mut out = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            let pixel = |i: usize| ((y * n + i / n) * rw + x * n + i % n) * 4;
+            for c in 0..3 {
+                let light: f32 = (0..n * n).map(|i| lut[raw[pixel(i) + c] as usize]).sum();
+                out.push(linear_to_srgb_u8(light / (n * n) as f32));
+            }
+            out.push(255);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
-    use super::without_comment;
+    use super::{supersampled, without_comment};
+
+    #[test]
+    fn supersampling_averages_light_not_numbers() {
+        // Two black and two white pixels, left and right of each other.
+        let raw: Vec<u8> = [0u8, 255, 0, 255]
+            .iter()
+            .flat_map(|&v| [v, v, v, 0])
+            .collect();
+        assert_eq!(supersampled(&raw, 2, 2, 2), [188, 188, 188, 255]);
+        let same = supersampled(&raw, 2, 2, 1);
+        assert_eq!(same[..8], [0, 0, 0, 255, 255, 255, 255, 255]);
+    }
 
     #[test]
     fn comments_leave_addresses_whole() {

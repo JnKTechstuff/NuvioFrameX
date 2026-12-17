@@ -82,9 +82,7 @@ pub fn keyboard_mouse(ui: &mut egui::Ui, v: &mut View) {
                 tr!("settings-km-alt-drag-desc"),
             ),
         ] {
-            r.row(k, None, |ui| {
-                ui.label(RichText::new(d).color(theme::TEXT_2));
-            });
+            r.info(k, d);
         }
     });
 

@@ -85,9 +85,11 @@ pub const INTER_REGULAR: &[u8] = include_bytes!("../../assets/fonts/Inter-Regula
 struct Cjk {
     regular: &'static [u8],
     bold: &'static [u8],
-    /// The faces, in each file, of Japanese and of Simplified Chinese.
+    /// The faces, in each file, of Japanese and of Simplified and
+    /// Traditional Chinese.
     japanese: u32,
-    chinese: u32,
+    simplified: u32,
+    traditional: u32,
 }
 
 static CJK: std::sync::LazyLock<Option<Cjk>> = std::sync::LazyLock::new(|| {
@@ -113,7 +115,8 @@ fn load_cjk() -> Option<Cjk> {
             .then(|| (file.to_string(), index.parse::<u32>().ok()))
     };
     let (regular, japanese) = find("Noto Sans CJK JP")?;
-    let (_, chinese) = find("Noto Sans CJK SC")?;
+    let (_, simplified) = find("Noto Sans CJK SC")?;
+    let (_, traditional) = find("Noto Sans CJK TC")?;
     let bold = find("Noto Sans CJK JP:bold").map_or(regular.clone(), |b| b.0);
     let read = |path: &str| -> Option<&'static [u8]> {
         Some(Box::leak(std::fs::read(path).ok()?.into_boxed_slice()))
@@ -127,7 +130,8 @@ fn load_cjk() -> Option<Cjk> {
         },
         regular: regular_bytes,
         japanese: japanese.unwrap_or(0),
-        chinese: chinese.unwrap_or(0),
+        simplified: simplified.unwrap_or(0),
+        traditional: traditional.unwrap_or(0),
     })
 }
 
@@ -163,10 +167,10 @@ fn fonts() -> FontDefinitions {
     // characters Chinese and Japanese share.
     let mut cjk_names: [Vec<String>; 2] = Default::default();
     if let Some(c) = CJK.as_ref() {
-        let faces = if crate::i18n::current().starts_with("zh") {
-            [("sc", c.chinese), ("jp", c.japanese)]
-        } else {
-            [("jp", c.japanese), ("sc", c.chinese)]
+        let faces = match crate::i18n::current() {
+            "zh-CN" => [("sc", c.simplified), ("jp", c.japanese)],
+            "zh-TW" => [("tc", c.traditional), ("jp", c.japanese)],
+            _ => [("jp", c.japanese), ("sc", c.simplified)],
         };
         for (weight, (bytes, names)) in [c.regular, c.bold]
             .into_iter()
@@ -346,7 +350,10 @@ mod tests {
             include_str!("keyboard.rs"),
             include_str!("widgets.rs"),
         ] {
-            used.extend(src.chars().filter(|c| !c.is_ascii()));
+            // Not the tests: they type Chinese and Japanese, whose fonts come
+            // with SteamOS and aren't on every machine.
+            let drawn = src.split("#[cfg(test)]").next().unwrap_or(src);
+            used.extend(drawn.chars().filter(|c| !c.is_ascii()));
         }
         let icons = include_str!("icons.rs");
         for line in icons.lines() {

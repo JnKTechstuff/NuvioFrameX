@@ -6,7 +6,7 @@ use common::{Req, TestServer, pattern, resp, serve_bytes};
 use fp_core::format::{Projection, StereoLayout};
 use fp_core::source::{Entry, EntryKind};
 use fp_sources::{
-    Credentials, MediaBrowserConfig, SourceConfig, SourceKind, WatchEvent, WatchKind, build,
+    Credentials, Error, MediaBrowserConfig, SourceConfig, SourceKind, WatchEvent, WatchKind, build,
 };
 use std::sync::Arc;
 
@@ -18,6 +18,7 @@ fn mediabrowser_config(url: String, creds: Option<Credentials>) -> MediaBrowserC
         credentials: creds,
         insecure_tls: false,
         parallel_downloads: false,
+        folders_library: false,
         max_height: None,
         access_token: None,
         user_id: None,
@@ -380,7 +381,7 @@ fn revoked_quick_connect_sign_in_says_sign_in_again() {
     let src = build(&SourceConfig::MediaBrowser(config)).unwrap();
     for _ in 0..2 {
         let err = src.list(None).unwrap_err();
-        assert!(matches!(err, fp_sources::Error::SignedOut(_)), "{err}");
+        assert!(matches!(err, Error::SignedOut(_)), "{err}");
         assert!(err.to_string().contains("sign in again"), "{err}");
     }
 }
@@ -500,6 +501,88 @@ fn a_version_location_streams_that_version() {
         streams.iter().all(|u| u.contains("MediaSourceId=ms_4k")),
         "{streams:?}"
     );
+}
+
+#[test]
+fn a_wrong_password_is_tried_once_each_time_the_server_is_opened() {
+    let server = TestServer::start(|req| match req.path() {
+        "/Users/AuthenticateByName" => resp(401, "", &[]),
+        _ => resp(404, "", &[]),
+    });
+    // Made at run time, for code scanning.
+    let password = std::process::id().to_string();
+    let config = mediabrowser_config(server.url(""), Some(Credentials::new("a", password)));
+    let src = build(&SourceConfig::MediaBrowser(config)).unwrap();
+    let refused = |r: fp_sources::Result<Vec<Entry>>| {
+        assert!(matches!(r, Err(Error::SignInRefused(_))), "{r:?}");
+    };
+    let folder = format!("mb:{}#folder=f1", server.url(""));
+    std::thread::scope(|s| {
+        for _ in 0..8 {
+            s.spawn(|| refused(src.list(Some(&folder))));
+        }
+    });
+    let tries = || server.requests().len();
+    assert_eq!(tries(), 1);
+    refused(src.list(None));
+    refused(src.list(Some(&folder)));
+    assert_eq!(tries(), 2);
+    assert!(src.as_catalog().unwrap().home().is_err());
+    assert_eq!(tries(), 3);
+}
+
+#[test]
+fn browse_by_folder_adds_a_folders_library_unless_the_server_has_one() {
+    let home = |on: bool, own: bool| {
+        let server = TestServer::start(move |req: &Req| {
+            let own = if own {
+                r#"{"Id":"own","Name":"Dossiers","Type":"UserView","CollectionType":"folders"},"#
+            } else {
+                ""
+            };
+            let body = match req.path() {
+                "/System/Info/Public" => r#"{"ProductName":"Emby Server"}"#.to_string(),
+                "/Users/AuthenticateByName" => {
+                    r#"{"AccessToken":"t","User":{"Id":"u"}}"#.to_string()
+                }
+                "/Users/u/Views" => format!(
+                    r#"{{"Items":[{own}
+                        {{"Id":"films","Name":"Movies","Type":"CollectionFolder","CollectionType":"movies"}},
+                        {{"Id":"songs","Name":"Music","Type":"CollectionFolder","CollectionType":"music"}},
+                        {{"Id":"sets","Name":"Collections","Type":"CollectionFolder","CollectionType":"boxsets"}}]}}"#
+                ),
+                "/Users/u/Items" if req.url.contains("ParentId=films") => {
+                    r#"{"Items":[{"Id":"f","Name":"By year","Type":"Folder"}],"TotalRecordCount":1}"#.to_string()
+                }
+                _ => r#"{"Items":[]}"#.to_string(),
+            };
+            resp(200, body, &[("Content-Type", "application/json")])
+        });
+        // As in the paging test: made at run time, for code scanning.
+        let password = std::process::id().to_string();
+        let mut config = mediabrowser_config(server.url(""), Some(Credentials::new("a", password)));
+        config.folders_library = on;
+        let src = build(&SourceConfig::MediaBrowser(config)).unwrap();
+        let home = src.as_catalog().unwrap().home().unwrap();
+        (server, src, home.libraries)
+    };
+    let names = |l: &[fp_sources::CatalogItem]| -> Vec<String> {
+        l.iter().map(|l| l.name.clone()).collect()
+    };
+    let (_server, _, libraries) = home(false, false);
+    assert_eq!(names(&libraries), ["Movies", "Collections"]);
+    let (_server, _, libraries) = home(true, true);
+    assert_eq!(names(&libraries), ["Dossiers", "Movies", "Collections"]);
+
+    let (_server, src, libraries) = home(true, false);
+    assert_eq!(names(&libraries), ["Movies", "Collections", ""], "last");
+    let folders = &libraries[2];
+    assert!(folders.is_folder_view());
+    let inside = src.list(Some(&folders.location)).unwrap();
+    let listed: Vec<_> = inside.iter().map(|e| (e.name.as_str(), e.kind)).collect();
+    assert_eq!(listed, [("Movies", EntryKind::Directory)]);
+    let top = src.list(Some(&inside[0].location)).unwrap();
+    assert_eq!(top[0].name, "By year");
 }
 
 #[test]

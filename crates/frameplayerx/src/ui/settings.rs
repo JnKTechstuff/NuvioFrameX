@@ -2,6 +2,8 @@
 //! Edits [`crate::settings::Settings`] in place; the app notices changes,
 //! saves them and applies them to the subsystems.
 
+use super::keyboard::latin_field;
+use super::keyboard_layouts::Layout;
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
 use super::{Action, SettingsTab, View, icons};
@@ -237,9 +239,7 @@ fn controller(ui: &mut egui::Ui, v: &mut View) {
                 tr!("settings-pointing-slider-desc"),
             ),
         ] {
-            r.row(k, None, |ui| {
-                ui.label(RichText::new(d).color(theme::TEXT_2));
-            });
+            r.info(k, d);
         }
     });
     ui.add_space(6.0);
@@ -273,54 +273,91 @@ fn controller(ui: &mut egui::Ui, v: &mut View) {
     });
 }
 
+/// The language picked, or the one Automatic comes to, named in itself.
+fn language_shown(picked: &Option<String>, automatic: &str) -> String {
+    let name = |code: &str| {
+        crate::i18n::LANGUAGES
+            .iter()
+            .find(|l| l.0 == code)
+            .map_or("English", |l| l.1)
+    };
+    match picked {
+        Some(code) => name(code).to_string(),
+        None => tr!("settings-language-automatic", language = name(automatic)),
+    }
+}
+
+/// A row that says which language is picked and opens the choices.
+fn language_row(
+    r: &mut widgets::Rows<'_>,
+    label: &str,
+    shown: &str,
+    open: &mut bool,
+    picked: &mut Option<String>,
+    languages: &[(&str, &str)],
+    desc: &str,
+) {
+    r.row(label, Some(shown), |ui| {
+        let label = if *open {
+            tr!("common-done")
+        } else {
+            tr!("common-change")
+        };
+        if widgets::button(ui, None, label, Kind::Secondary).clicked() {
+            *open = !*open;
+        }
+    });
+    if !*open {
+        return;
+    }
+    r.content(|ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
+            let auto = tr!("settings-language-automatic-chip");
+            if widgets::chip(ui, auto, picked.is_none()).clicked() {
+                *picked = None;
+            }
+            for &(code, name) in languages {
+                let on = picked.as_deref() == Some(code);
+                if widgets::chip(ui, name, on).clicked() {
+                    *picked = Some(code.to_string());
+                }
+            }
+        });
+        note(ui, desc);
+    });
+}
+
 /// App-wide switches, the display, thumbnails, then the switches for
 /// finding a problem.
 fn general(ui: &mut egui::Ui, v: &mut View) {
     let s = &mut *v.settings;
-    let open = &mut v.state.interface_languages_open;
     ui.add_space(12.0);
     widgets::rows(ui, |r| {
-        let name = |code: &str| {
-            crate::i18n::LANGUAGES
-                .iter()
-                .find(|l| l.0 == code)
-                .map_or("English", |l| l.1)
-        };
-        let shown = match &s.language {
-            Some(code) => name(code).to_string(),
-            None => tr!(
-                "settings-language-automatic",
-                language = name(crate::i18n::automatic())
-            ),
-        };
-        r.row(tr!("settings-language"), Some(&shown), |ui| {
-            let label = if *open {
-                tr!("common-done")
-            } else {
-                tr!("common-change")
-            };
-            if widgets::button(ui, None, label, Kind::Secondary).clicked() {
-                *open = !*open;
-            }
-        });
-        if *open {
-            r.content(|ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
-                    let auto = tr!("settings-language-automatic-chip");
-                    if widgets::chip(ui, auto, s.language.is_none()).clicked() {
-                        s.language = None;
-                    }
-                    for (code, name) in crate::i18n::LANGUAGES {
-                        let on = s.language.as_deref() == Some(code);
-                        if widgets::chip(ui, name, on).clicked() {
-                            s.language = Some(code.to_string());
-                        }
-                    }
-                });
-                note(ui, tr!("settings-language-desc"));
-            });
-        }
+        let shown = language_shown(&s.language, crate::i18n::automatic());
+        language_row(
+            r,
+            tr!("settings-language"),
+            &shown,
+            &mut v.state.interface_languages_open,
+            &mut s.language,
+            &crate::i18n::LANGUAGES,
+            tr!("settings-language-desc"),
+        );
+        let usable: Vec<_> = crate::i18n::LANGUAGES
+            .into_iter()
+            .filter(|l| v.state.keyboard.preview || Layout::named(l.0).usable())
+            .collect();
+        let shown = language_shown(&s.keyboard, &s.interface_language());
+        language_row(
+            r,
+            tr!("settings-keyboard"),
+            &shown,
+            &mut v.state.keyboards_open,
+            &mut s.keyboard,
+            &usable,
+            tr!("settings-keyboard-desc"),
+        );
         r.slider(
             tr!("settings-interface-size"),
             Some(tr!("settings-interface-size-desc")),
@@ -734,7 +771,7 @@ fn video_position(ui: &mut egui::Ui, v: &mut View) {
     // Whatever the background here: a video can pick the aurora or a cinema
     // of its own.
     heading(ui, tr!("settings-dimming"));
-    note(ui, tr!("settings-dimming-desc"));
+    note(ui, tr!("settings-dimming-both-desc"));
     ui.add_space(6.0);
     super::player::house_lights(ui, &mut v.settings.house_lights);
 }
@@ -745,7 +782,7 @@ fn picture(ui: &mut egui::Ui, v: &mut View) {
     let d = &mut v.settings.default_view;
     note(ui, tr!("settings-picture-desc"));
     heading(ui, tr!("settings-all-videos"));
-    super::player::picture_tab(ui, d);
+    super::player::picture_tab(ui, d, false);
     heading(ui, tr!("adjust-vr"));
     super::player::vr_tab(ui, d, None, true);
 }
@@ -767,12 +804,13 @@ fn sound(ui: &mut egui::Ui, v: &mut View) {
             tr!("settings-audio-device"),
             Some(tr!("settings-audio-device-desc")),
             |ui| {
-                ui.add(
+                let field = ui.add(
                     egui::TextEdit::singleline(&mut s.audio_device)
                         .margin(egui::Margin::symmetric(12, 9))
                         .font(theme::font(Weight::Regular, 17.0))
                         .desired_width(260.0),
                 );
+                latin_field(&field);
             },
         );
     });
@@ -886,6 +924,7 @@ fn passthrough(ui: &mut egui::Ui, v: &mut View) {
                 Some(tr!("settings-show-room-desc")),
                 &mut s.passthrough,
             );
+            super::player::dim_room(r, &mut s.room_dim);
         } else {
             r.row(
                 tr!("settings-show-room"),
@@ -961,23 +1000,29 @@ fn haptics(ui: &mut egui::Ui, v: &mut View) {
             });
             ui.add_space(8.0);
             ui.horizontal(|ui| {
+                const ADD_HEIGHT: f32 = 44.0;
                 let hint = device_kinds()[v.state.new_device_kind.min(2)].1;
-                ui.add(
+                let add = tr!("settings-add-device");
+                let add_width = widgets::button_width_sized(ui, Some(icons::PLUS), add, ADD_HEIGHT);
+                let margin = egui::Margin::symmetric(12, 9);
+                let field_width = ui.available_width() - ui.spacing().item_spacing.x - add_width;
+                let field = ui.add(
                     egui::TextEdit::singleline(&mut v.state.new_device)
-                        .margin(egui::Margin::symmetric(12, 9))
+                        .margin(margin)
                         .hint_text(hint)
                         .font(theme::font(Weight::Regular, 17.0))
-                        .desired_width(ui.available_width() - 180.0),
+                        .desired_width(field_width - margin.sum().x),
                 );
+                latin_field(&field);
                 let text = v.state.new_device.trim().to_string();
                 if ui
                     .add_enabled_ui(!text.is_empty(), |ui| {
                         widgets::button_sized(
                             ui,
                             Some(icons::PLUS),
-                            tr!("settings-add-device"),
+                            add,
                             Kind::Secondary,
-                            44.0,
+                            ADD_HEIGHT,
                         )
                     })
                     .inner

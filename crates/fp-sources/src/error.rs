@@ -28,6 +28,10 @@ pub enum Error {
     /// The server rejected the credentials (HTTP 401/403, SMB logon failure).
     #[error("authentication failed for {0}")]
     Auth(String),
+    /// The server didn't take the source's user name, password or key. They
+    /// aren't tried again until the source is edited or opened.
+    #[error("{0} refused the sign-in, which isn't tried again for now")]
+    SignInRefused(String),
     /// The server no longer accepts the saved sign-in and it cannot be
     /// renewed without signing in again.
     #[error("{0} has signed this headset out: edit the source under Sources and sign in again")]
@@ -111,7 +115,9 @@ impl From<Error> for io::Error {
         match e {
             Error::Io(e) => e,
             Error::NotFound(_) => io::Error::new(io::ErrorKind::NotFound, e.to_string()),
-            Error::Auth(_) => io::Error::new(io::ErrorKind::PermissionDenied, e.to_string()),
+            Error::Auth(_) | Error::SignInRefused(_) => {
+                io::Error::new(io::ErrorKind::PermissionDenied, e.to_string())
+            }
             Error::Unsupported(_) => io::Error::new(io::ErrorKind::Unsupported, e.to_string()),
             Error::InvalidLocation { .. } => {
                 io::Error::new(io::ErrorKind::InvalidInput, e.to_string())

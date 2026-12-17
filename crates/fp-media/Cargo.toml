@@ -11,6 +11,8 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+chardetng.workspace = true
+encoding_rs.workspace = true
 fp-core.workspace = true
 fp-ffmpeg-sys.workspace = true
 libloading.workspace = true

@@ -4,6 +4,8 @@
   "de": "Der Akku des Headsets wird neben der Uhr angezeigt, über der Steuerleiste und in der oberen Leiste der Bibliothek, wo Sie beim Zeigen darauf den Ladestand in Prozent sehen. Fast leer wird er gelb, beim Laden erscheint ein Blitz.",
   "es": "La batería del visor aparece junto al reloj, sobre la barra de control y en la barra superior de la biblioteca, donde al apuntarla ves su porcentaje. Se vuelve ámbar cuando está casi vacía y muestra un rayo mientras se carga.",
   "fr": "La batterie du casque s’affiche à côté de l’horloge, au-dessus de la barre de commandes et dans la barre du haut de la bibliothèque, où la pointer affiche son pourcentage. Elle devient orange quand elle est presque vide et montre un éclair pendant la charge.",
+  "pl": "Poziom baterii gogli widać obok zegara, nad paskiem sterowania i na górnym pasku biblioteki, gdzie wskazanie ikony pokazuje wartość w procentach. Prawie pusta bateria robi się bursztynowa, a podczas ładowania pojawia się błyskawica.",
   "ja": "時計の横にヘッドセットのバッテリーが表示されるようになりました。操作バーの上と、ライブラリ上部のバーに表示され、ライブラリではバッテリーを指すと残量（%）が分かります。残りわずかになると黄色になり、充電中は稲妻マークが付きます。",
-  "zh-CN": "时钟旁会显示头显的电量，位于控制栏上方和媒体库顶部栏中；在媒体库中指向电量图标可查看百分比。电量快耗尽时会变成琥珀色，充电时会显示闪电标志。"
+  "zh-CN": "时钟旁会显示头显的电量，位于控制栏上方和媒体库顶部栏中；在媒体库中指向电量图标可查看百分比。电量快耗尽时会变成琥珀色，充电时会显示闪电标志。",
+  "zh-TW": "頭戴顯示器的電量會顯示在時鐘旁，位於控制列上方與媒體庫的頂端列；在媒體庫中指向它會顯示百分比。電量快用完時會變成琥珀色，充電時會顯示閃電圖示。"
 }

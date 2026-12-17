@@ -4,6 +4,8 @@
   "de": "Bei ausgeblendeter Steuerung starten Nächstes Video, Vorheriges Video und die automatische Wiedergabe das nächste Video, ohne dass die Steuerleiste oder die Bibliothek kurz aufblitzen.",
   "es": "Con los controles ocultos, Vídeo siguiente, Vídeo anterior y la reproducción automática pasan al siguiente vídeo sin que la barra de controles ni la biblioteca aparezcan de golpe.",
   "fr": "Lorsque les commandes sont masquées, Vidéo suivante, Vidéo précédente et la lecture automatique lancent la vidéo suivante sans que la barre de commandes ni la bibliothèque n’apparaissent un instant.",
+  "pl": "Gdy sterowanie jest ukryte, Następny film, Poprzedni film i Autoodtwarzanie włączają kolejny film bez migania paska sterowania ani biblioteki.",
   "ja": "操作パネルを隠しているときに「次の映像」「前の映像」や自動再生で次の映像に移っても、コントロールバーやライブラリが一瞬表示されなくなりました。",
-  "zh-CN": "隐藏控件时，通过“下一个视频”“上一个视频”或自动播放切换到下一个视频，控制栏和媒体库不会再闪现。"
+  "zh-CN": "隐藏控件时，通过“下一个视频”“上一个视频”或自动播放切换到下一个视频，控制栏和媒体库不会再闪现。",
+  "zh-TW": "控制項隱藏時，「下一部影片」、「上一部影片」與自動播放會直接開始播放，控制列或媒體庫不會再閃現。"
 }

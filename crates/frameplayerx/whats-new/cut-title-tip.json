@@ -4,6 +4,8 @@
   "de": "Zeigen Sie auf einen gekürzten Titel unter einem Bild, erscheint der ganze Titel, und beim Zeigen auf ⋯ erscheint Details, statt überall einer Notiz mit beidem.",
   "es": "Al apuntar a un título recortado bajo una imagen se ve el título completo, y al apuntar a su ⋯ aparece Detalles, en lugar de una nota con ambos dondequiera que apuntes.",
   "fr": "Pointer un titre coupé sous une image affiche le titre entier, et pointer son ⋯ affiche Détails, au lieu d’une seule bulle avec les deux où que vous pointiez.",
+  "pl": "Wskazanie tytułu uciętego pod obrazkiem pokazuje go w całości, a wskazanie jego ⋯ pokazuje Szczegóły, zamiast jednej podpowiedzi z obiema rzeczami niezależnie od miejsca.",
   "ja": "画像の下で途中まで表示されたタイトルを指すとタイトル全体が、⋯ を指すと「詳細」が表示されるようになりました。これまではどこを指しても両方が一緒に表示されていました。",
-  "zh-CN": "指向图片下方被截断的标题会显示完整标题，指向 ⋯ 则显示“详情”，不再无论指向哪里都同时显示两者。"
+  "zh-CN": "指向图片下方被截断的标题会显示完整标题，指向 ⋯ 则显示“详情”，不再无论指向哪里都同时显示两者。",
+  "zh-TW": "指向圖片下方被截斷的標題會顯示完整標題，指向其 ⋯ 則會顯示「詳細資訊」，不再是無論指向哪裡都出現同一則包含兩者的提示。"
 }

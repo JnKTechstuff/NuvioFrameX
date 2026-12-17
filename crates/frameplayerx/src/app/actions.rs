@@ -155,6 +155,7 @@ impl App {
             Action::ClearKeyframes => self.edit_view(|p, _| p.keyframes = Default::default()),
             Action::AddBookmark => self.add_bookmark(),
             Action::RemoveBookmark(i) => self.remove_bookmark(i),
+            Action::SelectVideo(i) => self.play_video_track(i),
             Action::SelectAudio(i) => {
                 if let Some(p) = &mut self.playback {
                     p.player.select_audio(i);
@@ -594,10 +595,11 @@ impl App {
         let preset = self.settings.presets.get(i)?.clone();
         let p = self.playback.as_mut()?;
         let flat = preset.format.unwrap_or(p.format).projection == Projection::Flat;
-        let key = (p.settings.key(), p.settings.key_own);
+        let key = |s: &fp_core::view::ViewSettings| (s.key(), s.key_own, s.mask_second);
+        let before = key(&p.settings);
         p.settings = preset.view_for(&p.settings, flat);
         p.settings_dirty = true;
-        if (p.settings.key(), p.settings.key_own) != key {
+        if key(&p.settings) != before {
             p.key_changed();
             if p.settings.own_key() {
                 p.colour_picked();

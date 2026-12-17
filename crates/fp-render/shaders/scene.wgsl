@@ -46,7 +46,7 @@ struct Params {
     bg_color: vec4<f32>,
     // Chroma key: x, y the key colour's Cb, Cr; z similarity; w smoothness
     key: vec4<f32>,
-    // x spill, y on, z alpha-packed mask scale (0 off)
+    // x spill, y on, z alpha-packed mask scale (0 off), w its second layer on
     key2: vec4<f32>,
     // xyz: the viewer's offset (height, forward) in the room frame, metres,
     // for spherical video; w: radius of the sphere it is drawn on when offset
@@ -54,7 +54,8 @@ struct Params {
     // x: clockwise quarter turns that show the frame upright; y: 1 in a
     // cinema
     display: vec4<u32>,
-    // HDR, as PQ codes: x the scene's peak, y the screen's white
+    // The tone curve, as PQ codes: x the brightest the picture gets, an HDR
+    // scene's peak or SDR's white with `light` on it; y the screen's white
     hdr: vec4<f32>,
     // A Q10C picture's overlapping bands (planes_tp10.wgsl), luma then
     // chroma: x first-row step, y rows, z the plane's rows, w count
@@ -105,6 +106,9 @@ struct Params {
     // The angles from the gaze, radians, past which it shades 2x2 pixels
     // (x), then 4x4 (y)
     fovea_zones: vec4<f32>,
+    // Exposure, Warmth and Tint (src/params.rs): xyz what they multiply
+    // linear red, green and blue by, w the largest of the three
+    light: vec4<f32>,
 };
 
 struct PushConstants {
@@ -536,7 +540,15 @@ fn shade(in: VsOut, comfort: bool, glow: bool) -> vec4<f32> {
         let slot = f32(eye ^ params.mode.z);
         let k = params.key2.z;
         let m = fract(vec2<f32>((1.0 - slot) * 0.5 + (uv.x - 0.5) * k * 0.5, (uv.y - 0.5) * k));
-        alpha *= clamp((sample_yuv(stored_uv(m)).r - 0.08) / 0.84, 0.0, 1.0);
+        let mask = sample_yuv(stored_uv(m));
+        var kept = mask.r;
+        // The second layer is blue. Counting only what is clearly more than
+        // green leaves the soft edges of a red or grey mask as they are, and
+        // closes the seam between the layers, where both are half as strong.
+        if (params.key2.w > 0.5) {
+            kept += clamp((mask.b - mask.g - 0.2) / 0.6, 0.0, 1.0);
+        }
+        alpha *= clamp((kept - 0.08) / 0.84, 0.0, 1.0);
     }
 
     // Sharpen: unsharp mask on luma.
@@ -743,13 +755,17 @@ fn shown(rgb: vec3<f32>) -> vec3<f32> {
     if (transfer == 1u || transfer == 2u) {
         var nits = hdr_nits(rgb, transfer, wide);
         if (wide) { nits = gamut_compress(nits); }
-        lin = tone_map(nits);
+        lin = tone_map(nits * params.light.rgb);
     } else {
         lin = srgb_to_linear(rgb);
         if (wide) {
             lin = gamut_compress(bt2020_to_709(lin));
             lin = lin / max(max3(lin), 1.0);
         }
+        lin *= params.light.rgb;
+        // Lit past the screen's white, it takes HDR's tone curve, so the
+        // bright parts keep their detail and hue.
+        if (params.light.w > 1.0) { lin = tone_map(lin * 203.0); }
     }
 
     // Picture adjustments, applied in a perceptual (gamma) space.

@@ -11,7 +11,9 @@
 //! The renderer drives presentation by calling [`Player::current_frame`] once
 //! per display frame; that call also resolves buffering and end of stream.
 
-use crate::audio::{self, ambisonic, output, resample::Resampler, stretch::Stretch};
+use crate::audio::{
+    self, ambisonic, output, resample::Resampler, stretch::Stretch, timing::Timing,
+};
 use crate::clock::Clock;
 use crate::decode::{Decoder, Frame, HwDecode, Packet};
 use crate::frame::{FrameConverter, VideoFrame};
@@ -344,10 +346,11 @@ pub struct Player {
     fonts: Arc<Vec<crate::ass::Font>>,
 }
 
-/// The streams a video starts with: an audio stream in place of the file's
-/// own choice, and the embedded subtitles to show.
+/// The streams a video starts with: a video or audio stream in place of the
+/// file's own choice, and the embedded subtitles to show.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Tracks {
+    pub video: Option<usize>,
     pub audio: Option<usize>,
     pub subtitle: Option<usize>,
 }
@@ -378,7 +381,31 @@ impl Player {
         if info.video.is_none() && info.audio.is_none() {
             return Err(Error::NoStream("video or audio"));
         }
+        if let Some(net) = &net {
+            net.set_playing();
+        }
         let tracks = tracks(&info);
+        // Decoders are opened here so errors surface from open().
+        let decoder = |stream: Option<usize>| {
+            stream
+                .map(|i| Decoder::open(&input, i, config.hw_decode))
+                .transpose()
+        };
+        let own = info.video;
+        info.pick_video(tracks.video);
+        let video_dec = match decoder(info.video) {
+            // A pick that can't play is kept with the video all the same,
+            // which would then never open again.
+            Err(e) if info.video != own => {
+                log::warn!("video stream {:?}: {e}; playing {own:?}", info.video);
+                info.pick_video(own);
+                decoder(own)?
+            }
+            opened => opened?,
+        };
+        if let Some(i) = info.video {
+            input.play_video(i);
+        }
         let audio_stream = tracks
             .audio
             .filter(|i| info.audio_streams().any(|s| s.index == *i))
@@ -437,20 +464,15 @@ impl Player {
             seekable: config.timeline.as_ref().is_none_or(|t| t.restart.is_some()),
         });
 
-        // Decoders are opened here so errors surface from open().
-        let video_dec = match info.video {
-            Some(i) => {
-                let mut d = Decoder::open(&input, i, config.hw_decode)?;
-                // Its frames go to the renderer alone.
-                d.share_frames();
-                #[cfg(test)]
-                if config.check_annexb {
-                    d.enable_annexb_check(&input, i);
-                }
-                Some(d)
+        let video_dec = video_dec.map(|mut d| {
+            // Its frames go to the renderer alone.
+            d.share_frames();
+            #[cfg(test)]
+            if let Some(i) = info.video.filter(|_| config.check_annexb) {
+                d.enable_annexb_check(&input, i);
             }
-            None => None,
-        };
+            d
+        });
         if let Some(d) = &video_dec {
             let mut st = shared.stats();
             st.video_decoder = d.name.clone();
@@ -685,7 +707,7 @@ impl Player {
 
     /// Loads an external subtitle file; replaces any previous one.
     pub fn load_subtitles(&self, src: Arc<dyn ByteSource>, name: &str) -> Result<usize> {
-        let subs = subtitle::load_file(src, name)?;
+        let subs = subtitle::load_file(src, name, None)?;
         let n = subs.cues.len();
         self.set_external_subtitles(subs);
         Ok(n)
@@ -804,6 +826,33 @@ impl Player {
     /// How reading the file over the network is going, when it is.
     pub fn net(&self) -> Option<Arc<NetCounters>> {
         self.shared.net.clone()
+    }
+
+    /// Drives the playback clock manually instead of by wall time, so offline
+    /// video capture advances media time by exact frame steps.
+    pub fn set_manual_clock(&self, manual: bool) {
+        self.shared.clock.set_manual(manual);
+    }
+
+    /// Advances the manual clock by `dt` seconds and waits briefly if the
+    /// decoder is still filling the next frame.
+    pub fn step_manual_clock(&self, dt: f64) {
+        let s = &self.shared;
+        s.clock.step_manual(dt);
+        if !s.has_video {
+            return;
+        }
+        let deadline = Instant::now() + Duration::from_millis(500);
+        while Instant::now() < deadline {
+            let pending_seek = {
+                let c = s.ctl();
+                c.seek.is_some() || c.skip_damaged.is_some()
+            };
+            if !pending_seek && (s.video_done.load(Ordering::Acquire) || s.frames().len() >= 2) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
     }
 
     /// The frame to display now. Call once per display frame: it advances the
@@ -1936,8 +1985,8 @@ fn audio_thread(
     let mut resampler =
         Resampler::new(current.filter(|i| ambisonic_streams.contains(i)).map(|_| 4));
     let mut stretch = Stretch::new(2, audio::RATE);
+    let mut timing = Timing::default();
     let mut frame = Frame::new();
-    let mut buf: Vec<f32> = Vec::new();
     let mut was_paused = false;
     // The timing the sound plays with so far, seconds: a change is put in
     // exactly, while the drift check below lets up to 60 ms pass.
@@ -2000,6 +2049,7 @@ fn audio_thread(
             dec.flush();
             resampler.reset();
             stretch.reset();
+            timing.reset();
             sink.flush();
             applied = 0.0;
         }
@@ -2011,76 +2061,77 @@ fn audio_thread(
             log::debug!("audio decode: {e}");
             continue;
         }
-        while let Ok(Some(true)) = dec.receive(&mut frame) {
-            let Some(pts) = dec.frame_time(&frame) else {
-                continue;
-            };
-            buf.clear();
-            if let Err(e) = resampler.convert(&frame, &mut buf) {
+        'packet: while let Ok(Some(true)) = dec.receive(&mut frame) {
+            let mut samples = Vec::new();
+            if let Err(e) = resampler.convert(&frame, &mut samples) {
                 log::warn!("{e}");
                 continue;
             }
+            let time = dec.frame_time(&frame);
+            let secs = frame.sound_secs();
             // SAFETY: valid frame.
             unsafe { ff::av_frame_unref(frame.as_ptr()) };
-            let mut out = if resampler.out_channels == 4 {
-                let head = *lock(&sh.head);
-                ambisonic::render_stereo(&buf, head)
-            } else {
-                std::mem::take(&mut buf)
-            };
-            let volume = *lock(&sh.volume);
-            if (volume - 1.0).abs() > 1e-3 {
-                out.iter_mut().for_each(|s| *s *= volume);
-            }
-            let speed = *lock(&sh.speed);
-            if (stretch.speed() - speed).abs() > 1e-6 {
-                stretch.set_speed(speed);
-            }
-            let out = stretch.process(&out);
-            if out.is_empty() {
-                continue;
-            }
-            let mut out = &out[..];
-            let mut pts = pts;
-            let wanted = f64::from(sh.audio_delay_ms.load(Ordering::Relaxed)) / 1000.0;
-            let shift = timing_shift(wanted, applied, speed);
-            if shift > 0 {
-                let _ = sink.write(&vec![0.0; shift as usize * 2]);
-                applied += shift as f64 / audio::RATE as f64 * speed;
-            } else if shift < 0 {
-                let dropped = (shift.unsigned_abs() as usize).min(out.len() / 2);
-                out = &out[dropped * 2..];
-                let secs = dropped as f64 / audio::RATE as f64 * speed;
-                pts += secs;
-                applied -= secs;
+            for (pts, samples) in timing.add(time, secs, samples) {
+                let mut out = if resampler.out_channels == 4 {
+                    let head = *lock(&sh.head);
+                    ambisonic::render_stereo(&samples, head)
+                } else {
+                    samples
+                };
+                let volume = *lock(&sh.volume);
+                if (volume - 1.0).abs() > 1e-3 {
+                    out.iter_mut().for_each(|s| *s *= volume);
+                }
+                let speed = *lock(&sh.speed);
+                if (stretch.speed() - speed).abs() > 1e-6 {
+                    stretch.set_speed(speed);
+                }
+                let out = stretch.process(&out);
                 if out.is_empty() {
                     continue;
                 }
-            }
-            // Sync against the video clock: when will this chunk be heard,
-            // and what media time will the clock show then?
-            let heard_at = sh.clock.now() + sink.delay() * speed;
-            let diff = pts + applied - heard_at;
-            let samples: &[f32] = if diff < -0.06 {
-                let skip = ((-diff / speed) * audio::RATE as f64) as usize * 2;
-                if skip >= out.len() {
-                    continue;
+                let mut out = &out[..];
+                let mut pts = pts;
+                let wanted = f64::from(sh.audio_delay_ms.load(Ordering::Relaxed)) / 1000.0;
+                let shift = timing_shift(wanted, applied, speed);
+                if shift > 0 {
+                    let _ = sink.write(&vec![0.0; shift as usize * 2]);
+                    applied += shift as f64 / audio::RATE as f64 * speed;
+                } else if shift < 0 {
+                    let dropped = (shift.unsigned_abs() as usize).min(out.len() / 2);
+                    out = &out[dropped * 2..];
+                    let secs = dropped as f64 / audio::RATE as f64 * speed;
+                    pts += secs;
+                    applied -= secs;
+                    if out.is_empty() {
+                        continue;
+                    }
+                }
+                // Sync against the video clock: when will this chunk be heard,
+                // and what media time will the clock show then?
+                let heard_at = sh.clock.now() + sink.delay() * speed;
+                let diff = pts + applied - heard_at;
+                let samples: &[f32] = if diff < -0.06 {
+                    let skip = ((-diff / speed) * audio::RATE as f64) as usize * 2;
+                    if skip >= out.len() {
+                        continue;
+                    } else {
+                        &out[skip..]
+                    }
                 } else {
-                    &out[skip..]
+                    if diff > 0.06 {
+                        let pad = ((diff / speed).min(0.5) * audio::RATE as f64) as usize * 2;
+                        let _ = sink.write(&vec![0.0; pad]);
+                    }
+                    out
+                };
+                if let Err(e) = sink.write(samples) {
+                    log::warn!("{e}");
+                    sink = output::open(&output::Backend::Null, 2);
                 }
-            } else {
-                if diff > 0.06 {
-                    let pad = ((diff / speed).min(0.5) * audio::RATE as f64) as usize * 2;
-                    let _ = sink.write(&vec![0.0; pad]);
+                if sh.quit.load(Ordering::Acquire) || sh.serial() != serial || sh.ctl().paused {
+                    break 'packet;
                 }
-                out
-            };
-            if let Err(e) = sink.write(samples) {
-                log::warn!("{e}");
-                sink = output::open(&output::Backend::Null, 2);
-            }
-            if sh.quit.load(Ordering::Acquire) || sh.serial() != serial || sh.ctl().paused {
-                break;
             }
         }
     }
@@ -2089,7 +2140,7 @@ fn audio_thread(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fp_core::source::FileSource;
+    use fp_core::source::{FileSource, MemorySource};
     use std::time::Instant;
 
     /// Opens a test clip showing its first subtitle stream.
@@ -2446,6 +2497,66 @@ mod tests {
         let el = t0.elapsed().as_secs_f64();
         // ~0.8 s of media left at 2x is ~0.4 s.
         assert!(el < 0.9, "took {el:.2}");
+    }
+
+    #[test]
+    fn wmv_and_mpg_files_skip_and_play_to_the_end() {
+        for name in ["wmv2_wmav2.wmv", "mpeg1_mp2.mpg"] {
+            let p = open(
+                name,
+                PlayerConfig {
+                    start_paused: true,
+                    ..cfg()
+                },
+            );
+            assert!(p.audio_stream().is_some(), "{name}");
+            run(&p, 2.0, |_, f| f.is_some());
+            // An MPG has no index, so it lands on the next keyframe, as a
+            // transport stream does.
+            p.seek(0.6, true);
+            let mut landed = false;
+            run(&p, 2.0, |p, f| {
+                landed = f.is_some_and(|f| (0.5..0.9).contains(&f.pts))
+                    && p.state() != PlayerState::Buffering;
+                landed
+            });
+            assert!(landed, "{name} at {}", p.position());
+            p.play();
+            run(&p, 3.0, |p, _| p.state() == PlayerState::Ended);
+            assert_eq!(p.state(), PlayerState::Ended, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_wmv_cut_short_lasts_as_long_as_what_it_holds() {
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/wmv2_wmav2.wmv");
+        let mut wmv = std::fs::read(path).unwrap();
+        wmv.truncate(wmv.len() / 2);
+        let p = Player::open(
+            Arc::new(MemorySource(wmv)),
+            "cut.wmv",
+            PlayerConfig {
+                start_paused: true,
+                ..cfg()
+            },
+            |_| Tracks::default(),
+        )
+        .unwrap();
+        let whole = open("wmv2_wmav2.wmv", cfg()).duration();
+        let length = p.duration();
+        assert!(
+            length > 0.2 * whole && length < 0.8 * whole,
+            "{length} of {whole}"
+        );
+        let t = first_frame(&p);
+        assert!(t < 0.1, "first frame at {t}");
+        p.seek(length * 0.6, true);
+        run(&p, 2.0, |p, f| {
+            f.is_some_and(|f| f.pts > 0.2) && p.state() != PlayerState::Buffering
+        });
+        let t = p.current_frame().expect("a frame").pts;
+        assert!((t - length * 0.6).abs() < 0.1, "landed at {t}");
     }
 
     #[test]
@@ -3027,5 +3138,43 @@ mod tests {
         // The hole runs from 2 s to the end: those 38 s were skipped.
         let skipped = p.stats().damaged_skipped;
         assert!((skipped - 38.0).abs() < 0.5, "skipped {skipped:.3} s");
+    }
+
+    /// Opens `src`, two_videos.mkv, with video stream `video` picked.
+    fn open_video(src: Arc<dyn ByteSource>, video: usize) -> Player {
+        Player::open(src, "two_videos.mkv", cfg(), |_| Tracks {
+            video: Some(video),
+            ..Tracks::default()
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn a_picked_video_track_plays_and_skips() {
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/two_videos.mkv");
+        let src = Arc::new(FileSource::open(&path).unwrap());
+        for (video, size) in [(0, (160, 90)), (1, (128, 64))] {
+            let p = open_video(src.clone(), video);
+            assert_eq!(p.info().video, Some(video));
+            let sized = |f: Option<&Arc<VideoFrame>>| f.map(|f| (f.width, f.height));
+            run(&p, 5.0, |_, f| f.is_some());
+            assert_eq!(sized(p.current_frame().as_ref()), Some(size));
+            p.seek(1.5, true);
+            run(&p, 5.0, |_, f| f.is_some_and(|f| f.pts >= 1.45));
+            let f = p.current_frame();
+            assert_eq!(sized(f.as_ref()), Some(size), "after a skip");
+            assert!(f.is_some_and(|f| f.pts >= 1.45), "{:?}", p.error());
+        }
+    }
+
+    #[test]
+    fn a_picked_video_track_without_a_decoder_leaves_the_files_own() {
+        let src = crate::info::tests::patched("two_videos.mkv", b"V_VP9", 2, b"XXX");
+        let p = open_video(src, 1);
+        assert_eq!(p.info().video_streams().count(), 2);
+        assert_eq!(p.info().video, Some(0));
+        run(&p, 5.0, |_, f| f.is_some());
+        assert_eq!(p.current_frame().map(|f| f.width), Some(160));
     }
 }

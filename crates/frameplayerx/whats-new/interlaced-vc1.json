@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "Interlaced videos in the VC-1 format, found on some Blu-rays and in Windows Media files, no longer show comb lines on anything that moves.",
+  "de": "Interlaced-Videos im VC-1-Format, wie es sie auf manchen Blu-rays und als Windows-Media-Dateien gibt, zeigen bei Bewegungen keine Kammlinien mehr.",
+  "es": "Los vídeos entrelazados en formato VC-1, presentes en algunos Blu-ray y en archivos de Windows Media, ya no muestran líneas de peine en lo que se mueve.",
+  "fr": "Les vidéos entrelacées au format VC-1, présentes sur certains Blu-ray et dans des fichiers Windows Media, n’affichent plus de lignes en peigne sur ce qui bouge.",
+  "pl": "Filmy z przeplotem w formacie VC-1, spotykane na niektórych płytach Blu-ray i w plikach Windows Media, nie mają już linii przypominających grzebień na ruchomych elementach.",
+  "ja": "一部のブルーレイや Windows Media ファイルで使われている VC-1 形式のインターレース映像で、動く部分に櫛状の線が出なくなりました。",
+  "zh-CN": "部分蓝光光盘和 Windows Media 文件中的 VC-1 隔行扫描视频，在画面运动时不再出现梳状线条。",
+  "zh-TW": "VC-1 格式的交錯式影片（見於部分藍光光碟與 Windows Media 檔案），移動的物體上不會再出現梳狀線條。"
+}
