@@ -186,7 +186,7 @@ code {
   text-underline-offset: 0.5em;
 }
 
-/* GitHub and Discord: bordered buttons, side by side. */
+/* GitHub, Discord and Sponsor: bordered buttons, side by side. */
 .site-nav .nav-button {
   display: inline-flex;
   align-items: center;
@@ -208,6 +208,15 @@ code {
 
 .nav-button:hover {
   background: var(--panel-hi);
+}
+
+.nav-sponsor svg {
+  color: #ea4aaa;
+}
+
+.site-nav .nav-sponsor:hover {
+  border-color: rgb(234 74 170 / 0.55);
+  background: rgb(234 74 170 / 0.12);
 }
 
 /* Buttons */
@@ -1031,6 +1040,107 @@ h3 {
   text-align: right;
 }
 
+/* Support card */
+
+.support-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1.5rem 2rem;
+  margin-bottom: 3rem;
+  padding: clamp(1.4rem, 2.8vw, 2rem) clamp(1.4rem, 3.2vw, 2.25rem);
+  border: 1px solid var(--line-hi);
+  border-radius: 1.125rem;
+  background: linear-gradient(135deg, rgb(27 32 64 / 0.75), var(--panel));
+}
+
+.support-icon {
+  display: grid;
+  place-items: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  border-radius: 50%;
+  background: rgb(234 74 170 / 0.14);
+  color: #ea4aaa;
+}
+
+.support-icon svg {
+  width: 1.4rem;
+  height: 1.4rem;
+}
+
+.support-title {
+  color: var(--text);
+  font-size: 1.25rem;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+
+.support-copy p {
+  max-width: 40rem;
+  margin-top: 0.45rem;
+  color: var(--text-2);
+  font-size: 0.96875rem;
+}
+
+.support-copy a {
+  text-decoration-style: dotted;
+  text-underline-offset: 0.25em;
+}
+
+.support-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.support-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 1.15rem;
+  border: 1px solid var(--line-hi);
+  border-radius: 999px;
+  background: var(--panel-hi);
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.support-btn svg {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+.support-btn:hover {
+  border-color: #4b5385;
+  background: #222849;
+  color: var(--text);
+}
+
+.support-btn.sponsor svg {
+  color: #ea4aaa;
+}
+
+.support-btn.sponsor:hover {
+  border-color: rgb(234 74 170 / 0.55);
+  background: rgb(234 74 170 / 0.14);
+}
+
+.support-btn.kofi svg {
+  color: #ff5e5b;
+}
+
+.support-btn.kofi:hover {
+  border-color: rgb(255 94 91 / 0.55);
+  background: rgb(255 94 91 / 0.14);
+}
+
 /* Footer */
 
 .site-footer {
@@ -1097,6 +1207,27 @@ h3 {
   .ruled {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  .site-nav .nav-button {
+    padding: 0.45rem;
+  }
+
+  .nav-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .support-card {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .support-actions {
+    grid-column: 1 / -1;
+  }
 }
 
 @media (max-width: 52rem) {
@@ -1151,23 +1282,9 @@ h3 {
     font-size: 1.1875rem;
   }
 
-  /* The links don't fit beside the name: they get their own row, and
-     GitHub and Discord show only their icons. */
+  /* The links don't fit beside the name: they get their own row. */
   .site-header {
     position: static;
-  }
-
-  .site-nav .nav-button {
-    padding: 0.45rem;
-  }
-
-  .nav-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 
   .header-row {
@@ -1180,6 +1297,12 @@ h3 {
   .site-nav {
     justify-content: space-between;
     width: 100%;
+    gap: 0.65rem;
+  }
+
+  .support-card {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
   }
 
   .prose .guide-contents {
