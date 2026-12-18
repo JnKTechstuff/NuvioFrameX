@@ -101,6 +101,9 @@ pub(crate) const CAPTURE_BUFFERS: u32 = 8;
 /// The decoder asks for this many on top of what it keeps
 /// ([`CaptureNeeds`]).
 pub(crate) const MAX_LENT: u32 = 7;
+/// Q10C frames are much larger than NV12 frames; keep only two lendable
+/// buffers so hardware decoding remains viable under the Frame's memory cap.
+pub(crate) const Q10C_MAX_LENT: u32 = 2;
 /// Shared frames the player queues ahead. Each holds a decoder buffer, and
 /// the decoder runs well ahead of real time, so fewer than copies.
 pub(crate) const SHARED_QUEUE: usize = 3;
@@ -244,6 +247,16 @@ impl std::fmt::Display for CaptureNeeds {
             write!(f, ", not counted in NV12")?;
         }
         Ok(())
+    }
+}
+
+fn max_lent(needs: &CaptureNeeds, share: bool) -> u32 {
+    if !share {
+        0
+    } else if needs.references && needs.codec == Codec::Hevc {
+        Q10C_MAX_LENT
+    } else {
+        MAX_LENT
     }
 }
 
@@ -3006,7 +3019,7 @@ mod linux {
                         ff::AVCOL_TRC_SMPTE2084 | ff::AVCOL_TRC_ARIB_STD_B67
                     ),
                 );
-            let lend = if share { MAX_LENT } else { 0 };
+            let lend = max_lent(&needs, share);
             if adds_after_streamon(self.driver, f.sizeimage(0)) {
                 return self.setup_capture_adding(&f, layout, needs, lend);
             }
@@ -4111,6 +4124,17 @@ mod tests {
             references: true,
             size: (8192, 4096),
         }
+    }
+
+    #[test]
+    fn ten_bit_hevc_uses_the_lower_memory_lending_profile() {
+        assert_eq!(max_lent(&ten_bit_8k(Some(DPB_5)), true), Q10C_MAX_LENT);
+        let nv12 = CaptureNeeds {
+            references: false,
+            ..ten_bit_8k(Some(DPB_5))
+        };
+        assert_eq!(max_lent(&nv12, true), MAX_LENT);
+        assert_eq!(max_lent(&ten_bit_8k(Some(DPB_5)), false), 0);
     }
 
     const DPB_5: crate::nal::Dpb = crate::nal::Dpb {
