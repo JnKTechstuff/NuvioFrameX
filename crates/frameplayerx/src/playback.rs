@@ -401,9 +401,29 @@ pub fn open(
         .filter(|record| req.source_id.as_deref() == Some(record.source_id.as_str()));
     let name = last_segment(&req.location);
     let source = req.source_id.as_deref().and_then(|id| opener.source(id));
+    // A video downloaded plays from its file at once.
+    let download = downloaded(library, source.as_deref(), &req.location);
+    // Direct plays, history and queues may bypass the catalog details page.
+    // Load Nuvio's choices here on the opening worker so the player can
+    // still switch sources without visiting that page.
+    if download.is_none()
+        && req.source_versions.is_empty()
+        && let Some(src) = source
+            .as_ref()
+            .filter(|s| s.kind() == fp_sources::SourceKind::Nuvio)
+        && let Some(catalog) = src.as_catalog()
+        && let Some(id) = catalog.id_of(&req.location)
+    {
+        match catalog.item(&id) {
+            Ok(item) => {
+                req.source_versions = item.versions;
+                req.source_version = item.version;
+            }
+            Err(e) => log::warn!("Nuvio playback source choices unavailable: {e}"),
+        }
+    }
     // A video downloaded plays from its file at once: its server, which may
     // be out of reach, is asked nothing first.
-    let download = downloaded(library, source.as_deref(), &req.location);
     if let Some((location, _)) = &download {
         log::info!("{location}: playing its download");
     }
