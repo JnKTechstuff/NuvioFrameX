@@ -524,11 +524,13 @@ impl Decoder {
         // SAFETY: stream belongs to an open input.
         let (par, time_base) = unsafe { ((*stream).codecpar, (*stream).time_base) };
         if let Some(config) = crate::mvc::stream_config(input, index) {
+            log::info!("Video decoder: MVC stereo, hardware preference {hw:?}");
             let mut dec = Self::open_mvc(par, time_base, hw, &config)?;
             dec.origin = input.origin();
             return Ok(dec);
         }
         if crate::mv_hevc::stream(input, index) {
+            log::info!("Video decoder: MV-HEVC stereo, hardware preference {hw:?}");
             let mut dec = if hw == HwDecode::Stills {
                 Self::open_mv_hevc_software(par, time_base, true)?
             } else {
@@ -819,6 +821,13 @@ impl Decoder {
         let video = kind == ff::AVMEDIA_TYPE_VIDEO;
         // SAFETY: as above.
         let interlaced = video && crate::info::interlaced(unsafe { &*par });
+        if video {
+            // SAFETY: parameters belong to the caller for the duration of this call.
+            let (width, height) = unsafe { ((*par).width, (*par).height) };
+            log::info!(
+                "Video decoder selection: codec={codec_id} size={width}x{height} pixel_format={format} hardware={hw:?} interlaced={interlaced} native={native}"
+            );
+        }
         for cand in candidates(
             video,
             codec_id,
@@ -850,6 +859,9 @@ impl Decoder {
             };
             match r {
                 Ok(mut d) => {
+                    if video {
+                        log::info!("Video decoder selected: {} hardware={}", d.name, d.hardware);
+                    }
                     if !d.hardware {
                         d.hardware_error = hardware_error;
                         d.hardware_holders = hardware_holders;
@@ -857,7 +869,7 @@ impl Decoder {
                     return Ok(d);
                 }
                 Err(e) => {
-                    log::info!("decoder unavailable: {e}");
+                    log::info!("Decoder candidate (hardware={hardware}) unavailable: {e}");
                     // The first hardware failure says most (the wrapper
                     // tried next fails the same way, less clearly).
                     if hardware && hardware_error.is_none() {
@@ -1227,6 +1239,13 @@ impl Decoder {
                             // SAFETY: adds a reference to the caller's packet.
                             if unsafe { ff::av_packet_ref(copy.as_ptr(), pkt) } >= 0 {
                                 s.push(copy);
+                                if matches!(s.len(), 1 | 30 | 60 | 120 | 240) {
+                                    log::info!(
+                                        "{}: {} packets accepted without a picture",
+                                        self.name,
+                                        s.len()
+                                    );
+                                }
                             }
                         } else {
                             n.startup = None;
@@ -1295,6 +1314,13 @@ impl Decoder {
             }) {
                 Ok(r) => {
                     if r == Some(true) {
+                        if let Some(packets) = n.startup.as_ref() {
+                            log::info!(
+                                "{}: first picture after {} packets",
+                                self.name,
+                                packets.len()
+                            );
+                        }
                         n.startup = None;
                         self.skip = None;
                         if let Some(rpus) = self.rpus.as_mut() {

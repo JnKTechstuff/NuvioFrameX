@@ -2344,7 +2344,12 @@ mod linux {
             };
             let (device, fd) = find_device(codec)?;
             let driver = which_driver(&fd, codec);
-            log::debug!("V4L2 {device}: {driver:?} driver");
+            log::info!(
+                "V4L2 opening {device}: {driver:?}, {codec:?} {}x{}, output {}",
+                stream_size.0,
+                stream_size.1,
+                fourcc_str(pixelformat)
+            );
             let dpb = if codec == Codec::Av1 {
                 None
             } else if clamps_overdeclared_dpb(driver, codec, pixelformat == Q10C, stream_size) {
@@ -2400,6 +2405,10 @@ mod linux {
             dec.setup_output()?;
             let mut t = BUF_TYPE_OUTPUT_MPLANE as i32;
             ioctl(&dec.fd, VIDIOC_STREAMON, &mut t).map_err(|e| err("STREAMON output", e))?;
+            log::info!(
+                "V4L2 {}: output stream started, waiting for capture format",
+                dec.device
+            );
             if dec.primed
                 && let Some((primer, _)) = codec.primer()
             {
@@ -2932,7 +2941,7 @@ mod linux {
                     if self.cap.is_none() {
                         self.setup_capture()?;
                     } else {
-                        log::debug!("V4L2 source change");
+                        log::info!("V4L2 {}: source change received", self.device);
                         self.drc_pending = true;
                     }
                 }
