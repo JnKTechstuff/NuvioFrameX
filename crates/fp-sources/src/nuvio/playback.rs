@@ -1,0 +1,421 @@
+//! Stream and subtitle choices from matching addons. Direct HTTP media uses
+//! the existing ByteSource pipeline; playlist and external stream types are
+//! reported as unsupported until tested with the Steam Frame decoder.
+
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use fp_core::source::{ByteSource, Entry, SubtitleFile};
+use serde::{Deserialize, Serialize};
+use url::Url;
+
+use super::catalog::{Key, key, parse_key};
+use super::{AddonStream, AddonSubtitle, NuvioSource};
+use crate::Sidecars;
+use crate::catalog::CatalogVersion;
+use crate::error::{Error, Result};
+use crate::http::{HttpClient, HttpOptions};
+use crate::location;
+use crate::watch::{WatchEvent, WatchKind, WatchSession};
+
+struct Choice {
+    id: String,
+    addon: String,
+    stream: AddonStream,
+}
+
+#[derive(Serialize, Deserialize)]
+struct WatchIdentity {
+    content_id: String,
+    content_type: String,
+    video_id: String,
+    season: Option<u32>,
+    episode: Option<u32>,
+}
+
+fn media_url(stream: &AddonStream) -> Result<&str> {
+    let Some(address) = stream.url.as_deref() else {
+        let kind = if stream.external_url.is_some() {
+            "external page"
+        } else if stream.yt_id.is_some() {
+            "YouTube"
+        } else {
+            "missing media URL"
+        };
+        return Err(Error::Unsupported(format!("Nuvio {kind} stream")));
+    };
+    let url =
+        Url::parse(address).map_err(|_| Error::Unsupported("invalid Nuvio stream URL".into()))?;
+    if url.scheme() == "magnet" {
+        return Err(Error::Unsupported("Nuvio magnet stream".into()));
+    }
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err(Error::Unsupported(
+            "Nuvio stream is not a direct HTTP media URL".into(),
+        ));
+    }
+    let path = url.path().to_ascii_lowercase();
+    if path.ends_with(".m3u8") {
+        return Err(Error::Unsupported("Nuvio HLS playlist".into()));
+    }
+    if path.ends_with(".mpd") {
+        return Err(Error::Unsupported("Nuvio DASH playlist".into()));
+    }
+    if path.ends_with(".torrent") {
+        return Err(Error::Unsupported("Nuvio torrent file".into()));
+    }
+    Ok(address)
+}
+
+fn http_file(
+    url: &str,
+    headers: &std::collections::BTreeMap<String, String>,
+) -> Result<Arc<dyn ByteSource>> {
+    let client = if headers.is_empty() {
+        HttpClient::new(HttpOptions::default(), None)
+    } else {
+        let headers = headers
+            .iter()
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
+        HttpClient::new_with_headers(HttpOptions::default(), headers, url)
+    };
+    Ok(Arc::new(client.open(url)?))
+}
+
+impl NuvioSource {
+    fn playback_identity(&self, location: &str) -> Result<(String, String, Option<String>)> {
+        let decoded = location::decode(location)
+            .filter(|l| l.source_id == self.id && l.kind == "nuvio")
+            .ok_or_else(|| Error::NotFound("Nuvio media".into()))?;
+        match parse_key(&decoded.key)? {
+            Key::Content { content_type, id } if content_type == "movie" => {
+                Ok((content_type, id, None))
+            }
+            Key::Episode { series, video } => Ok(("series".into(), video, Some(series))),
+            _ => Err(Error::Unsupported("Nuvio item is not playable".into())),
+        }
+    }
+
+    fn choices(
+        &self,
+        content_type: &str,
+        video_id: &str,
+        series: Option<&str>,
+    ) -> Result<Vec<Choice>> {
+        let addons = self.addons()?;
+        let mut choices = Vec::new();
+        if let Some(series) = series
+            && let Ok(Key::Content { id, .. }) = parse_key(series)
+            && let Ok(meta) = self.first_meta("series", &id)
+            && let Some(video) = meta.videos.iter().find(|v| v.id == video_id)
+        {
+            for (index, stream) in video.streams.iter().cloned().enumerate() {
+                choices.push(Choice {
+                    id: format!("embedded:{index}"),
+                    addon: "Nuvio".into(),
+                    stream,
+                });
+            }
+        }
+        for (addon_index, addon) in addons.iter().enumerate() {
+            let Ok(streams) = addon.streams(content_type, video_id) else {
+                continue;
+            };
+            for (stream_index, stream) in streams.into_iter().enumerate() {
+                choices.push(Choice {
+                    id: format!("{addon_index}:{stream_index}"),
+                    addon: addon.name().into(),
+                    stream,
+                });
+            }
+        }
+        Ok(choices)
+    }
+
+    pub(super) fn versions_for(
+        &self,
+        location: &str,
+    ) -> Result<(Vec<CatalogVersion>, Option<String>)> {
+        let (content_type, video, series) = self.playback_identity(location)?;
+        let choices = self.choices(&content_type, &video, series.as_deref())?;
+        let versions = choices
+            .iter()
+            .map(|choice| {
+                let title = choice
+                    .stream
+                    .title
+                    .as_deref()
+                    .or(choice.stream.name.as_deref())
+                    .unwrap_or(&choice.addon);
+                let name = match media_url(&choice.stream) {
+                    Ok(_) => format!("{} · {title}", choice.addon),
+                    Err(error) => format!("{} · {title} ({error})", choice.addon),
+                };
+                CatalogVersion {
+                    id: choice.id.clone(),
+                    name,
+                    size: choice.stream.behavior_hints.video_size,
+                    ..Default::default()
+                }
+            })
+            .collect();
+        let selected = self
+            .selected_versions
+            .lock()
+            .unwrap()
+            .get(location)
+            .cloned();
+        Ok((versions, selected))
+    }
+
+    pub(super) fn open_resource(&self, location: &str) -> Result<Arc<dyn ByteSource>> {
+        let decoded = location::decode(location)
+            .filter(|l| l.source_id == self.id && l.kind == "nuvio")
+            .ok_or_else(|| Error::NotFound("Nuvio resource".into()))?;
+        if let Key::Subtitle {
+            content_type,
+            video,
+            series,
+            index,
+        } = parse_key(&decoded.key)?
+        {
+            let subtitle = self
+                .subtitle_choices(&content_type, &video, series.as_deref())?
+                .into_iter()
+                .nth(index)
+                .ok_or_else(|| Error::NotFound("Nuvio subtitle".into()))?;
+            let url = checked_http_url(&subtitle.url)?;
+            return http_file(url, &subtitle.headers);
+        }
+        let (content_type, video, series) = self.playback_identity(location)?;
+        let choices = self.choices(&content_type, &video, series.as_deref())?;
+        let selected = self
+            .selected_versions
+            .lock()
+            .unwrap()
+            .get(location)
+            .cloned();
+        let choice = if let Some(id) = selected.as_deref() {
+            choices
+                .iter()
+                .find(|c| c.id == id)
+                .ok_or_else(|| Error::NotFound("selected Nuvio stream".into()))?
+        } else {
+            choices
+                .iter()
+                .find(|c| media_url(&c.stream).is_ok())
+                .or_else(|| choices.first())
+                .ok_or_else(|| Error::NotFound("Nuvio stream choice".into()))?
+        };
+        let url = media_url(&choice.stream)?;
+        http_file(url, &choice.stream.behavior_hints.proxy_headers.request)
+    }
+
+    fn subtitle_choices(
+        &self,
+        content_type: &str,
+        video: &str,
+        series: Option<&str>,
+    ) -> Result<Vec<AddonSubtitle>> {
+        let mut out = Vec::new();
+        let mut seen = HashSet::new();
+        for choice in self.choices(content_type, video, series)? {
+            for subtitle in choice.stream.subtitles {
+                if seen.insert((subtitle.url.clone(), subtitle.lang.clone())) {
+                    out.push(subtitle);
+                }
+            }
+        }
+        for addon in self.addons()?.iter() {
+            for subtitle in addon.subtitles(content_type, video).unwrap_or_default() {
+                if seen.insert((subtitle.url.clone(), subtitle.lang.clone())) {
+                    out.push(subtitle);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    pub(super) fn subtitles_for(&self, video: &Entry) -> Result<Sidecars> {
+        let (content_type, video_id, series) = self.playback_identity(&video.location)?;
+        let subtitles = self.subtitle_choices(&content_type, &video_id, series.as_deref())?;
+        Ok(Sidecars {
+            scripts: Vec::new(),
+            subtitles: subtitles
+                .into_iter()
+                .enumerate()
+                .filter(|(_, sub)| checked_http_url(&sub.url).is_ok())
+                .map(|(index, sub)| {
+                    let id = key(Key::Subtitle {
+                        content_type: content_type.clone(),
+                        video: video_id.clone(),
+                        series: series.clone(),
+                        index,
+                    });
+                    SubtitleFile {
+                        name: sub.label.clone().unwrap_or_else(|| sub.lang.clone()),
+                        location: location::encode(&self.id, "nuvio", &id),
+                        language: Some(sub.lang),
+                        language_name: sub.label,
+                        flags: Default::default(),
+                    }
+                })
+                .collect(),
+        })
+    }
+
+    pub(super) fn start_watch(&self, video: &Entry) -> Option<WatchSession> {
+        let (content_type, video_id, series) = self.playback_identity(&video.location).ok()?;
+        let (content_id, season, episode) = if let Some(series) = series {
+            let Key::Content { id, .. } = parse_key(&series).ok()? else {
+                return None;
+            };
+            let meta = self.first_meta("series", &id).ok()?;
+            let selected = meta.videos.iter().find(|v| v.id == video_id)?;
+            (id, Some(selected.season), Some(selected.episode))
+        } else {
+            (video_id.clone(), None, None)
+        };
+        let identity = WatchIdentity {
+            content_id,
+            content_type,
+            video_id,
+            season,
+            episode,
+        };
+        let mut session = WatchSession::new(video.location.clone(), video.name.clone(), None);
+        session.media_id = serde_json::to_string(&identity).ok();
+        session.duration_ms = video
+            .duration
+            .map(|seconds| (seconds.max(0.0) * 1000.0) as u64);
+        Some(session)
+    }
+
+    pub(super) fn push_watch(&self, session: &WatchSession, event: WatchEvent) -> Result<()> {
+        if !matches!(
+            event.kind,
+            WatchKind::Tick | WatchKind::Pause | WatchKind::Seek | WatchKind::Stop
+        ) {
+            return Ok(());
+        }
+        let identity: WatchIdentity = serde_json::from_str(
+            session
+                .media_id
+                .as_deref()
+                .ok_or_else(|| Error::Config("missing Nuvio watch identity".into()))?,
+        )?;
+        let profile_id = self.state.lock().unwrap().config.profile_index;
+        let position = (event.position.max(0.0) * 1000.0) as u64;
+        let duration = session.duration_ms.unwrap_or(0);
+        self.rpc(
+            "sync_push_watch_progress",
+            serde_json::json!({
+                "p_profile_id": profile_id,
+                "p_entries": [{
+                    "content_id": identity.content_id,
+                    "content_type": identity.content_type,
+                    "video_id": identity.video_id,
+                    "season": identity.season,
+                    "episode": identity.episode,
+                    "position": position,
+                    "duration": duration,
+                    "last_watched": fp_core::playback::now_ms(),
+                }]
+            }),
+        )?;
+        self.set_progress(
+            &identity.content_type,
+            &identity.content_id,
+            identity.season,
+            identity.episode,
+            &identity.video_id,
+            position,
+            duration,
+        );
+        if duration >= 60_000 && (position as f64 / duration as f64) >= 0.9 {
+            // Nuvio's progress RPC also adds watched history at 90%.
+            self.set_watched(
+                &identity.content_type,
+                &identity.content_id,
+                identity.season,
+                identity.episode,
+                true,
+            );
+        }
+        Ok(())
+    }
+}
+
+fn checked_http_url(address: &str) -> Result<&str> {
+    let url =
+        Url::parse(address).map_err(|_| Error::Unsupported("invalid Nuvio subtitle URL".into()))?;
+    if !matches!(url.scheme(), "https" | "http")
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err(Error::Unsupported(
+            "Nuvio subtitle is not an HTTP URL".into(),
+        ));
+    }
+    Ok(address)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_server::{TestServer, resp, serve_bytes};
+
+    #[test]
+    fn direct_media_keeps_required_headers_for_range_reads() {
+        let server = TestServer::start(|request| {
+            if request.header("Referer") != Some("https://addon.test/") {
+                return resp(403, "", &[]);
+            }
+            serve_bytes(request, b"media bytes", true)
+        });
+        let headers = std::collections::BTreeMap::from([(
+            "Referer".to_string(),
+            "https://addon.test/".to_string(),
+        )]);
+        let source = http_file(&server.url("/movie.mp4"), &headers).unwrap();
+        let mut bytes = [0; 5];
+        assert_eq!(source.read_at(0, &mut bytes).unwrap(), 5);
+        assert_eq!(&bytes, b"media");
+        assert!(
+            server
+                .requests()
+                .iter()
+                .all(|r| r.header("Referer") == Some("https://addon.test/"))
+        );
+    }
+
+    #[test]
+    fn playlist_and_torrent_streams_report_their_type() {
+        let stream = |url: &str| AddonStream {
+            url: Some(url.into()),
+            external_url: None,
+            yt_id: None,
+            name: None,
+            title: None,
+            subtitles: Vec::new(),
+            behavior_hints: Default::default(),
+        };
+        for (url, kind) in [
+            ("https://media.test/film.m3u8", "HLS"),
+            ("https://media.test/film.mpd", "DASH"),
+            ("magnet:?xt=urn:btih:123", "magnet"),
+            ("https://media.test/film.torrent", "torrent"),
+        ] {
+            assert!(
+                media_url(&stream(url))
+                    .unwrap_err()
+                    .to_string()
+                    .contains(kind)
+            );
+        }
+    }
+}

@@ -1,0 +1,809 @@
+//! Maps Nuvio HTTP addon catalogs and metadata into FramePlayerX's catalog.
+
+use std::collections::{BTreeMap, HashSet};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::{Addon, AddonCatalog, AddonMeta, AddonVideo, NuvioSource};
+use crate::catalog::{
+    Catalog, CatalogCapabilities, CatalogFacets, CatalogHome, CatalogItem, CatalogKind,
+    CatalogPage, CatalogQuery,
+};
+use crate::error::{Error, Result};
+use crate::location;
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(super) enum Key {
+    Saved,
+    Collection {
+        id: String,
+    },
+    CollectionFolder {
+        collection: String,
+        folder: String,
+    },
+    Catalog {
+        addon: usize,
+        catalog: usize,
+    },
+    Content {
+        content_type: String,
+        id: String,
+    },
+    Season {
+        series: String,
+        number: u32,
+    },
+    Episode {
+        series: String,
+        video: String,
+    },
+    Subtitle {
+        content_type: String,
+        video: String,
+        series: Option<String>,
+        index: usize,
+    },
+}
+
+pub(super) fn key(value: Key) -> String {
+    serde_json::to_string(&value).expect("Nuvio key has serializable fields")
+}
+
+pub(super) fn parse_key(value: &str) -> Result<Key> {
+    serde_json::from_str(value).map_err(|_| Error::NotFound("Nuvio catalog item".into()))
+}
+
+fn seconds(value: Option<&Value>) -> Option<f64> {
+    let value = value?;
+    if let Some(number) = value.as_f64() {
+        return Some(number);
+    }
+    let text = value.as_str()?.trim();
+    if let Some(minutes) = text.strip_suffix(" min") {
+        return minutes.parse::<f64>().ok().map(|m| m * 60.0);
+    }
+    text.parse().ok()
+}
+
+fn year(value: Option<&str>) -> Option<i32> {
+    value?.get(..4)?.parse().ok()
+}
+
+impl NuvioSource {
+    fn collection_parent(&self, id: &str, title: &str) -> CatalogItem {
+        let key = key(Key::Collection { id: id.into() });
+        CatalogItem {
+            id: key.clone(),
+            name: title.into(),
+            kind: CatalogKind::Library,
+            location: location::encode(&self.id, "nuvio", &key),
+            ..Default::default()
+        }
+    }
+
+    fn collection_folder(
+        &self,
+        collection: &str,
+        folder: &super::collections::Folder,
+    ) -> CatalogItem {
+        let id = key(Key::CollectionFolder {
+            collection: collection.into(),
+            folder: folder.id.clone(),
+        });
+        CatalogItem {
+            id: id.clone(),
+            name: folder.title.clone(),
+            kind: CatalogKind::Folder,
+            poster: folder.cover_image_url.clone(),
+            location: location::encode(&self.id, "nuvio", &id),
+            ..Default::default()
+        }
+    }
+
+    fn saved_parent(&self) -> CatalogItem {
+        let id = key(Key::Saved);
+        CatalogItem {
+            id: id.clone(),
+            name: "My Nuvio Library".into(),
+            kind: CatalogKind::Library,
+            location: location::encode(&self.id, "nuvio", &id),
+            ..Default::default()
+        }
+    }
+
+    fn map_saved(&self, row: &Value) -> Option<CatalogItem> {
+        let content_type = row.get("content_type")?.as_str()?;
+        let content_id = row.get("content_id")?.as_str()?;
+        let kind = match content_type {
+            "movie" => CatalogKind::Movie,
+            "series" => CatalogKind::Series,
+            _ => return None,
+        };
+        let name = row
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or(content_id)
+            .to_owned();
+        let id = key(Key::Content {
+            content_type: content_type.into(),
+            id: content_id.into(),
+        });
+        Some(CatalogItem {
+            id: id.clone(),
+            name,
+            kind,
+            overview: row
+                .get("description")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            year: year(row.get("release_info").and_then(Value::as_str)),
+            genres: row
+                .get("genres")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect(),
+            poster: row.get("poster").and_then(Value::as_str).map(str::to_owned),
+            backdrop: row
+                .get("background")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            favorite: true,
+            played: self.watched(content_type, content_id, None, None),
+            position: self
+                .resume_ms(content_id)
+                .map_or(0.0, |(ms, _)| ms as f64 / 1000.0),
+            location: location::encode(&self.id, "nuvio", &id),
+            ..Default::default()
+        })
+    }
+
+    fn map_meta(&self, meta: &AddonMeta) -> Option<CatalogItem> {
+        let kind = match meta.content_type.as_str() {
+            "movie" => CatalogKind::Movie,
+            "series" => CatalogKind::Series,
+            _ => return None,
+        };
+        let id = key(Key::Content {
+            content_type: meta.content_type.clone(),
+            id: meta.id.clone(),
+        });
+        let favorite = self.saved(&meta.content_type, &meta.id);
+        let played = self.watched(&meta.content_type, &meta.id, None, None);
+        let position = self
+            .resume_ms(&meta.id)
+            .map_or(0.0, |(ms, _)| ms as f64 / 1000.0);
+        Some(CatalogItem {
+            id: id.clone(),
+            name: meta.name.clone(),
+            kind,
+            overview: meta.description.clone(),
+            year: year(meta.release_info.as_deref()),
+            runtime: seconds(meta.runtime.as_ref()),
+            community_rating: meta
+                .imdb_rating
+                .as_ref()
+                .and_then(|v| {
+                    v.as_f64()
+                        .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                })
+                .map(|n| n as f32),
+            genres: meta.genres.clone(),
+            favorite,
+            played,
+            position,
+            poster: meta.poster.clone(),
+            landscape: meta.landscape_poster.clone(),
+            backdrop: meta.background.clone(),
+            location: location::encode(&self.id, "nuvio", &id),
+            ..Default::default()
+        })
+    }
+
+    fn catalog_parent(&self, addon: usize, catalog: usize, item: &AddonCatalog) -> CatalogItem {
+        let id = key(Key::Catalog { addon, catalog });
+        CatalogItem {
+            id: id.clone(),
+            name: item.name.clone(),
+            kind: CatalogKind::Library,
+            collection_type: Some(
+                if item.content_type == "series" {
+                    "tvshows"
+                } else {
+                    "movies"
+                }
+                .into(),
+            ),
+            location: location::encode(&self.id, "nuvio", &id),
+            ..Default::default()
+        }
+    }
+
+    pub(super) fn first_meta(&self, content_type: &str, id: &str) -> Result<AddonMeta> {
+        let addons = self.addons()?;
+        for addon in addons.iter() {
+            if let Ok(Some(meta)) = addon.meta(content_type, id) {
+                return Ok(meta);
+            }
+        }
+        Err(Error::NotFound(format!("Nuvio {content_type} {id}")))
+    }
+
+    fn episodes_for(&self, series: &str) -> Result<Vec<CatalogItem>> {
+        let Key::Content { content_type, id } = parse_key(series)? else {
+            return Err(Error::NotFound("Nuvio series".into()));
+        };
+        if content_type != "series" {
+            return Err(Error::NotFound("Nuvio series".into()));
+        }
+        let meta = self.first_meta("series", &id)?;
+        let mut episodes: Vec<_> = meta
+            .videos
+            .iter()
+            .filter(|v| v.available)
+            .map(|v| self.map_video(series, &meta, v))
+            .collect();
+        episodes.sort_by_key(|v| (v.parent_index, v.index));
+        Ok(episodes)
+    }
+
+    fn map_video(&self, series: &str, meta: &AddonMeta, video: &AddonVideo) -> CatalogItem {
+        let id = key(Key::Episode {
+            series: series.into(),
+            video: video.id.clone(),
+        });
+        let season = key(Key::Season {
+            series: series.into(),
+            number: video.season,
+        });
+        let progress_key = format!("{}_s{}e{}", meta.id, video.season, video.episode);
+        let position = self
+            .resume_ms(&progress_key)
+            .map_or(0.0, |(ms, _)| ms as f64 / 1000.0);
+        CatalogItem {
+            id: id.clone(),
+            name: video.title.clone(),
+            kind: CatalogKind::Episode,
+            series_id: Some(series.into()),
+            series_name: Some(meta.name.clone()),
+            season_id: Some(season),
+            index: Some(video.episode),
+            parent_index: Some(video.season),
+            overview: video.overview.clone(),
+            poster: video.thumbnail.clone(),
+            runtime: seconds(video.runtime.as_ref()),
+            position,
+            played: self.watched("series", &meta.id, Some(video.season), Some(video.episode)),
+            location: location::encode(&self.id, "nuvio", &id),
+            ..Default::default()
+        }
+    }
+
+    fn catalog_items(
+        &self,
+        addon: &Addon,
+        catalog: &AddonCatalog,
+        search: Option<&str>,
+        genre: Option<&str>,
+        start: usize,
+    ) -> Result<(Vec<CatalogItem>, usize)> {
+        let metas = addon.catalog(catalog, search, genre, start)?;
+        let count = metas.len();
+        let mut seen = HashSet::new();
+        let items = metas
+            .iter()
+            .filter_map(|m| self.map_meta(m))
+            .filter(|item| seen.insert(item.id.clone()))
+            .collect();
+        Ok((items, count))
+    }
+}
+
+impl Catalog for NuvioSource {
+    fn capabilities(&self) -> CatalogCapabilities {
+        CatalogCapabilities {
+            favorites: true,
+            widths: &[],
+            people: false,
+            tags: false,
+        }
+    }
+
+    fn home(&self) -> Result<CatalogHome> {
+        self.refresh_sync()?;
+        let addons = self.addons()?;
+        let hidden = self.hidden_home_catalogs().unwrap_or_default();
+        let mut home = CatalogHome::default();
+        let saved = self.saved_parent();
+        let saved_items: Vec<_> = self
+            .library_rows()
+            .iter()
+            .filter_map(|row| self.map_saved(row))
+            .collect();
+        home.libraries.push(saved.clone());
+        home.latest.push((saved, saved_items));
+        for row in self.progress_rows().into_iter().take(12) {
+            let Some(content_id) = row.get("content_id").and_then(Value::as_str) else {
+                continue;
+            };
+            let item = match row.get("content_type").and_then(Value::as_str) {
+                Some("movie") => self
+                    .first_meta("movie", content_id)
+                    .ok()
+                    .and_then(|meta| self.map_meta(&meta)),
+                Some("series") => {
+                    let video_id = row.get("video_id").and_then(Value::as_str);
+                    self.first_meta("series", content_id).ok().and_then(|meta| {
+                        let video = meta
+                            .videos
+                            .iter()
+                            .find(|video| Some(video.id.as_str()) == video_id)?;
+                        let series = key(Key::Content {
+                            content_type: "series".into(),
+                            id: content_id.into(),
+                        });
+                        Some(self.map_video(&series, &meta, video))
+                    })
+                }
+                _ => None,
+            };
+            if let Some(mut item) = item {
+                if item.runtime.is_none() {
+                    item.runtime = row
+                        .get("duration")
+                        .and_then(Value::as_u64)
+                        .map(|ms| ms as f64 / 1000.0);
+                }
+                home.resume.push(item);
+            }
+        }
+        for collection in self.collections()? {
+            let parent = self.collection_parent(&collection.id, &collection.title);
+            let folders = collection
+                .folders
+                .iter()
+                .map(|folder| self.collection_folder(&collection.id, folder))
+                .collect();
+            home.libraries.push(parent.clone());
+            home.latest.push((parent, folders));
+        }
+        for (a, addon) in addons.iter().enumerate() {
+            for (c, catalog) in addon.catalogs().iter().enumerate() {
+                if !matches!(catalog.content_type.as_str(), "movie" | "series")
+                    || !catalog.show_in_home
+                    || catalog.extra.iter().any(|e| e.required)
+                    || hidden.contains(&catalog.id)
+                    || hidden.contains(&format!("{}:{}", addon.id(), catalog.id))
+                {
+                    continue;
+                }
+                let parent = self.catalog_parent(a, c, catalog);
+                let items = self
+                    .catalog_items(addon, catalog, None, None, 0)
+                    .map(|(items, _)| items)
+                    .unwrap_or_default();
+                home.libraries.push(parent.clone());
+                home.latest.push((parent, items));
+            }
+        }
+        Ok(home)
+    }
+
+    fn search(&self, text: &str, limit: usize) -> Result<Vec<(&'static str, Vec<CatalogItem>)>> {
+        if text.trim().is_empty() {
+            return Ok(Vec::new());
+        }
+        let addons = self.addons()?;
+        let mut results = Vec::new();
+        let mut seen = HashSet::new();
+        for addon in addons.iter() {
+            for catalog in addon.catalogs() {
+                if !matches!(catalog.content_type.as_str(), "movie" | "series")
+                    || !catalog.extra.iter().any(|e| e.name == "search")
+                    || catalog
+                        .extra
+                        .iter()
+                        .any(|e| e.required && e.name != "search")
+                {
+                    continue;
+                }
+                for item in self
+                    .catalog_items(addon, catalog, Some(text), None, 0)
+                    .map(|(items, _)| items)
+                    .unwrap_or_default()
+                {
+                    if seen.insert(item.id.clone()) {
+                        results.push(item);
+                    }
+                    if results.len() >= limit {
+                        return Ok(vec![("Nuvio", results)]);
+                    }
+                }
+            }
+        }
+        Ok(vec![("Nuvio", results)])
+    }
+
+    fn items(&self, query: &CatalogQuery) -> Result<CatalogPage> {
+        if !query.ids.is_empty() {
+            let items = query
+                .ids
+                .iter()
+                .filter_map(|id| self.item(id).ok())
+                .collect();
+            return Ok(CatalogPage {
+                items,
+                total: query.ids.len(),
+            });
+        }
+        let Some(parent) = query.parent.as_deref() else {
+            return Ok(CatalogPage::default());
+        };
+        if matches!(parse_key(parent)?, Key::Saved) {
+            self.refresh_sync()?;
+            let items: Vec<_> = self
+                .library_rows()
+                .iter()
+                .filter_map(|row| self.map_saved(row))
+                .filter(|item| {
+                    query.search.is_empty()
+                        || item
+                            .name
+                            .to_lowercase()
+                            .contains(&query.search.to_lowercase())
+                })
+                .collect();
+            let total = items.len();
+            return Ok(CatalogPage {
+                items: items
+                    .into_iter()
+                    .skip(query.start)
+                    .take(query.limit)
+                    .collect(),
+                total,
+            });
+        }
+        if let Key::Collection { id } = parse_key(parent)? {
+            let collection = self
+                .collections()?
+                .into_iter()
+                .find(|c| c.id == id)
+                .ok_or_else(|| Error::NotFound("Nuvio collection".into()))?;
+            let items: Vec<_> = collection
+                .folders
+                .iter()
+                .map(|folder| self.collection_folder(&id, folder))
+                .collect();
+            let total = items.len();
+            return Ok(CatalogPage {
+                items: items
+                    .into_iter()
+                    .skip(query.start)
+                    .take(query.limit)
+                    .collect(),
+                total,
+            });
+        }
+        if let Key::CollectionFolder { collection, folder } = parse_key(parent)? {
+            let collection = self
+                .collections()?
+                .into_iter()
+                .find(|c| c.id == collection)
+                .ok_or_else(|| Error::NotFound("Nuvio collection".into()))?;
+            let folder = collection
+                .folders
+                .iter()
+                .find(|f| f.id == folder)
+                .ok_or_else(|| Error::NotFound("Nuvio collection folder".into()))?;
+            let addons = self.addons()?;
+            let items: Vec<_> = folder
+                .catalog_sources
+                .iter()
+                .filter_map(|source| {
+                    addons
+                        .iter()
+                        .enumerate()
+                        .find(|(_, addon)| addon.id() == source.addon_id)
+                        .and_then(|(addon_index, addon)| {
+                            addon
+                                .catalogs()
+                                .iter()
+                                .enumerate()
+                                .find(|(_, catalog)| {
+                                    catalog.id == source.catalog_id
+                                        && catalog.content_type == source.content_type
+                                })
+                                .map(|(catalog_index, catalog)| {
+                                    self.catalog_parent(addon_index, catalog_index, catalog)
+                                })
+                        })
+                })
+                .collect();
+            let total = items.len();
+            return Ok(CatalogPage {
+                items: items
+                    .into_iter()
+                    .skip(query.start)
+                    .take(query.limit)
+                    .collect(),
+                total,
+            });
+        }
+        let Key::Catalog { addon, catalog } = parse_key(parent)? else {
+            return Err(Error::NotFound("Nuvio catalog".into()));
+        };
+        let addons = self.addons()?;
+        let addon = addons
+            .get(addon)
+            .ok_or_else(|| Error::NotFound("Nuvio addon".into()))?;
+        let catalog = addon
+            .catalogs()
+            .get(catalog)
+            .ok_or_else(|| Error::NotFound("Nuvio catalog".into()))?;
+        let search = (!query.search.is_empty()).then_some(query.search.as_str());
+        let genre = query.genres.first().map(String::as_str);
+        let (items, count) = self.catalog_items(addon, catalog, search, genre, query.start)?;
+        let page_size = catalog.page_size.unwrap_or(query.limit).max(1);
+        let more = catalog.extra.iter().any(|e| e.name == "skip") && count >= page_size;
+        let total = query.start + items.len() + usize::from(more);
+        Ok(CatalogPage { items, total })
+    }
+
+    fn shuffled(&self, query: &CatalogQuery) -> Result<Vec<String>> {
+        Ok(self.items(query)?.items.into_iter().map(|i| i.id).collect())
+    }
+
+    fn facets(&self, query: &CatalogQuery) -> Result<CatalogFacets> {
+        let Some(parent) = query.parent.as_deref() else {
+            return Ok(CatalogFacets::default());
+        };
+        let Key::Catalog { addon, catalog } = parse_key(parent)? else {
+            return Ok(CatalogFacets::default());
+        };
+        let addons = self.addons()?;
+        let Some(catalog) = addons.get(addon).and_then(|a| a.catalogs().get(catalog)) else {
+            return Ok(CatalogFacets::default());
+        };
+        Ok(CatalogFacets {
+            genres: catalog
+                .extra
+                .iter()
+                .filter(|e| e.name == "genre")
+                .flat_map(|e| e.options.clone())
+                .collect(),
+            ..Default::default()
+        })
+    }
+
+    fn item(&self, id: &str) -> Result<CatalogItem> {
+        self.refresh_sync()?;
+        match parse_key(id)? {
+            Key::Saved => Ok(self.saved_parent()),
+            Key::Collection { id } => self
+                .collections()?
+                .into_iter()
+                .find(|c| c.id == id)
+                .map(|c| self.collection_parent(&c.id, &c.title))
+                .ok_or_else(|| Error::NotFound("Nuvio collection".into())),
+            Key::CollectionFolder { collection, folder } => self
+                .collections()?
+                .into_iter()
+                .find(|c| c.id == collection)
+                .and_then(|c| {
+                    c.folders
+                        .into_iter()
+                        .find(|f| f.id == folder)
+                        .map(|f| self.collection_folder(&collection, &f))
+                })
+                .ok_or_else(|| Error::NotFound("Nuvio collection folder".into())),
+            Key::Content {
+                content_type,
+                id: content_id,
+            } => {
+                let meta = self.first_meta(&content_type, &content_id)?;
+                let mut item = self
+                    .map_meta(&meta)
+                    .ok_or_else(|| Error::NotFound("Nuvio metadata".into()))?;
+                if item.kind.playable()
+                    && let Ok((versions, selected)) = self.versions_for(&item.location)
+                {
+                    item.versions = versions;
+                    item.version = selected;
+                }
+                Ok(item)
+            }
+            Key::Episode { series, video } => {
+                let mut item = self.episodes_for(&series)?.into_iter()
+                .find(|e| matches!(parse_key(&e.id), Ok(Key::Episode { video: id, .. }) if id == video))
+                .ok_or_else(|| Error::NotFound("Nuvio episode".into()))?;
+                if let Ok((versions, selected)) = self.versions_for(&item.location) {
+                    item.versions = versions;
+                    item.version = selected;
+                }
+                Ok(item)
+            }
+            Key::Season { series, number } => self
+                .seasons(&series)?
+                .into_iter()
+                .find(|s| s.index == Some(number))
+                .ok_or_else(|| Error::NotFound("Nuvio season".into())),
+            Key::Catalog { addon, catalog } => {
+                let addons = self.addons()?;
+                let cat = addons
+                    .get(addon)
+                    .and_then(|a| a.catalogs().get(catalog))
+                    .ok_or_else(|| Error::NotFound("Nuvio catalog".into()))?;
+                Ok(self.catalog_parent(addon, catalog, cat))
+            }
+            Key::Subtitle { .. } => Err(Error::NotFound("Nuvio subtitle".into())),
+        }
+    }
+
+    fn seasons(&self, series: &str) -> Result<Vec<CatalogItem>> {
+        let episodes = self.episodes_for(series)?;
+        let mut seasons = BTreeMap::<u32, usize>::new();
+        for episode in &episodes {
+            *seasons
+                .entry(episode.parent_index.unwrap_or(0))
+                .or_default() += 1;
+        }
+        Ok(seasons
+            .into_iter()
+            .map(|(number, count)| {
+                let id = key(Key::Season {
+                    series: series.into(),
+                    number,
+                });
+                CatalogItem {
+                    id: id.clone(),
+                    name: format!("Season {number}"),
+                    kind: CatalogKind::Season,
+                    series_id: Some(series.into()),
+                    index: Some(number),
+                    child_count: Some(count as u32),
+                    location: location::encode(&self.id, "nuvio", &id),
+                    ..Default::default()
+                }
+            })
+            .collect())
+    }
+
+    fn next_up(&self, _series: Option<&str>, _limit: usize) -> Result<Vec<CatalogItem>> {
+        Ok(Vec::new())
+    }
+
+    fn episodes(&self, series: &str, season: Option<&str>) -> Result<Vec<CatalogItem>> {
+        let mut episodes = self.episodes_for(series)?;
+        if let Some(season) = season {
+            let Key::Season {
+                series: owner,
+                number,
+            } = parse_key(season)?
+            else {
+                return Err(Error::NotFound("Nuvio season".into()));
+            };
+            if owner != series {
+                return Err(Error::NotFound("Nuvio season".into()));
+            }
+            episodes.retain(|e| e.parent_index == Some(number));
+        }
+        Ok(episodes)
+    }
+
+    fn set_played(&self, id: &str, played: bool) -> Result<()> {
+        let (content_id, content_type, season, episode, title) = match parse_key(id)? {
+            Key::Content { content_type, id } if content_type == "movie" => {
+                let title = self.first_meta("movie", &id)?.name;
+                (id, content_type, None, None, title)
+            }
+            Key::Episode { series, video } => {
+                let Key::Content { id, .. } = parse_key(&series)? else {
+                    return Err(Error::NotFound("Nuvio series".into()));
+                };
+                let meta = self.first_meta("series", &id)?;
+                let episode = meta
+                    .videos
+                    .iter()
+                    .find(|v| v.id == video)
+                    .ok_or_else(|| Error::NotFound("Nuvio episode".into()))?;
+                (
+                    id,
+                    "series".into(),
+                    Some(episode.season),
+                    Some(episode.episode),
+                    format!("{} - {}", meta.name, episode.title),
+                )
+            }
+            _ => {
+                return Err(Error::Unsupported(
+                    "marking a whole Nuvio series watched".into(),
+                ));
+            }
+        };
+        let profile_id = self.state.lock().unwrap().config.profile_index;
+        if played {
+            self.rpc(
+                "sync_push_watched_items",
+                serde_json::json!({
+                    "p_profile_id": profile_id,
+                    "p_items": [{ "content_id": content_id, "content_type": content_type,
+                        "season": season, "episode": episode, "title": title,
+                        "watched_at": fp_core::playback::now_ms() }]
+                }),
+            )?;
+        } else {
+            self.rpc(
+                "sync_delete_watched_items",
+                serde_json::json!({
+                    "p_profile_id": profile_id,
+                    "p_keys": [{ "content_id": content_id, "season": season, "episode": episode }]
+                }),
+            )?;
+        }
+        self.set_watched(&content_type, &content_id, season, episode, played);
+        Ok(())
+    }
+
+    fn set_favorite(&self, id: &str, favorite: bool) -> Result<()> {
+        let Key::Content {
+            content_type,
+            id: content_id,
+        } = parse_key(id)?
+        else {
+            return Err(Error::Unsupported("saving a Nuvio episode".into()));
+        };
+        let profile_id = self.state.lock().unwrap().config.profile_index;
+        let saved_row = if favorite {
+            let meta = self.first_meta(&content_type, &content_id)?;
+            let rating = meta.imdb_rating.as_ref().and_then(|value| {
+                value
+                    .as_f64()
+                    .or_else(|| value.as_str().and_then(|text| text.parse().ok()))
+            });
+            let row = serde_json::json!({
+                "content_id": meta.id, "content_type": meta.content_type,
+                "name": meta.name, "poster": meta.poster,
+                "background": meta.background, "description": meta.description,
+                "release_info": meta.release_info, "genres": meta.genres,
+                "imdb_rating": rating,
+                "added_at": fp_core::playback::now_ms(),
+            });
+            self.rpc(
+                "sync_push_library_items",
+                serde_json::json!({
+                    "p_profile_id": profile_id,
+                    "p_items": [row.clone()]
+                }),
+            )?;
+            Some(row)
+        } else {
+            self.rpc(
+                "sync_delete_library_items",
+                serde_json::json!({
+                    "p_profile_id": profile_id,
+                    "p_keys": [{ "content_id": content_id, "content_type": content_type }]
+                }),
+            )?;
+            None
+        };
+        self.set_saved(&content_type, &content_id, saved_row);
+        Ok(())
+    }
+    fn set_version(&self, location: &str, version: Option<&str>) {
+        let mut selected = self.selected_versions.lock().unwrap();
+        if let Some(version) = version {
+            selected.insert(location.to_string(), version.to_string());
+        } else {
+            selected.remove(location);
+        }
+    }
+    fn id_of(&self, location: &str) -> Option<String> {
+        let decoded = location::decode(location)?;
+        (decoded.source_id == self.id && decoded.kind == "nuvio").then_some(decoded.key)
+    }
+}

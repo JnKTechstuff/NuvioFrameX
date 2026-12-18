@@ -224,7 +224,9 @@ impl App {
             page,
         };
         match kind {
-            fp_sources::SourceKind::MediaBrowser | fp_sources::SourceKind::Plex => {
+            fp_sources::SourceKind::MediaBrowser
+            | fp_sources::SourceKind::Plex
+            | fp_sources::SourceKind::Nuvio => {
                 let seq = self.ui.next_seq();
                 let j = ui::catalog::CatalogView::new(seq);
                 self.ui.source = Some(view(SourcePage::Catalog(j)));

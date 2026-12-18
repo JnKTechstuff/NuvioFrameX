@@ -879,6 +879,15 @@ pub fn open(
     let video = entry
         .clone()
         .unwrap_or_else(|| Entry::new(title.clone(), location.clone(), EntryKind::Video));
+    if source
+        .as_ref()
+        .is_some_and(|s| s.kind() == fp_sources::SourceKind::Nuvio)
+        && let Some(session) = source_session.as_mut()
+        && session.duration_ms.is_none()
+        && info.duration > 0.0
+    {
+        session.duration_ms = Some((info.duration * 1000.0) as u64);
+    }
     // A download's server hears once it answers, if it does.
     let (watch, pending_watch) = match (source, &download) {
         (Some(src), Some(_)) => (None, Some(PendingWatch::ask(src, video))),

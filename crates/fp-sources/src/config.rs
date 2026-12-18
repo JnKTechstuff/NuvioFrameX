@@ -73,6 +73,8 @@ pub enum SourceKind {
     MediaBrowser,
     /// A Plex Media Server.
     Plex,
+    /// A Nuvio account and selected profile.
+    Nuvio,
 }
 
 impl SourceKind {
@@ -91,6 +93,7 @@ impl SourceKind {
             SourceKind::Nfs => "NFS export",
             SourceKind::MediaBrowser => "Jellyfin/Emby",
             SourceKind::Plex => "Plex",
+            SourceKind::Nuvio => "Nuvio",
         }
     }
 }
@@ -349,6 +352,29 @@ pub struct MediaBrowserConfig {
     pub user_id: Option<String>,
 }
 
+/// A Nuvio account session. Tokens are kept in the restricted source file.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct NuvioConfig {
+    pub id: String,
+    pub name: String,
+    pub email: String,
+    pub access_token: String,
+    pub refresh_token: String,
+    pub profile_index: u8,
+    pub profile_name: String,
+}
+
+impl fmt::Debug for NuvioConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NuvioConfig")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("email", &self.email)
+            .field("profile_index", &self.profile_index)
+            .finish_non_exhaustive()
+    }
+}
+
 /// One Plex server as one signed-in user. Locations use the source and
 /// machine identifiers, so changing its network address preserves history.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -496,6 +522,7 @@ pub enum SourceConfig {
     #[serde(rename = "mediabrowser")]
     MediaBrowser(MediaBrowserConfig),
     Plex(PlexConfig),
+    Nuvio(NuvioConfig),
 }
 
 impl SourceConfig {
@@ -512,6 +539,7 @@ impl SourceConfig {
             SourceConfig::Nfs(c) => &c.id,
             SourceConfig::MediaBrowser(c) => &c.id,
             SourceConfig::Plex(c) => &c.id,
+            SourceConfig::Nuvio(c) => &c.id,
         }
     }
 
@@ -528,6 +556,7 @@ impl SourceConfig {
             SourceConfig::Nfs(c) => &c.name,
             SourceConfig::MediaBrowser(c) => &c.name,
             SourceConfig::Plex(c) => &c.name,
+            SourceConfig::Nuvio(c) => &c.name,
         }
     }
 
@@ -546,6 +575,7 @@ impl SourceConfig {
             SourceConfig::Nfs(_) => SourceKind::Nfs,
             SourceConfig::MediaBrowser(_) => SourceKind::MediaBrowser,
             SourceConfig::Plex(_) => SourceKind::Plex,
+            SourceConfig::Nuvio(_) => SourceKind::Nuvio,
         }
     }
 
@@ -566,6 +596,7 @@ impl SourceConfig {
             SourceConfig::Nfs(c) => crate::nfs::nfs_url(&c.host, c.port, &c.export),
             SourceConfig::MediaBrowser(c) => redact(&c.url),
             SourceConfig::Plex(c) => redact(&c.url),
+            SourceConfig::Nuvio(c) => format!("{} · {}", c.email, c.profile_name),
         }
     }
 

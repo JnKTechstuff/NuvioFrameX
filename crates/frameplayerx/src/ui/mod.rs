@@ -431,6 +431,15 @@ pub enum Action {
         secret: String,
         insecure_tls: bool,
     },
+    NuvioSignIn {
+        email: String,
+        password: fp_sources::nuvio::Secret,
+        seq: u64,
+    },
+    NuvioResume {
+        config: fp_sources::NuvioConfig,
+        seq: u64,
+    },
     PlexLinkStart,
     PlexLinkPoll {
         generation: u64,
@@ -888,6 +897,7 @@ pub struct SourceForm {
     pub use_quick_connect: bool,
     pub quick_connect: QuickConnect,
     pub plex: plex::Connect,
+    pub nuvio: NuvioConnect,
     /// Remove source was pressed once: pressing again within 4 seconds
     /// removes the source.
     pub remove_armed: Option<std::time::Instant>,
@@ -937,9 +947,24 @@ impl Default for SourceForm {
             use_quick_connect: true,
             quick_connect: QuickConnect::Idle,
             plex: plex::Connect::default(),
+            nuvio: NuvioConnect::default(),
             remove_armed: None,
         }
     }
+}
+
+/// Temporary Nuvio sign-in state; passwords never enter SourceConfig.
+#[derive(Default)]
+pub enum NuvioConnect {
+    #[default]
+    Idle,
+    Loading(u64),
+    Ready {
+        session: fp_sources::nuvio::Session,
+        profiles: Vec<fp_sources::nuvio::Profile>,
+        selected: u8,
+    },
+    Failed(String),
 }
 
 /// Status of the update check, shown in settings.
