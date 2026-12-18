@@ -370,6 +370,98 @@ mod tests {
     use crate::test_server::{TestServer, resp, serve_bytes};
 
     #[test]
+    fn addon_choices_open_selected_stream_and_subtitle_with_headers() {
+        let media = TestServer::start(|req| match req.path() {
+            "/first.mp4" if req.header("Referer") == Some("first") => {
+                serve_bytes(req, b"first", true)
+            }
+            "/second.mp4" if req.header("Referer") == Some("second") => {
+                serve_bytes(req, b"second", true)
+            }
+            "/sub.srt" if req.header("X-Subtitle") == Some("yes") => {
+                serve_bytes(req, b"subtitle", true)
+            }
+            _ => resp(403, "", &[]),
+        });
+        let base = media.base.clone();
+        let addon = TestServer::start(move |req| {
+            let body = match req.path() {
+                "/manifest.json" => {
+                    serde_json::json!({"id":"test","name":"Test","version":"1","types":["movie"],"resources":["stream","subtitles"]})
+                }
+                "/stream/movie/tt1.json" => serde_json::json!({"streams":[
+                    {"url":format!("{base}/first.mp4"),"behaviorHints":{"proxyHeaders":{"request":{"Referer":"first"}}}},
+                    {"url":format!("{base}/second.mp4"),"behaviorHints":{"proxyHeaders":{"request":{"Referer":"second"}}}}
+                ]}),
+                "/subtitles/movie/tt1.json" => {
+                    serde_json::json!({"subtitles":[{"url":format!("{base}/sub.srt"),"lang":"eng","headers":{"X-Subtitle":"yes"}}]})
+                }
+                _ => return resp(404, "", &[]),
+            };
+            resp(200, body.to_string(), &[])
+        });
+        let config = crate::NuvioConfig {
+            id: "test".into(),
+            name: "Test".into(),
+            email: String::new(),
+            access_token: String::new(),
+            refresh_token: String::new(),
+            profile_index: 0,
+            profile_name: "Main".into(),
+            skip_source_selection: false,
+        };
+        let source = NuvioSource::new(&config);
+        *source.addons.lock().unwrap() = Some(Arc::new(vec![
+            super::super::Addon::load(addon.url("/manifest.json")).unwrap(),
+        ]));
+        let location = location::encode(
+            "test",
+            "nuvio",
+            &key(Key::Content {
+                content_type: "movie".into(),
+                id: "tt1".into(),
+            }),
+        );
+        let (versions, _) = source.versions_for(&location).unwrap();
+        assert_eq!(versions.len(), 2);
+        source
+            .selected_versions
+            .lock()
+            .unwrap()
+            .insert(location.clone(), versions[1].id.clone());
+        let mut buf = [0; 6];
+        assert_eq!(
+            source
+                .open_resource(&location)
+                .unwrap()
+                .read_at(0, &mut buf)
+                .unwrap(),
+            6
+        );
+        assert_eq!(&buf, b"second");
+        let subtitle = location::encode(
+            "test",
+            "nuvio",
+            &key(Key::Subtitle {
+                content_type: "movie".into(),
+                video: "tt1".into(),
+                series: None,
+                index: 0,
+            }),
+        );
+        let mut buf = [0; 8];
+        assert_eq!(
+            source
+                .open_resource(&subtitle)
+                .unwrap()
+                .read_at(0, &mut buf)
+                .unwrap(),
+            8
+        );
+        assert_eq!(&buf, b"subtitle");
+    }
+
+    #[test]
     fn direct_media_keeps_required_headers_for_range_reads() {
         let server = TestServer::start(|request| {
             if request.header("Referer") != Some("https://addon.test/") {
