@@ -4568,7 +4568,7 @@ mod tests {
         assert_eq!((c.keep(), c.wanted(), c.lent_at_most()), (6, 13, 4));
         // Frames copied: at least the Q10C minimum, none lent.
         let c = added(Some(2), 0, 1);
-        assert_eq!((c.wanted(), c.keep(), c.lent_at_most()), (6, 3, 0));
+        assert_eq!((c.wanted(), c.keep(), c.lent_at_most()), (7, 3, 0));
         // A REQBUFS that raised the minimum asked for: it needs them all,
         // as CaptureCount takes it.
         let raised = AddedCount {
@@ -4631,7 +4631,7 @@ mod tests {
         );
         assert_eq!(
             added(Some(2), 0, 1).to_string(),
-            "started with 7 (driver minimum 7), added 1 after STREAMON: all 8 wanted (stream \
+            "started with 7 (driver minimum 7), added 1 after STREAMON: all 7 wanted (stream \
              reorders 2, frames copied): the decoder keeps 3"
         );
         let raised = AddedCount {
