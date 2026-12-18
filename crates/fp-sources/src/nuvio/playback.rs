@@ -382,6 +382,64 @@ mod tests {
     use crate::test_server::{TestServer, resp, serve_bytes};
 
     #[test]
+    fn series_episode_keeps_its_identity_and_combines_embedded_and_addon_streams() {
+        use crate::catalog::Catalog;
+        let addon = TestServer::start(|req| {
+            let body = match req.path() {
+                "/manifest.json" => {
+                    serde_json::json!({"id":"test","name":"Test","version":"1","types":["series"],"resources":["meta","stream","subtitles"]})
+                }
+                "/meta/series/show.json" => serde_json::json!({"meta": {
+                    "id":"show", "type":"series", "name":"Show", "videos":[
+                        {"id":"show:1:1","title":"First","season":1,"episode":1},
+                        {"id":"show:1:2","title":"Second","season":1,"episode":2,
+                         "streams":[{"url":"https://media.test/embedded.mp4"}]}
+                    ]
+                }}),
+                "/stream/series/show%3A1%3A2.json" => {
+                    serde_json::json!({"streams":[{"url":"https://media.test/addon.mp4"}]})
+                }
+                "/subtitles/series/show%3A1%3A2.json" => {
+                    serde_json::json!({"subtitles":[{"url":"https://media.test/sub.srt","lang":"eng"}]})
+                }
+                _ => return resp(404, "", &[]),
+            };
+            resp(200, body.to_string(), &[])
+        });
+        let config = crate::NuvioConfig {
+            id: "test".into(),
+            name: "Test".into(),
+            email: String::new(),
+            access_token: String::new(),
+            refresh_token: String::new(),
+            profile_index: 0,
+            profile_name: "Main".into(),
+            skip_source_selection: false,
+        };
+        let source = NuvioSource::new(&config);
+        *source.addons.lock().unwrap() = Some(Arc::new(vec![
+            super::super::Addon::load(addon.url("/manifest.json")).unwrap(),
+        ]));
+        let series = key(Key::Content {
+            content_type: "series".into(),
+            id: "show".into(),
+        });
+        let episodes = source.episodes(&series, None).unwrap();
+        assert_eq!(episodes.len(), 2);
+        let second = &episodes[1];
+        let (versions, _) = source.versions_for(&second.location).unwrap();
+        assert_eq!(versions.len(), 2);
+        let entry = second.to_entry();
+        assert_eq!(source.subtitles_for(&entry).unwrap().subtitles.len(), 1);
+        let session = source.start_watch(&entry).unwrap();
+        let identity: WatchIdentity =
+            serde_json::from_str(session.media_id.as_deref().unwrap()).unwrap();
+        assert_eq!(identity.content_id, "show");
+        assert_eq!(identity.video_id, "show:1:2");
+        assert_eq!((identity.season, identity.episode), (Some(1), Some(2)));
+    }
+
+    #[test]
     fn addon_choices_open_selected_stream_and_subtitle_with_headers() {
         let media = TestServer::start(|req| match req.path() {
             "/first.mp4" if req.header("Referer") == Some("first") => {
