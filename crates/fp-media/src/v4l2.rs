@@ -89,6 +89,9 @@ pub(crate) const OUTPUT_BUFFERS: u32 = 6;
 /// decoder keeps and lends: the 8 that 8-bit video was measured to play on
 /// without running short, lending up to 7 of them.
 pub(crate) const CAPTURE_BUFFERS: u32 = 8;
+/// HEVC Q10C's reference pictures are large; six buffers cover the normal
+/// driver minimum while avoiding an unnecessary eighth allocation at start.
+pub(crate) const Q10C_CAPTURE_BUFFERS: u32 = 6;
 /// CAPTURE buffers that can be out with frames at once when frames are
 /// shared: the player's queue of shared frames ([`SHARED_QUEUE`]), the
 /// frame the decode thread holds waiting for room in it, and the frames
@@ -260,6 +263,14 @@ fn max_lent(needs: &CaptureNeeds, share: bool) -> u32 {
     }
 }
 
+fn capture_min(needs: &CaptureNeeds) -> u32 {
+    if needs.references && needs.codec == Codec::Hevc {
+        Q10C_CAPTURE_BUFFERS
+    } else {
+        CAPTURE_BUFFERS
+    }
+}
+
 /// How the CAPTURE buffers were counted: what was asked for, what `REQBUFS`
 /// gave back, and from that what the decoder keeps and what may be lent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -278,7 +289,7 @@ impl CaptureCount {
     /// The count to ask `REQBUFS` for first: what the decoder keeps and
     /// what the player can hold, and at least [`CAPTURE_BUFFERS`].
     pub(crate) fn ask(needs: &CaptureNeeds, lend: u32) -> u32 {
-        CAPTURE_BUFFERS.max(needs.keep() + lend)
+        capture_min(needs).max(needs.keep() + lend)
     }
 
     /// The count to ask for after `REQBUFS` found no memory for `asked`:
@@ -534,7 +545,7 @@ impl AddedCount {
     /// only counts when frames are copied). 10 for an 8K stream with 2
     /// reordered, all there was room for on SteamOS 0.5.10.
     pub(crate) fn wanted(&self) -> u32 {
-        CAPTURE_BUFFERS
+        capture_min(&self.needs)
             .max(self.keep() + self.lend)
             .max(self.needs.control)
     }
@@ -4172,12 +4183,12 @@ mod tests {
         assert!(lendable(8, 6, false, 1));
         assert!(!lendable(8, 2, false, 6));
         // Copied frames: the decoder has all its buffers back at once, and
-        // gets the usual 8.
+        // gets the lower-memory Q10C minimum.
         let copied = counted(ten_bit_8k(Some(DPB_5)), 0, None);
-        assert_eq!((copied.asked, copied.lent_at_most()), (8, 0));
+        assert_eq!((copied.asked, copied.lent_at_most()), (6, 0));
         assert_eq!(
             copied.to_string(),
-            "asked for 8 (driver minimum 1, largest stream DPB 5 with 3 reordered, frames \
+            "asked for 6 (driver minimum 1, largest stream DPB 5 with 3 reordered, frames \
              copied): the decoder keeps 6"
         );
     }
@@ -4555,9 +4566,9 @@ mod tests {
         let c = added(None, MAX_LENT, 3);
         assert_eq!(c.needs.reorder(), (5, false));
         assert_eq!((c.keep(), c.wanted(), c.lent_at_most()), (6, 13, 4));
-        // Frames copied: at least CAPTURE_BUFFERS, none lent.
+        // Frames copied: at least the Q10C minimum, none lent.
         let c = added(Some(2), 0, 1);
-        assert_eq!((c.wanted(), c.keep(), c.lent_at_most()), (8, 3, 0));
+        assert_eq!((c.wanted(), c.keep(), c.lent_at_most()), (6, 3, 0));
         // A REQBUFS that raised the minimum asked for: it needs them all,
         // as CaptureCount takes it.
         let raised = AddedCount {
