@@ -392,6 +392,14 @@ fn start_failure(why: &Error) -> bool {
     why.contains("memory") || why.contains("busy") || why.contains("no free")
 }
 
+/// Both V4L2 decoders allocate capture buffers on the same device. Retrying
+/// the wrapper after this failure repeats the allocation and can stall.
+#[cfg(target_os = "linux")]
+fn capture_allocation_failed(why: &Error) -> bool {
+    let message = why.to_string().to_ascii_lowercase();
+    message.contains("reqbufs capture") && message.contains("cannot allocate memory")
+}
+
 #[cfg(target_os = "linux")]
 struct Native {
     dec: crate::v4l2::V4l2Decoder,
@@ -1057,12 +1065,14 @@ impl Decoder {
             return Ok(());
         };
         let start = native.startup.is_some() && start_failure(why);
+        let capture_oom = capture_allocation_failed(why);
         let others = if start {
             native.dec.other_programs()
         } else {
             Vec::new()
         };
-        let restart = start && others.is_empty() && !native.restarted && !native.dec.ended();
+        let restart =
+            start && !capture_oom && others.is_empty() && !native.restarted && !native.dec.ended();
         if restart {
             log::warn!(
                 "{}: {why}; nothing else holds the driver: starting it again in {} s",
@@ -1091,12 +1101,15 @@ impl Decoder {
             .startup
             .as_ref()
             .is_some_and(|p| p.len() >= STARTUP_PACKETS);
-        let hw =
-            if native.dec.pictures_broken() || startup_exhausted || (start && others.is_empty()) {
-                HwDecode::Off
-            } else {
-                native.hw
-            };
+        let hw = if capture_oom
+            || native.dec.pictures_broken()
+            || startup_exhausted
+            || (start && others.is_empty())
+        {
+            HwDecode::Off
+        } else {
+            native.hw
+        };
         // Close the failed device session before opening the next decoder:
         // FFmpeg's V4L2 wrapper needs a session of its own, and the driver
         // refuses one more while Steam holds others, so it went to software.
@@ -1537,6 +1550,17 @@ impl Decoder {
 mod tests {
     use super::*;
     use crate::frame::{FrameConverter, PixelLayout};
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn capture_memory_failure_skips_the_v4l2_wrapper() {
+        assert!(capture_allocation_failed(&Error::Unsupported(
+            "V4L2 REQBUFS capture: Cannot allocate memory (os error 12)".into()
+        )));
+        assert!(!capture_allocation_failed(&Error::Unsupported(
+            "V4L2 REQBUFS output: Cannot allocate memory".into()
+        )));
+    }
     use crate::input::Input;
     use fp_core::ByteSource;
     use fp_core::source::FileSource;
