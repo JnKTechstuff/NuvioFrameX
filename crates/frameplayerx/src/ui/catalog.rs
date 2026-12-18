@@ -1403,6 +1403,7 @@ fn home_rows(
 
 /// Search results, a row per kind. Typing in the header's search field
 /// searches again on this page.
+#[allow(clippy::too_many_arguments)]
 fn search_results(
     ui: &mut egui::Ui,
     v: &mut View,
@@ -1554,6 +1555,7 @@ fn grid_controls(
 }
 
 /// A listing's cards, loading more as their end shows.
+#[cfg(test)]
 fn grid(ui: &mut egui::Ui, v: &mut View, g: &Grid, loading: bool) -> Option<Go> {
     grid_with_options(ui, v, g, loading, false)
 }

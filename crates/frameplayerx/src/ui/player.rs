@@ -334,7 +334,10 @@ fn title_row(
                     .iter()
                     .find(|v| Some(v.id.as_str()) == pb.request.source_version.as_deref());
                 egui::ComboBox::from_id_salt("player-source-version")
-                    .selected_text(selected.map_or_else(|| "Automatic".to_string(), |v| v.label()))
+                    .selected_text(selected.map_or_else(
+                        || "Automatic".to_string(),
+                        fp_sources::CatalogVersion::label,
+                    ))
                     .show_ui(ui, |ui| {
                         if ui
                             .selectable_label(selected.is_none(), "Automatic")
