@@ -172,6 +172,7 @@ impl App {
             Action::Timing(kind, step) => self.adjust_timing(kind, step),
             Action::SelectSourceAudio(id) => self.play_source_track(Some(id), None),
             Action::SelectSourceSubtitles(id) => self.play_source_track(None, Some(id)),
+            Action::SelectSourceVersion(version) => self.play_source_version(version),
             Action::SelectSubtitles(pick) => self.select_subtitles(pick),
             Action::SubtitleSearch(action) => self.subtitle_search_action(action),
             Action::SelectQuality(q) => self.play_quality(q),

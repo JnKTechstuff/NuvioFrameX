@@ -1110,6 +1110,10 @@ fn nuvio_form(
         }
         NuvioConnect::Idle => {}
     }
+    ui.checkbox(
+        &mut f.nuvio_skip_source_selection,
+        "Skip source selection and play automatically",
+    );
     ui.add_space(12.0);
     if let Ok(config) = build_config(f, id)
         && widgets::button(ui, Some(icons::CHECK), tr!("common-save"), Kind::Primary).clicked()
@@ -1536,6 +1540,7 @@ pub fn edit_form(cfg: &SourceConfig) -> SourceForm {
         }
         SourceConfig::Nuvio(c) => {
             f.username = c.email.clone();
+            f.nuvio_skip_source_selection = c.skip_source_selection;
             f.nuvio = NuvioConnect::Idle;
         }
         SourceConfig::DeoVr(c) | SourceConfig::HereSphere(c) => {
@@ -1713,6 +1718,7 @@ pub fn build_config(f: &SourceForm, id: String) -> Result<SourceConfig, String> 
             refresh_token: session.refresh_token.clone(),
             profile_index: profile.profile_index,
             profile_name: profile.name.clone(),
+            skip_source_selection: f.nuvio_skip_source_selection,
         }));
     }
     if f.kind == SourceKind::Plex {

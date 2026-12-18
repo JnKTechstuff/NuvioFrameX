@@ -303,6 +303,8 @@ pub enum Action {
     SelectAudio(usize),
     SelectSourceAudio(String),
     SelectSourceSubtitles(Option<String>),
+    /// Switches the catalog media source while the video is playing.
+    SelectSourceVersion(Option<String>),
     /// Shows these subtitles, and keeps them as this video's pick.
     SelectSubtitles(crate::subtitles::Pick),
     /// Moves the playing audio or the subtitles showing by this many
@@ -898,6 +900,8 @@ pub struct SourceForm {
     pub quick_connect: QuickConnect,
     pub plex: plex::Connect,
     pub nuvio: NuvioConnect,
+    /// Nuvio: skip the source chooser and play the remembered source.
+    pub nuvio_skip_source_selection: bool,
     /// Remove source was pressed once: pressing again within 4 seconds
     /// removes the source.
     pub remove_armed: Option<std::time::Instant>,
@@ -948,6 +952,7 @@ impl Default for SourceForm {
             quick_connect: QuickConnect::Idle,
             plex: plex::Connect::default(),
             nuvio: NuvioConnect::default(),
+            nuvio_skip_source_selection: false,
             remove_armed: None,
         }
     }

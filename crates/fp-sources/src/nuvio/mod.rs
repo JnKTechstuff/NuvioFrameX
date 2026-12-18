@@ -461,6 +461,7 @@ mod tests {
             refresh_token: "saved-refresh".into(),
             profile_index: 1,
             profile_name: "Main".into(),
+            skip_source_selection: false,
         };
         let (rotated, profiles) = resume_profiles_at(&server.base, &saved).unwrap();
         assert_eq!(rotated.refresh_token, "rotated");
@@ -481,6 +482,7 @@ mod tests {
             refresh_token: "private-refresh-token".into(),
             profile_index: 1,
             profile_name: "Main".into(),
+            skip_source_selection: false,
         };
         let session = Session {
             access_token: config.access_token.clone(),

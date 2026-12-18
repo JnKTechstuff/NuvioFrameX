@@ -26,6 +26,9 @@ use std::time::{Duration, Instant};
 pub struct OpenRequest {
     pub location: String,
     pub source_id: Option<String>,
+    /// Catalog media sources available for this request (Nuvio exposes these).
+    pub source_versions: Vec<fp_sources::CatalogVersion>,
+    pub source_version: Option<String>,
     /// The browse entry, when opened from a source (carries feed metadata).
     pub entry: Option<Entry>,
     /// The library record's title, when opened from the library.

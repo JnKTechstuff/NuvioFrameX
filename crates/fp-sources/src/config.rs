@@ -362,6 +362,9 @@ pub struct NuvioConfig {
     pub refresh_token: String,
     pub profile_index: u8,
     pub profile_name: String,
+    /// Play the remembered/default stream without showing source choices.
+    #[serde(default)]
+    pub skip_source_selection: bool,
 }
 
 impl fmt::Debug for NuvioConfig {

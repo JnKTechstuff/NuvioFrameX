@@ -790,11 +790,17 @@ pub fn page(
         .source(source)
         .and_then(|src| src.as_catalog().map(Catalog::capabilities))
         .unwrap_or_default();
-    let prefer_source_selection = v
-        .services
-        .opener
-        .source(source)
-        .is_some_and(|src| src.kind() == fp_sources::SourceKind::Nuvio);
+    let prefer_source_selection = v.services.opener.source(source).is_some_and(|src| {
+        src.kind() == fp_sources::SourceKind::Nuvio
+            && !v
+                .services
+                .source_config(source)
+                .and_then(|c| match c {
+                    fp_sources::SourceConfig::Nuvio(c) => Some(c.skip_source_selection),
+                    _ => None,
+                })
+                .unwrap_or(false)
+    });
     let Some(p) = j.pages.last_mut() else {
         return Some(page::Go::Back);
     };
@@ -1186,6 +1192,8 @@ pub(crate) fn request(source: &str, item: &CatalogItem, from_start: bool) -> Ope
     OpenRequest {
         location: item.location.clone(),
         source_id: Some(source.to_string()),
+        source_versions: item.versions.clone(),
+        source_version: item.version.clone(),
         entry: Some(item.to_entry()),
         title: None,
         start_at: if from_start {

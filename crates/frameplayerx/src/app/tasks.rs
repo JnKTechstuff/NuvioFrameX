@@ -1183,6 +1183,36 @@ impl App {
         self.open_request(req);
     }
 
+    pub(super) fn play_source_version(&mut self, version: Option<String>) {
+        let Some(p) = &self.playback else { return };
+        if version.is_some()
+            && !p
+                .request
+                .source_versions
+                .iter()
+                .any(|v| Some(&v.id) == version.as_ref())
+        {
+            return;
+        }
+        let Some(source) = p.request.source_id.clone() else {
+            return;
+        };
+        if let Some(catalog) = self
+            .services
+            .opener
+            .source(&source)
+            .and_then(|s| s.as_catalog())
+        {
+            catalog.set_version(&p.request.location, version.as_deref());
+        }
+        self.open_request(OpenRequest {
+            start_at: Some(p.player.position()),
+            paused: p.player.is_paused(),
+            source_version: version,
+            ..p.request.clone()
+        });
+    }
+
     /// Asks the server for the series' next episode after an episode
     /// opened on its own, or reached from one, for Up next.
     fn find_next_episode(&mut self) {
