@@ -790,6 +790,11 @@ pub fn page(
         .source(source)
         .and_then(|src| src.as_catalog().map(Catalog::capabilities))
         .unwrap_or_default();
+    let prefer_source_selection = v
+        .services
+        .opener
+        .source(source)
+        .is_some_and(|src| src.kind() == fp_sources::SourceKind::Nuvio);
     let Some(p) = j.pages.last_mut() else {
         return Some(page::Go::Back);
     };
@@ -871,7 +876,8 @@ pub fn page(
                     if typed.is_some() {
                         ui.ctx().request_repaint_after(SEARCH_DELAY);
                     }
-                    home.as_ref().and_then(|h| home_rows(ui, v, h))
+                    home.as_ref()
+                        .and_then(|h| home_rows(ui, v, h, prefer_source_selection))
                 }
             }
             Body::Search {
@@ -879,8 +885,17 @@ pub fn page(
                 typed,
                 asked,
                 results,
-            } => search_results(ui, v, search, typed, asked, results, loading),
-            Body::Grid(g) => grid(ui, v, g, loading),
+            } => search_results(
+                ui,
+                v,
+                search,
+                typed,
+                asked,
+                results,
+                loading,
+                prefer_source_selection,
+            ),
+            Body::Grid(g) => grid_with_options(ui, v, g, loading, prefer_source_selection),
             Body::Series {
                 series,
                 seasons,
@@ -1282,12 +1297,21 @@ fn item_card(
 }
 
 /// What clicking a card in `list` does.
-fn card_go(c: page::CardResponse, list: &[CatalogItem], i: usize) -> Option<Go> {
+fn card_go(
+    c: page::CardResponse,
+    list: &[CatalogItem],
+    i: usize,
+    prefer_source_selection: bool,
+) -> Option<Go> {
     let item = &list[i];
     if c.more {
         Some(Go::Details(item.clone()))
     } else if c.open && item.kind.playable() {
-        Some(Go::Play(item.clone(), false))
+        Some(if prefer_source_selection {
+            Go::Details(item.clone())
+        } else {
+            Go::Play(item.clone(), false)
+        })
     } else if c.open {
         Some(Go::Open(item.clone()))
     } else {
@@ -1302,24 +1326,60 @@ fn item_row(
     title: &str,
     items: &[CatalogItem],
     landscape: bool,
+    prefer_source_selection: bool,
 ) -> Option<Go> {
     let mut go = None;
     page::carousel(ui, title, None, items.len(), |ui, i| {
         let portrait = !landscape && items[i].kind.portrait();
         let c = item_card(ui, v, &items[i], portrait, false);
-        go = go.take().or_else(|| card_go(c, items, i));
+        go = go
+            .take()
+            .or_else(|| card_go(c, items, i, prefer_source_selection));
     });
     go
 }
 
-fn home_rows(ui: &mut egui::Ui, v: &mut View, h: &CatalogHome) -> Option<Go> {
+fn home_rows(
+    ui: &mut egui::Ui,
+    v: &mut View,
+    h: &CatalogHome,
+    prefer_source_selection: bool,
+) -> Option<Go> {
     ui.add_space(6.0);
-    let mut go = item_row(ui, v, tr!("jf-my-media"), &h.libraries, true);
-    go = go.or(item_row(ui, v, tr!("jf-continue"), &h.resume, true));
-    go = go.or(item_row(ui, v, tr!("jf-next-up"), &h.next_up, true));
+    let mut go = item_row(
+        ui,
+        v,
+        tr!("jf-my-media"),
+        &h.libraries,
+        true,
+        prefer_source_selection,
+    );
+    go = go.or(item_row(
+        ui,
+        v,
+        tr!("jf-continue"),
+        &h.resume,
+        true,
+        prefer_source_selection,
+    ));
+    go = go.or(item_row(
+        ui,
+        v,
+        tr!("jf-next-up"),
+        &h.next_up,
+        true,
+        prefer_source_selection,
+    ));
     for (library, items) in &h.latest {
         let title = tr!("jf-latest-in", library = library.name.as_str());
-        go = go.or(item_row(ui, v, &title, items, false));
+        go = go.or(item_row(
+            ui,
+            v,
+            &title,
+            items,
+            false,
+            prefer_source_selection,
+        ));
     }
     if h.libraries.is_empty() {
         page::empty_state(
@@ -1343,6 +1403,7 @@ fn search_results(
     asked: &str,
     results: &[(&'static str, Vec<CatalogItem>)],
     loading: bool,
+    prefer_source_selection: bool,
 ) -> Option<Go> {
     if let Some(t) = *typed {
         if t.elapsed() >= SEARCH_DELAY {
@@ -1358,7 +1419,14 @@ fn search_results(
     ui.add_space(6.0);
     let mut go = None;
     for (section, items) in results {
-        go = go.or(item_row(ui, v, section, items, false));
+        go = go.or(item_row(
+            ui,
+            v,
+            section,
+            items,
+            false,
+            prefer_source_selection,
+        ));
     }
     if results.is_empty() && !loading {
         page::empty_state(
@@ -1479,6 +1547,16 @@ fn grid_controls(
 
 /// A listing's cards, loading more as their end shows.
 fn grid(ui: &mut egui::Ui, v: &mut View, g: &Grid, loading: bool) -> Option<Go> {
+    grid_with_options(ui, v, g, loading, false)
+}
+
+fn grid_with_options(
+    ui: &mut egui::Ui,
+    v: &mut View,
+    g: &Grid,
+    loading: bool,
+    prefer_source_selection: bool,
+) -> Option<Go> {
     if g.items.is_empty() {
         return None;
     }
@@ -1495,7 +1573,9 @@ fn grid(ui: &mut egui::Ui, v: &mut View, g: &Grid, loading: bool) -> Option<Go> 
     let list = v.settings.list_view;
     page::tiles(ui, list, items.len(), width, |ui, i| {
         let c = item_card(ui, v, &items[i], portrait, list);
-        go = go.take().or_else(|| card_go(c, items, i));
+        go = go
+            .take()
+            .or_else(|| card_go(c, items, i, prefer_source_selection));
     });
     if items.len() < g.total && page::load_more(ui, loading) {
         go = Some(Go::Reload(Load::Grid(g.next_page())));
