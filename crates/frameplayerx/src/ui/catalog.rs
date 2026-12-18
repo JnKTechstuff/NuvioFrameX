@@ -1555,11 +1555,6 @@ fn grid_controls(
 }
 
 /// A listing's cards, loading more as their end shows.
-#[cfg(test)]
-fn grid(ui: &mut egui::Ui, v: &mut View, g: &Grid, loading: bool) -> Option<Go> {
-    grid_with_options(ui, v, g, loading, false)
-}
-
 fn grid_with_options(
     ui: &mut egui::Ui,
     v: &mut View,

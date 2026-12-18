@@ -1075,11 +1075,16 @@ impl Decoder {
         // the hardware flags as broken goes straight to software, as does
         // one it couldn't start with nothing else on it: firmware refusing
         // a session refuses the wrapper's too, which has no fallback.
-        let hw = if native.dec.pictures_broken() || (start && others.is_empty()) {
-            HwDecode::Off
-        } else {
-            native.hw
-        };
+        let startup_exhausted = native
+            .startup
+            .as_ref()
+            .is_some_and(|p| p.len() >= STARTUP_PACKETS);
+        let hw =
+            if native.dec.pictures_broken() || startup_exhausted || (start && others.is_empty()) {
+                HwDecode::Off
+            } else {
+                native.hw
+            };
         // Close the failed device session before opening the next decoder:
         // FFmpeg's V4L2 wrapper needs a session of its own, and the driver
         // refuses one more while Steam holds others, so it went to software.
@@ -1200,6 +1205,17 @@ impl Decoder {
             let Some(n) = self.native.as_mut() else {
                 break;
             };
+            // A device can accept input indefinitely without producing a
+            // picture. Keep the startup packets until software takes over.
+            if n.startup
+                .as_ref()
+                .is_some_and(|p| p.len() >= STARTUP_PACKETS)
+            {
+                self.fall_back(&Error::Unsupported(
+                    "V4L2 produced no startup pictures".into(),
+                ))?;
+                continue;
+            }
             match n.dec.send(pkt) {
                 Ok(accepted) => {
                     if accepted
