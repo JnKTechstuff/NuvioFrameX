@@ -24,6 +24,18 @@ struct Choice {
     stream: AddonStream,
 }
 
+/// Addon results can change order between requests. Keep a selection tied to
+/// its URL and request headers without exposing either in the UI identifier.
+fn stream_id(addon: &str, stream: &AddonStream) -> String {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hash = DefaultHasher::new();
+    stream.url.hash(&mut hash);
+    stream.external_url.hash(&mut hash);
+    stream.yt_id.hash(&mut hash);
+    stream.behavior_hints.proxy_headers.request.hash(&mut hash);
+    format!("{addon}:{:016x}", hash.finish())
+}
+
 #[derive(Serialize, Deserialize)]
 struct WatchIdentity {
     content_id: String,
@@ -113,21 +125,21 @@ impl NuvioSource {
             && let Ok(meta) = self.first_meta("series", &id)
             && let Some(video) = meta.videos.iter().find(|v| v.id == video_id)
         {
-            for (index, stream) in video.streams.iter().cloned().enumerate() {
+            for stream in video.streams.iter().cloned() {
                 choices.push(Choice {
-                    id: format!("embedded:{index}"),
+                    id: stream_id("embedded", &stream),
                     addon: "Nuvio".into(),
                     stream,
                 });
             }
         }
-        for (addon_index, addon) in addons.iter().enumerate() {
+        for addon in addons.iter() {
             let Ok(streams) = addon.streams(content_type, video_id) else {
                 continue;
             };
-            for (stream_index, stream) in streams.into_iter().enumerate() {
+            for stream in streams {
                 choices.push(Choice {
-                    id: format!("{addon_index}:{stream_index}"),
+                    id: stream_id(addon.id(), &stream),
                     addon: addon.name().into(),
                     stream,
                 });
@@ -384,15 +396,22 @@ mod tests {
             _ => resp(403, "", &[]),
         });
         let base = media.base.clone();
+        let requests = std::sync::atomic::AtomicUsize::new(0);
         let addon = TestServer::start(move |req| {
             let body = match req.path() {
                 "/manifest.json" => {
                     serde_json::json!({"id":"test","name":"Test","version":"1","types":["movie"],"resources":["stream","subtitles"]})
                 }
-                "/stream/movie/tt1.json" => serde_json::json!({"streams":[
-                    {"url":format!("{base}/first.mp4"),"behaviorHints":{"proxyHeaders":{"request":{"Referer":"first"}}}},
-                    {"url":format!("{base}/second.mp4"),"behaviorHints":{"proxyHeaders":{"request":{"Referer":"second"}}}}
-                ]}),
+                "/stream/movie/tt1.json" => {
+                    let mut streams = vec![
+                        serde_json::json!({"url":format!("{base}/first.mp4"),"behaviorHints":{"proxyHeaders":{"request":{"Referer":"first"}}}}),
+                        serde_json::json!({"url":format!("{base}/second.mp4"),"behaviorHints":{"proxyHeaders":{"request":{"Referer":"second"}}}}),
+                    ];
+                    if requests.fetch_add(1, std::sync::atomic::Ordering::Relaxed) > 0 {
+                        streams.reverse();
+                    }
+                    serde_json::json!({"streams": streams})
+                }
                 "/subtitles/movie/tt1.json" => {
                     serde_json::json!({"subtitles":[{"url":format!("{base}/sub.srt"),"lang":"eng","headers":{"X-Subtitle":"yes"}}]})
                 }
