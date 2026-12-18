@@ -18,8 +18,7 @@ pub(super) fn kind_icon(kind: SourceKind) -> &'static str {
         SourceKind::WebDav => icons::CLOUD,
         SourceKind::Dlna => icons::BROADCAST,
         SourceKind::DeoVr | SourceKind::HereSphere => icons::VIRTUAL_REALITY,
-        SourceKind::MediaBrowser | SourceKind::Plex => icons::MONITOR_PLAY,
-        SourceKind::Nuvio => icons::MONITOR_PLAY,
+        SourceKind::MediaBrowser | SourceKind::Plex | SourceKind::Nuvio => icons::MONITOR_PLAY,
         SourceKind::Smb | SourceKind::Nfs => icons::SHARE_NETWORK,
         SourceKind::Sftp => icons::TERMINAL_WINDOW,
     }
@@ -1032,13 +1031,13 @@ fn nuvio_form(
     let previous_email = f.username.clone();
     widgets::rows(ui, |r| {
         r.row(tr!("source-name"), None, |ui| {
-            name_field(ui, &mut f.name, "Nuvio")
+            name_field(ui, &mut f.name, "Nuvio");
         });
         r.row("Email", None, |ui| {
-            text_field(ui, &mut f.username, "user@example.com", false)
+            text_field(ui, &mut f.username, "user@example.com", false);
         });
         r.row(tr!("source-password"), None, |ui| {
-            text_field(ui, &mut f.password, "", true)
+            text_field(ui, &mut f.password, "", true);
         });
     });
     if f.username != previous_email {
