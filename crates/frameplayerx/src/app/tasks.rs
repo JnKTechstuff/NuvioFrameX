@@ -1197,11 +1197,8 @@ impl App {
         let Some(source) = p.request.source_id.clone() else {
             return;
         };
-        if let Some(catalog) = self
-            .services
-            .opener
-            .source(&source)
-            .and_then(|s| s.as_catalog())
+        if let Some(src) = self.services.opener.source(&source)
+            && let Some(catalog) = src.as_catalog()
         {
             catalog.set_version(&p.request.location, version.as_deref());
         }
