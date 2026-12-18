@@ -18,6 +18,7 @@ type HistoryKey = (String, String, Option<u32>, Option<u32>);
 
 #[derive(Clone, Default)]
 pub(super) struct SyncState {
+    revision: u64,
     ready: bool,
     last_refresh: Option<Instant>,
     library_cursor: u64,
@@ -26,6 +27,14 @@ pub(super) struct SyncState {
     library: BTreeMap<LibraryKey, Value>,
     history: BTreeMap<HistoryKey, Value>,
     progress: BTreeMap<String, Value>,
+}
+
+impl SyncState {
+    fn publish(&mut self, next: Self) {
+        if self.revision == next.revision {
+            *self = next;
+        }
+    }
 }
 
 fn text<'a>(row: &'a Value, field: &str) -> Result<&'a str> {
@@ -253,7 +262,8 @@ impl NuvioSource {
 
     /// Apply current remote changes. Called only from catalog worker jobs.
     pub(super) fn refresh_sync(&self) -> Result<()> {
-        let mut current = self.sync.lock().unwrap();
+        let _refresh = self.sync_refresh.lock().unwrap();
+        let current = self.sync.lock().unwrap().clone();
         if current.ready
             && current
                 .last_refresh
@@ -266,6 +276,7 @@ impl NuvioSource {
         } else {
             SyncState::default()
         };
+        next.revision = current.revision;
         let profile_id = self.profile_id();
         if !next.ready {
             self.pull_library_snapshot(&mut next, profile_id)?;
@@ -275,7 +286,10 @@ impl NuvioSource {
         self.pull_deltas(&mut next, profile_id)?;
         next.ready = true;
         next.last_refresh = Some(Instant::now());
-        *current = next;
+        let mut current = self.sync.lock().unwrap();
+        // A successful local write during the pull must not be overwritten
+        // by an older snapshot. The next refresh will consume its delta.
+        current.publish(next);
         Ok(())
     }
 
@@ -351,6 +365,7 @@ impl NuvioSource {
 
     pub(super) fn set_saved(&self, content_type: &str, id: &str, row: Option<Value>) {
         let mut state = self.sync.lock().unwrap();
+        state.revision = state.revision.wrapping_add(1);
         let key = (content_type.into(), id.into());
         if let Some(row) = row {
             state.library.insert(key, row);
@@ -368,6 +383,7 @@ impl NuvioSource {
         watched: bool,
     ) {
         let mut state = self.sync.lock().unwrap();
+        state.revision = state.revision.wrapping_add(1);
         let key = (content_type.into(), id.into(), season, episode);
         if watched {
             state.history.insert(
@@ -395,7 +411,9 @@ impl NuvioSource {
             (Some(s), Some(e)) => format!("{id}_s{s}e{e}"),
             _ => id.to_string(),
         };
-        self.sync.lock().unwrap().progress.insert(
+        let mut state = self.sync.lock().unwrap();
+        state.revision = state.revision.wrapping_add(1);
+        state.progress.insert(
             progress_key.clone(),
             json!({
                 "progress_key": progress_key, "content_type": content_type, "content_id": id,
@@ -410,6 +428,20 @@ impl NuvioSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refresh_cannot_overwrite_a_local_write() {
+        let mut state = SyncState::default();
+        let mut snapshot = state.clone();
+        snapshot.ready = true;
+        state.revision += 1;
+        state
+            .library
+            .insert(("movie".into(), "id".into()), json!({}));
+        state.publish(snapshot);
+        assert!(!state.ready);
+        assert!(state.library.contains_key(&("movie".into(), "id".into())));
+    }
 
     #[test]
     fn deltas_apply_in_order_and_remove_exact_episode_identity() {

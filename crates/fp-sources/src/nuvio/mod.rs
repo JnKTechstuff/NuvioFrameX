@@ -197,6 +197,7 @@ pub struct NuvioSource {
     addons: Mutex<Option<Arc<Vec<Addon>>>>,
     selected_versions: Mutex<HashMap<String, String>>,
     sync: Mutex<sync::SyncState>,
+    sync_refresh: Mutex<()>,
     id: String,
     name: String,
 }
@@ -216,6 +217,7 @@ impl NuvioSource {
             addons: Mutex::new(None),
             selected_versions: Mutex::new(HashMap::new()),
             sync: Mutex::new(sync::SyncState::default()),
+            sync_refresh: Mutex::new(()),
             id: config.id.clone(),
             name: config.name.clone(),
         }
