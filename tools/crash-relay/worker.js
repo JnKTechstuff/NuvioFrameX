@@ -90,21 +90,40 @@ export default {
 // check.
 const RELEASES_TTL = 300;
 const DOWNLOADS_TTL = 1800;
+const DOWNLOADS_STALE_TTL = 7 * 86400;
+// Well inside Shields.io's 3.5 s endpoint timeout.
+const BADGE_TIMEOUT_MS = 2200;
 const MAX_RELEASE_PAGES = 20;
 const RELEASE_ZIP = /^frameplayerx-.+-aarch64\.zip$/;
+// Used only when a cold edge has nothing cached yet and GitHub is unreachable
+// or over limit, so the README badge never shows "inaccessible".
+let lastDownloads = 6811;
 
-function githubHeaders(env) {
-  const headers = {
+// Cloudflare's addresses are shared, so without a token GitHub's 60/hour IP
+// limit is soon spent. Any fine-grained GitHub token can read public
+// repositories at 5,000/hour, so GITHUB_TOKEN backs up RELEASES_TOKEN; if a
+// token is ever rejected, retry once without it.
+async function githubFetch(url, env, signal) {
+  const base = {
     Accept: "application/vnd.github+json",
     "User-Agent": "frameplayerx-website",
     "X-GitHub-Api-Version": "2022-11-28",
   };
-  // Cloudflare's addresses are shared, so without a token GitHub's limit
-  // there would soon be spent too.
-  if (env.RELEASES_TOKEN) {
-    headers.Authorization = `Bearer ${env.RELEASES_TOKEN}`;
+  const token = env.RELEASES_TOKEN || env.GITHUB_TOKEN;
+  if (!token) {
+    return fetch(url, { headers: base, signal });
   }
-  return headers;
+  const reply = await fetch(url, {
+    headers: { ...base, Authorization: `Bearer ${token}` },
+    signal,
+  });
+  if (
+    (reply.status === 401 || reply.status === 403) &&
+    reply.headers.get("x-ratelimit-remaining") !== "0"
+  ) {
+    return fetch(url, { headers: base, signal });
+  }
+  return reply;
 }
 
 // GitHub's list of RELEASES_REPO's recent releases, cut to what the update
@@ -117,9 +136,9 @@ async function releases(request, env, ctx) {
   if (kept) {
     return kept;
   }
-  const reply = await fetch(
+  const reply = await githubFetch(
     `https://api.github.com/repos/${env.RELEASES_REPO}/releases?per_page=10`,
-    { headers: githubHeaders(env) },
+    env,
   );
   if (!reply.ok) {
     return new Response(`GitHub answered ${reply.status}`, { status: 502 });
@@ -147,45 +166,96 @@ function compactCount(n) {
   return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
 }
 
+function badgeResponse(count, ttl) {
+  return Response.json(
+    {
+      schemaVersion: 1,
+      label: "downloads",
+      message: compactCount(count),
+      color: "#E8604C",
+    },
+    { headers: { "Cache-Control": `public, max-age=${ttl}` } },
+  );
+}
+
+async function fetchDownloadTotal(env, signal) {
+  let total = 0;
+  for (let start = 1; start <= MAX_RELEASE_PAGES; start += 2) {
+    const pages = [start];
+    if (start + 1 <= MAX_RELEASE_PAGES) pages.push(start + 1);
+    const replies = await Promise.all(
+      pages.map((page) =>
+        githubFetch(
+          `https://api.github.com/repos/${env.RELEASES_REPO}/releases?per_page=100&page=${page}`,
+          env,
+          signal,
+        ),
+      ),
+    );
+    let done = false;
+    for (const reply of replies) {
+      if (!reply.ok) {
+        throw new Error(`GitHub answered ${reply.status}`);
+      }
+      const list = await reply.json();
+      for (const r of list) {
+        if (r.draft) continue;
+        for (const a of r.assets ?? []) {
+          if (RELEASE_ZIP.test(a.name)) {
+            total += a.download_count ?? 0;
+          }
+        }
+      }
+      if (list.length < 100) done = true;
+    }
+    if (done) break;
+  }
+  return total;
+}
+
+async function storeDownloads(key, count) {
+  await caches.default.put(
+    key,
+    Response.json(
+      { count, fetchedAt: Date.now() },
+      { headers: { "Cache-Control": `public, max-age=${DOWNLOADS_STALE_TTL}` } },
+    ),
+  );
+}
+
+async function refreshDownloads(key, env) {
+  try {
+    const count = await fetchDownloadTotal(env);
+    lastDownloads = count;
+    await storeDownloads(key, count);
+  } catch (error) {
+    console.error(`Could not refresh download total: ${error.message}`);
+  }
+}
+
 // Every installer and in-app update downloads frameplayerx-<version>-aarch64.zip,
 // whereas manifest.json(.sig) is fetched on every update check. Sum only that
 // zip across all pages of published releases for the README's Shields badge.
 async function downloadsBadge(request, env, ctx) {
-  const key = new Request(new URL("/updates/downloads-badge", request.url));
+  const key = new Request(new URL("/updates/downloads-count", request.url));
   const kept = await caches.default.match(key);
   if (kept) {
-    return kept;
-  }
-  const headers = githubHeaders(env);
-  let total = 0;
-  for (let page = 1; page <= MAX_RELEASE_PAGES; page++) {
-    const reply = await fetch(
-      `https://api.github.com/repos/${env.RELEASES_REPO}/releases?per_page=100&page=${page}`,
-      { headers },
-    );
-    if (!reply.ok) {
-      return new Response(`GitHub answered ${reply.status}`, { status: 502 });
-    }
-    const list = await reply.json();
-    for (const r of list) {
-      if (r.draft) continue;
-      for (const a of r.assets ?? []) {
-        if (RELEASE_ZIP.test(a.name)) {
-          total += a.download_count ?? 0;
-        }
+    const { count, fetchedAt } = await kept.json();
+    if (typeof count === "number") {
+      lastDownloads = Math.max(lastDownloads, count);
+      if (Date.now() - (fetchedAt ?? 0) >= DOWNLOADS_TTL * 1000) {
+        ctx.waitUntil(refreshDownloads(key, env));
       }
+      return badgeResponse(count, DOWNLOADS_TTL);
     }
-    if (list.length < 100) break;
   }
-  const response = Response.json(
-    {
-      schemaVersion: 1,
-      label: "downloads",
-      message: compactCount(total),
-      color: "#E8604C",
-    },
-    { headers: { "Cache-Control": `public, max-age=${DOWNLOADS_TTL}` } },
-  );
-  ctx.waitUntil(caches.default.put(key, response.clone()));
-  return response;
+  try {
+    const count = await fetchDownloadTotal(env, AbortSignal.timeout(BADGE_TIMEOUT_MS));
+    lastDownloads = count;
+    ctx.waitUntil(storeDownloads(key, count));
+    return badgeResponse(count, DOWNLOADS_TTL);
+  } catch {
+    ctx.waitUntil(refreshDownloads(key, env));
+    return badgeResponse(lastDownloads, RELEASES_TTL);
+  }
 }
