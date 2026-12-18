@@ -5,7 +5,7 @@
 # FramePlayerX
 
 [![Stars](https://img.shields.io/github/stars/remotesojourner/frameplayerx?style=for-the-badge&label=stars&color=D6A102)](https://github.com/remotesojourner/frameplayerx/stargazers)
-[![Downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fframeplayerx.org.uk%2Fupdates%2Fdownloads-badge&style=for-the-badge)](https://github.com/remotesojourner/frameplayerx/releases)
+[![Downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fframeplayerx.org.uk%2Fupdates%2Fdownloads-badge&style=for-the-badge&cacheSeconds=1800)](https://github.com/remotesojourner/frameplayerx/releases)
 [![Latest Release](https://img.shields.io/github/v/release/remotesojourner/frameplayerx?sort=semver&style=for-the-badge&label=release&color=5DA3A6)](https://github.com/remotesojourner/frameplayerx/releases/latest)
 [![Latest Beta](https://img.shields.io/github/v/release/remotesojourner/frameplayerx?include_prereleases&sort=date&style=for-the-badge&label=beta&color=8B6BB7)](https://github.com/remotesojourner/frameplayerx/releases)
 [![Build](https://img.shields.io/github/actions/workflow/status/remotesojourner/frameplayerx/ci.yml?branch=main&event=push&style=for-the-badge&label=build)](https://github.com/remotesojourner/frameplayerx/actions/workflows/ci.yml)

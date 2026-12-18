@@ -956,10 +956,13 @@ handles `POST /report`, answers `GET /updates/releases` (update checks' copy
 of GitHub's release list for `RELEASES_REPO`), and answers
 `GET /updates/downloads-badge` (the total downloads of
 `frameplayerx-<version>-aarch64.zip` across all releases, for the README's
-badge). It keeps the release list for 5 minutes and the download total for
-30 minutes in each of Cloudflare's data centres, so all players together ask
-GitHub a few times an hour. Cloudflare's addresses are shared, so it asks
-with a token: once, make a fine-grained GitHub token with **Public
+badge). It keeps the release list for 5 minutes and refreshes the download
+total in the background after 30 minutes (keeping the last total for up to a
+week so the badge never waits on GitHub or shows an error) in each of
+Cloudflare's data centres. Cloudflare's addresses are shared, so it asks with
+`RELEASES_TOKEN`, falling back to `GITHUB_TOKEN` (any fine-grained GitHub
+token can read public repositories at 5,000 requests an hour): to use a
+separate token, make a fine-grained GitHub token with **Public
 repositories (read-only)** access and no permissions, and from the
 repository root run
 `npx --yes wrangler@4.161.0 secret put RELEASES_TOKEN --config tools/crash-relay/wrangler.toml`.
