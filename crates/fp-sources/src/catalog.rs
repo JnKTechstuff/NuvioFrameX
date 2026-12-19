@@ -81,6 +81,8 @@ pub struct CatalogItem {
     pub studios: Vec<String>,
     /// Cast and crew as (name, role), actors first (details only).
     pub people: Vec<(String, String)>,
+    /// Cast portraits and character names when the source provides them.
+    pub cast_members: Vec<CatalogCastMember>,
     /// Link to a trailer supplied by the catalog, when available.
     pub trailer_url: Option<String>,
     /// Additional details supplied by the source, as label and value.
@@ -132,6 +134,13 @@ pub struct CatalogItem {
     /// Whether the server lets this video be downloaded to the headset
     /// (never a series, a season or a folder).
     pub can_download: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CatalogCastMember {
+    pub name: String,
+    pub character: Option<String>,
+    pub photo: Option<String>,
 }
 
 /// One version of a film or video: a media source of the item.

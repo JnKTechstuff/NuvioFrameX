@@ -7,8 +7,8 @@ use serde_json::Value;
 
 use super::{Addon, AddonCatalog, AddonMeta, AddonVideo, NuvioSource};
 use crate::catalog::{
-    Catalog, CatalogCapabilities, CatalogFacets, CatalogHome, CatalogItem, CatalogKind,
-    CatalogPage, CatalogQuery,
+    Catalog, CatalogCapabilities, CatalogCastMember, CatalogFacets, CatalogHome, CatalogItem,
+    CatalogKind, CatalogPage, CatalogQuery,
 };
 use crate::error::{Error, Result};
 use crate::location;
@@ -117,6 +117,44 @@ fn people(meta: &AddonMeta) -> Vec<(String, String)> {
         }
     }
     people
+}
+
+fn cast_members(meta: &AddonMeta) -> Vec<CatalogCastMember> {
+    let mut members = Vec::new();
+    for source in [
+        meta.app_extras.as_ref().and_then(|v| v.get("cast")),
+        meta.cast.as_ref(),
+    ] {
+        let Some(Value::Array(cast)) = source else {
+            continue;
+        };
+        for person in cast {
+            let (name, character, photo) = match person {
+                Value::String(name) => (name.as_str(), None, None),
+                Value::Object(fields) => {
+                    let Some(name) = fields.get("name").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    (
+                        name,
+                        fields.get("character").and_then(Value::as_str),
+                        fields.get("photo").and_then(Value::as_str),
+                    )
+                }
+                _ => continue,
+            };
+            if name.trim().is_empty() || members.iter().any(|p: &CatalogCastMember| p.name == name)
+            {
+                continue;
+            }
+            members.push(CatalogCastMember {
+                name: name.to_owned(),
+                character: character.map(str::to_owned),
+                photo: photo.map(str::to_owned),
+            });
+        }
+    }
+    members
 }
 
 fn trailer_url(meta: &AddonMeta) -> Option<String> {
@@ -288,6 +326,7 @@ impl NuvioSource {
                 .map(|n| n as f32),
             genres: meta.genres.clone(),
             people: people(meta),
+            cast_members: cast_members(meta),
             trailer_url: trailer_url(meta),
             details: details(meta),
             links: links(meta),

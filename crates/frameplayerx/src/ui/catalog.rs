@@ -2214,21 +2214,25 @@ fn details(
         .people
         .iter()
         .partition(|(_, role)| !matches!(role.as_str(), "Director" | "Writer" | "Producer"));
-    line(
-        ui,
-        tr!("jf-cast"),
-        cast.iter()
-            .take(12)
-            .map(|(n, r)| {
-                if r.is_empty() || r == "Actor" {
-                    n.clone()
-                } else {
-                    format!("{n} ({r})")
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(",  "),
-    );
+    if nuvio && !item.cast_members.is_empty() {
+        nuvio_cast(ui, v, &item.cast_members);
+    } else {
+        line(
+            ui,
+            tr!("jf-cast"),
+            cast.iter()
+                .take(12)
+                .map(|(n, r)| {
+                    if r.is_empty() || r == "Actor" {
+                        n.clone()
+                    } else {
+                        format!("{n} ({r})")
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(",  "),
+        );
+    }
     line(
         ui,
         tr!("jf-crew"),
@@ -2261,6 +2265,30 @@ fn details(
     }
     ui.add_space(20.0);
     go
+}
+
+fn nuvio_cast(ui: &mut egui::Ui, v: &mut View, cast: &[fp_sources::CatalogCastMember]) {
+    widgets::section_label(ui, tr!("jf-cast"));
+    let show = |ui: &mut egui::Ui, members: &[fp_sources::CatalogCastMember], v: &mut View| {
+        ui.horizontal_wrapped(|ui| {
+            for member in members {
+                ui.group(|ui| {
+                    ui.set_width(145.0);
+                    let (rect, _) = ui.allocate_exact_size(Vec2::new(145.0, 96.0), Sense::hover());
+                    page::picture(ui, v.thumbs, member.photo.as_deref(), rect, 8, icons::USER);
+                    ui.label(&member.name);
+                    if let Some(character) = &member.character {
+                        ui.label(RichText::new(format!("as {character}")).color(theme::TEXT_2));
+                    }
+                });
+            }
+        });
+    };
+    show(ui, &cast[..cast.len().min(5)], v);
+    if cast.len() > 5 {
+        ui.collapsing("View all cast", |ui| show(ui, &cast[5..], v));
+    }
+    ui.add_space(14.0);
 }
 
 fn nuvio_details_hero(

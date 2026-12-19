@@ -392,7 +392,8 @@ mod tests {
                 "/meta/series/show.json" => serde_json::json!({"meta": {
                     "id":"show", "type":"series", "name":"Show",
                     "cast":["Alex Actor"], "director":"Dana Director",
-                    "app_extras":{"writers":[{"name":"Wren Writer"}]},
+                    "app_extras":{"cast":[{"name":"Alex Actor","character":"Guide","photo":"https://example.test/alex.jpg"}],
+                                  "writers":[{"name":"Wren Writer"}]},
                     "trailers":[{"source":"abc123DEF_0","type":"Trailer"}],
                     "released":"2024-03-12", "country":"US", "language":"en",
                     "status":"Continuing",
@@ -447,6 +448,11 @@ mod tests {
             details
                 .people
                 .contains(&("Wren Writer".into(), "Writer".into()))
+        );
+        assert_eq!(details.cast_members[0].character.as_deref(), Some("Guide"));
+        assert_eq!(
+            details.cast_members[0].photo.as_deref(),
+            Some("https://example.test/alex.jpg")
         );
         assert_eq!(
             details.trailer_url.as_deref(),

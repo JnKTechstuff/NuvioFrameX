@@ -476,6 +476,7 @@ pub(crate) fn parse_item(v: &Value, base: &str) -> Option<MbItem> {
             .filter_map(|s| text(s, "Name").or_else(|| s.as_str().map(str::to_string)))
             .collect(),
         people: people.into_iter().map(|(_, n, r)| (n, r)).collect(),
+        cast_members: Vec::new(),
         trailer_url: None,
         details: Vec::new(),
         links: Vec::new(),
