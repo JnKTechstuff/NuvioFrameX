@@ -77,6 +77,8 @@ pub enum Body {
     },
     /// A film, episode or video.
     Item { item: Box<CatalogItem> },
+    /// Stream choices shown after Play on Nuvio details.
+    SourceChoices { item: Box<CatalogItem> },
     /// The server's Folders library, in the folder browser other sources
     /// get: `name` is the library's.
     Folders { name: String, browse: Box<Browse> },
@@ -525,7 +527,7 @@ impl CatalogView {
                 *next_up = n;
             }
             (Body::Series { episodes, .. }, Loaded::Episodes(es)) => *episodes = es,
-            (Body::Item { item }, Loaded::Item(i)) => *item = i,
+            (Body::Item { item } | Body::SourceChoices { item }, Loaded::Item(i)) => *item = i,
             _ => {}
         }
     }
@@ -564,7 +566,7 @@ impl CatalogView {
                 id: series.id.clone(),
                 season: season.clone(),
             },
-            Body::Item { item } => Load::Item {
+            Body::Item { item } | Body::SourceChoices { item } => Load::Item {
                 id: item.id.clone(),
             },
             // Its folder is listed again as any source's is.
@@ -645,7 +647,7 @@ impl CatalogView {
                         set(n);
                     }
                 }
-                Body::Item { item } => set(item),
+                Body::Item { item } | Body::SourceChoices { item } => set(item),
                 _ => {}
             }
         }
@@ -733,7 +735,7 @@ impl CatalogView {
                 }
                 true
             }
-            Body::Item { item } => {
+            Body::Item { item } | Body::SourceChoices { item } => {
                 if matches(item) {
                     push_thumbs(item, &mut forgotten);
                     false
@@ -754,6 +756,7 @@ enum Go {
     Play(CatalogItem, bool),
     /// Play a Nuvio stream chosen from the source list.
     PlayStream(CatalogItem, String),
+    Sources(CatalogItem),
     /// These in turn: the page's Play all.
     PlayAll(Vec<CatalogItem>),
     /// The first [`PLAY_ALL_LIMIT`] of this listing, fetched first: a grid's
@@ -792,17 +795,11 @@ pub fn page(
         .source(source)
         .and_then(|src| src.as_catalog().map(Catalog::capabilities))
         .unwrap_or_default();
-    let prefer_source_selection = v.services.opener.source(source).is_some_and(|src| {
-        src.kind() == fp_sources::SourceKind::Nuvio
-            && !v
-                .services
-                .source_config(source)
-                .and_then(|c| match c {
-                    fp_sources::SourceConfig::Nuvio(c) => Some(c.skip_source_selection),
-                    _ => None,
-                })
-                .unwrap_or(false)
-    });
+    let prefer_source_selection = v
+        .services
+        .opener
+        .source(source)
+        .is_some_and(|src| src.kind() == fp_sources::SourceKind::Nuvio);
     let Some(p) = j.pages.last_mut() else {
         return Some(page::Go::Back);
     };
@@ -922,6 +919,7 @@ pub fn page(
                 prefer_source_selection,
             ),
             Body::Item { item } => details(ui, v, source, item, caps),
+            Body::SourceChoices { item } => source_choices(ui, item, loading),
             // Drawn by the folder browser before this.
             Body::Folders { .. } => None,
         };
@@ -965,6 +963,22 @@ fn follow(v: &mut View, source: &str, j: &mut CatalogView, go: Go) {
                 version: Some(version),
             });
             v.actions.push(Action::Open(request(source, &item, false)));
+        }
+        Go::Sources(item) => {
+            let seq = v.state.next_seq();
+            ask(
+                v,
+                seq,
+                Load::Item {
+                    id: item.id.clone(),
+                },
+            );
+            j.open(
+                seq,
+                Body::SourceChoices {
+                    item: Box::new(item),
+                },
+            );
         }
         Go::PlayAll(items) => {
             let reqs = items
@@ -1133,6 +1147,7 @@ pub fn page_name(p: &Page) -> String {
         Body::Grid(g) => g.title.clone(),
         Body::Series { series, .. } => series.name.clone(),
         Body::Item { item } => item.name.clone(),
+        Body::SourceChoices { .. } => "Choose source".into(),
         Body::Folders { name, .. } => name.clone(),
     }
 }
@@ -1144,7 +1159,7 @@ fn has_content(body: &Body) -> bool {
         Body::Search { results, .. } => !results.is_empty(),
         Body::Grid(g) => !g.items.is_empty(),
         Body::Series { episodes, .. } => !episodes.is_empty(),
-        Body::Item { .. } => true,
+        Body::Item { .. } | Body::SourceChoices { .. } => true,
         Body::Folders { browse, .. } => !browse.entries.is_empty(),
     }
 }
@@ -2076,13 +2091,14 @@ fn details(
             } else {
                 tr!("player-play").to_string()
             };
-            if !select_source
-                && widgets::button(ui, Some(icons::PLAY), &label, Kind::Primary).clicked()
-            {
-                go = Some(Go::Play(item.clone(), false));
+            if widgets::button(ui, Some(icons::PLAY), &label, Kind::Primary).clicked() {
+                go = Some(if select_source {
+                    Go::Sources(item.clone())
+                } else {
+                    Go::Play(item.clone(), false)
+                });
             }
             if resume
-                && !select_source
                 && widgets::button(
                     ui,
                     Some(icons::ARROW_COUNTER_CLOCKWISE),
@@ -2091,7 +2107,11 @@ fn details(
                 )
                 .clicked()
             {
-                go = Some(Go::Play(item.clone(), true));
+                go = Some(if select_source {
+                    Go::Sources(item.clone())
+                } else {
+                    Go::Play(item.clone(), true)
+                });
             }
         });
         if matches!(
@@ -2147,27 +2167,7 @@ fn details(
     });
     ui.add_space(20.0);
     ui.set_max_width(1100.0);
-    if select_source && item.versions.is_empty() {
-        ui.label("No playback sources available");
-        ui.add_space(14.0);
-    }
-    if nuvio && !item.versions.is_empty() {
-        widgets::section_label(ui, "Sources");
-        ui.add_space(8.0);
-        for version in &item.versions {
-            if ui
-                .add_sized(
-                    [ui.available_width(), 48.0],
-                    egui::Button::new(version.label()),
-                )
-                .clicked()
-            {
-                go = Some(Go::PlayStream(item.clone(), version.id.clone()));
-            }
-            ui.add_space(6.0);
-        }
-        ui.add_space(8.0);
-    } else if item.versions.len() > 1 {
+    if !nuvio && item.versions.len() > 1 {
         if let Some(version) = version_chips(ui, item) {
             item.version = version.clone();
             go = Some(Go::Version(item.location.clone(), version));
@@ -2242,6 +2242,41 @@ fn details(
     }
     ui.add_space(20.0);
     go
+}
+
+fn source_choices(ui: &mut egui::Ui, item: &CatalogItem, loading: bool) -> Option<Go> {
+    widgets::title_line(
+        ui,
+        &item.name,
+        theme::font(Weight::Bold, 36.0),
+        Color32::WHITE,
+        ui.available_width(),
+    );
+    ui.add_space(12.0);
+    widgets::section_label(ui, "Choose a source");
+    ui.add_space(12.0);
+    if item.versions.is_empty() {
+        ui.label(if loading {
+            "Loading sources…"
+        } else {
+            "No playback sources available"
+        });
+        return None;
+    }
+    let mut selected = None;
+    for version in &item.versions {
+        if ui
+            .add_sized(
+                [ui.available_width().min(1100.0), 54.0],
+                egui::Button::new(version.label()),
+            )
+            .clicked()
+        {
+            selected = Some(Go::PlayStream(item.clone(), version.id.clone()));
+        }
+        ui.add_space(8.0);
+    }
+    selected
 }
 
 /// The versions the server keeps of a film or video (4K and 1080p, a
