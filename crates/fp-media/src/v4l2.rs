@@ -2487,9 +2487,11 @@ mod linux {
             // CAPTURE. Four bitstream buffers still keep packet submission
             // pipelined while leaving room for the driver's minimum capture
             // pool.
-            (u64::from(self.stream_size.0) * u64::from(self.stream_size.1) >= 20_000_000)
-                .then_some(4)
-                .unwrap_or(OUTPUT_BUFFERS)
+            if u64::from(self.stream_size.0) * u64::from(self.stream_size.1) >= 20_000_000 {
+                4
+            } else {
+                OUTPUT_BUFFERS
+            }
         }
 
         fn request_output(&self) -> std::io::Result<u32> {
