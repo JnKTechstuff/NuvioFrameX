@@ -111,6 +111,16 @@ impl App {
         }
 
         if let Some(target) = self.keyboard_target() {
+            if !events.is_empty() {
+                log::info!(
+                    "keyboard input routed: target_panel={}, events={}, system_keyboard={}, floating_keyboard={}, keyboard_anyway={}",
+                    target,
+                    events.len(),
+                    self.ui.km_status.keyboard,
+                    self.floating_keyboard_wanted(),
+                    self.ui.keyboard_anyway
+                );
+            }
             self.km_controls.clear();
             let mut rest = Vec::new();
             for ev in events {
@@ -164,6 +174,12 @@ impl App {
             return;
         }
 
+        if !events.is_empty() {
+            log::debug!(
+                "keyboard input not routed: no visible focused text field; events={}",
+                events.len()
+            );
+        }
         let playing = self.playback.is_some();
         if !playing && self.panels[MAIN].visible {
             for ev in events {

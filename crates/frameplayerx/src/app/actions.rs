@@ -12,7 +12,15 @@ impl App {
                 self.open_with_preshow(req);
             }
             Action::OpenTrailer(url) => {
-                let location = preshow::resolve_url(&url).unwrap_or(url);
+                log::info!("trailer preview requested: url={url}");
+                let Some(location) = preshow::resolve_url(&url) else {
+                    log::error!(
+                        "trailer preview resolve failed; refusing to pass YouTube watch URL to ffmpeg: {url}"
+                    );
+                    self.ui.toast("Trailer could not be resolved for playback");
+                    return;
+                };
+                log::info!("trailer preview resolved: source={url} playable={location}");
                 let req = OpenRequest {
                     location,
                     title: Some("Trailer preview".into()),
@@ -423,6 +431,14 @@ impl App {
 
     fn open_with_preshow(&mut self, req: OpenRequest) {
         let count = req.pre_show_count;
+        log::info!(
+            "cinema pre-show requested: title={:?}, location={}, count={}, source={:?}, already_preshow={}",
+            req.title,
+            req.location,
+            count,
+            req.source_id,
+            req.pre_show
+        );
         let urls = preshow::trailers_with_count(&self.settings, count);
         log::info!(
             "cinema pre-show: opening title={:?}, requested={}, resolved={}, already_preshow={}",
@@ -432,6 +448,12 @@ impl App {
             req.pre_show
         );
         if req.pre_show || count == 0 || urls.is_empty() {
+            log::warn!(
+                "cinema pre-show bypassed: already_preshow={}, count={}, resolved_urls={}",
+                req.pre_show,
+                count,
+                urls.len()
+            );
             let mut req = req;
             if count > 0 {
                 req.start_at = Some(0.0);

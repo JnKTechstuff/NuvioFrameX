@@ -22,6 +22,12 @@ static CACHE: OnceLock<Mutex<Option<CachedTrailers>>> = OnceLock::new();
 
 pub(crate) fn trailers_with_count(settings: &Settings, count: u8) -> Vec<String> {
     let key = settings.tmdb_api_key.trim();
+    log::info!(
+        "cinema pre-show discovery: requested_count={}, tmdb_key_configured={}, key_length={}",
+        count,
+        !key.is_empty(),
+        key.len()
+    );
     if key.is_empty() || count == 0 {
         log::warn!("cinema pre-show: no TMDb key or trailer count (count={count})");
         return Vec::new();
@@ -39,29 +45,56 @@ pub(crate) fn trailers_with_count(settings: &Settings, count: u8) -> Vec<String>
     }
     let http = HttpClient::new(HttpOptions::default(), None);
     let upcoming = format!("{TMDB}/movie/upcoming?api_key={key}&language=en-US&region=US&page=1");
-    let Ok(body) = http.get_bytes(&upcoming, 2 << 20) else {
-        log::warn!("cinema pre-show: TMDb upcoming request failed");
-        return Vec::new();
+    let body = match http.get_bytes(&upcoming, 2 << 20) {
+        Ok(body) => body,
+        Err(error) => {
+            log::warn!("cinema pre-show: TMDb upcoming request failed: {error}");
+            return Vec::new();
+        }
     };
+    log::debug!(
+        "cinema pre-show: TMDb upcoming response bytes={}",
+        body.len()
+    );
     let Ok(json) = serde_json::from_slice::<Value>(&body) else {
         log::warn!("cinema pre-show: invalid TMDb response");
         return Vec::new();
     };
     let Some(results) = json.get("results").and_then(Value::as_array) else {
+        log::warn!("cinema pre-show: TMDb response has no results array");
         return Vec::new();
     };
+    log::info!(
+        "cinema pre-show: TMDb returned {} upcoming entries",
+        results.len()
+    );
     let today = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |duration| duration.as_secs() as i64)
         .div_euclid(86_400);
-    let urls: Vec<String> = results
+    let candidates = results
         .iter()
         .filter(|movie| release_within_next_two_months(movie, today))
-        .filter_map(|movie| movie.get("id").and_then(Value::as_u64))
+        .filter_map(|movie| {
+            let id = movie.get("id").and_then(Value::as_u64)?;
+            let title = movie
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or("<untitled>");
+            log::debug!("cinema pre-show candidate: id={id}, title={title}");
+            Some(id)
+        })
         .take(12)
-        .filter_map(|id| trailer_for(&http, key, id))
-        .take(usize::from(count))
-        .collect();
+        .collect::<Vec<_>>();
+    let mut urls = Vec::new();
+    for id in candidates {
+        if let Some(url) = trailer_for(&http, key, id) {
+            urls.push(url);
+            if urls.len() == usize::from(count) {
+                break;
+            }
+        }
+    }
     log::info!(
         "cinema pre-show: requested={count}, resolved={}",
         urls.len()
@@ -88,6 +121,7 @@ pub(crate) fn resolve_url(url: &str) -> Option<String> {
         .split(['&', '?', '#', '/'])
         .next()
         .filter(|id| !id.is_empty())?;
+    log::debug!("YouTube URL parse: input={url}, video_id={id}");
     let http = HttpClient::new(HttpOptions::default(), None);
     let resolved = resolve_youtube(&http, id);
     if resolved.is_none() {
@@ -117,9 +151,19 @@ fn release_within_next_two_months(movie: &Value, today: i64) -> bool {
 
 fn trailer_for(http: &HttpClient, key: &str, id: u64) -> Option<String> {
     let url = format!("{TMDB}/movie/{id}/videos?api_key={key}&language=en-US");
-    let body = http.get_bytes(&url, 512 << 10).ok()?;
+    let body = match http.get_bytes(&url, 512 << 10) {
+        Ok(body) => body,
+        Err(error) => {
+            log::warn!("cinema pre-show: TMDb videos request failed for movie {id}: {error}");
+            return None;
+        }
+    };
     let json: Value = serde_json::from_slice(&body).ok()?;
     let videos = json.get("results")?.as_array()?;
+    log::debug!(
+        "cinema pre-show: movie {id} returned {} video entries",
+        videos.len()
+    );
     let candidate = videos.iter().find(|video| {
         video.get("site").and_then(Value::as_str) == Some("YouTube")
             && matches!(
@@ -128,6 +172,7 @@ fn trailer_for(http: &HttpClient, key: &str, id: u64) -> Option<String> {
             )
     })?;
     let id = candidate.get("key")?.as_str()?;
+    log::debug!("cinema pre-show: resolving YouTube trailer id={id} for movie={id}");
     let resolved = resolve_youtube(http, id);
     if resolved.is_none() {
         log::warn!("cinema pre-show: TMDb trailer {id} has no playable YouTube stream");
@@ -137,9 +182,30 @@ fn trailer_for(http: &HttpClient, key: &str, id: u64) -> Option<String> {
 
 fn resolve_youtube(http: &HttpClient, id: &str) -> Option<String> {
     let watch = format!("{YOUTUBE}/watch?v={id}");
-    let page = http.get_text(&watch).ok()?;
+    let page = match http.get_text(&watch) {
+        Ok(page) => page,
+        Err(error) => {
+            log::warn!("YouTube watch request failed: id={id}, error={error}");
+            return None;
+        }
+    };
+    log::debug!("YouTube watch response: id={id}, bytes={}", page.len());
     let marker = r#""INNERTUBE_API_KEY":""#;
-    let key = page.split(marker).nth(1)?.split('"').next()?;
+    let Some(key) = page
+        .split(marker)
+        .nth(1)
+        .and_then(|part| part.split('"').next())
+    else {
+        log::warn!(
+            "YouTube watch page missing INNERTUBE_API_KEY: id={id}, marker_present={}",
+            page.contains("INNERTUBE_API_KEY")
+        );
+        return None;
+    };
+    log::debug!(
+        "YouTube player API key found: id={id}, key_length={}",
+        key.len()
+    );
     let endpoint = format!("{YOUTUBE}/youtubei/v1/player?key={key}&prettyPrint=false");
     let request = serde_json::json!({
         "videoId": id,
@@ -151,16 +217,31 @@ fn resolve_youtube(http: &HttpClient, id: &str) -> Option<String> {
         }}
     });
     let bytes = serde_json::to_vec(&request).ok()?;
-    let reply = http
-        .request(
-            "POST",
-            &endpoint,
-            &[("Content-Type", "application/json")],
-            Some(&bytes),
-            4 << 20,
-        )
-        .ok()?;
+    let reply = match http.request(
+        "POST",
+        &endpoint,
+        &[("Content-Type", "application/json")],
+        Some(&bytes),
+        4 << 20,
+    ) {
+        Ok(reply) => reply,
+        Err(error) => {
+            log::warn!("YouTube player API request failed: id={id}, error={error}");
+            return None;
+        }
+    };
+    log::debug!(
+        "YouTube player response: id={id}, status={}, bytes={}",
+        reply.status,
+        reply.body.len()
+    );
     let json: Value = serde_json::from_slice(&reply.body).ok()?;
+    if let Some(reason) = json
+        .pointer("/playabilityStatus/reason")
+        .and_then(Value::as_str)
+    {
+        log::warn!("YouTube playback not playable: id={id}, reason={reason}");
+    }
     // Prefer a muxed progressive MP4 and explicitly choose the highest
     // resolution/bitrate available.  This avoids leaving quality selection to
     // the network-adaptive HLS playlist, which can start a trailer at 360p.
@@ -186,12 +267,20 @@ fn resolve_youtube(http: &HttpClient, id: &str) -> Option<String> {
         })
         .map(|(_, url)| url);
 
+    if best.is_some() {
+        log::info!("YouTube resolved progressive MP4: id={id}");
+    } else {
+        log::warn!("YouTube has no progressive MP4 formats: id={id}");
+    }
     best.or_else(|| {
         // If YouTube does not expose a muxed MP4, retain the adaptive HLS
         // playlist as a fallback; the player can still negotiate a playable
         // stream rather than failing the entire pre-show.
         json.pointer("/streamingData/hlsManifestUrl")
             .and_then(Value::as_str)
-            .map(str::to_owned)
+            .map(|url| {
+                log::info!("YouTube resolved HLS manifest: id={id}");
+                url.to_owned()
+            })
     })
 }
