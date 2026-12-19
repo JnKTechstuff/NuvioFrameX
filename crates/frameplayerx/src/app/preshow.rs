@@ -322,7 +322,7 @@ fn ytdlp_stream(id: &str) -> Option<String> {
         log::debug!("Bundled trailer resolver is unavailable");
         return None;
     }
-    let deno = exe.with_file_name("deno");
+    let qjs = exe.with_file_name("qjs");
     let mut command = std::process::Command::new("timeout");
     command.arg("60s").arg(&exe).args([
         "--ignore-config",
@@ -337,10 +337,11 @@ fn ytdlp_stream(id: &str) -> Option<String> {
         "--format",
         "best[ext=mp4][vcodec!=none][acodec!=none]/best[vcodec!=none][acodec!=none]",
     ]);
-    if deno.is_file() {
+    if qjs.is_file() {
         command
+            .arg("--no-js-runtimes")
             .arg("--js-runtimes")
-            .arg(format!("deno:{}", deno.display()));
+            .arg(format!("quickjs:{}", qjs.display()));
     }
     let output = command
         .arg("--")
