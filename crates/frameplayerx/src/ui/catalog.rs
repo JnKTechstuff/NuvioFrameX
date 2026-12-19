@@ -2714,7 +2714,7 @@ fn source_choices(
         );
         painter.text(
             egui::pos2(rect.right() - 26.0, rect.center().y),
-            egui::Align2::CENTER_CENTER,
+            Align2::CENTER_CENTER,
             icons::PLAY,
             theme::icon_fill(18.0),
             theme::TEXT,
