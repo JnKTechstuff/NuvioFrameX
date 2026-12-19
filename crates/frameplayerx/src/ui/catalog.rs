@@ -752,6 +752,8 @@ enum Go {
     Open(CatalogItem),
     /// This item alone; `.1` from the start.
     Play(CatalogItem, bool),
+    /// Play a Nuvio stream chosen from the source list.
+    PlayStream(CatalogItem, String),
     /// These in turn: the page's Play all.
     PlayAll(Vec<CatalogItem>),
     /// The first [`PLAY_ALL_LIMIT`] of this listing, fetched first: a grid's
@@ -917,6 +919,7 @@ pub fn page(
                 episodes,
                 next_up.as_deref(),
                 caps,
+                prefer_source_selection,
             ),
             Body::Item { item } => details(ui, v, source, item, caps),
             // Drawn by the folder browser before this.
@@ -953,6 +956,15 @@ fn follow(v: &mut View, source: &str, j: &mut CatalogView, go: Go) {
         Go::Play(item, from_start) => {
             v.actions
                 .push(Action::Open(request(source, &item, from_start)));
+        }
+        Go::PlayStream(mut item, version) => {
+            item.version = Some(version.clone());
+            v.actions.push(Action::CatalogVersion {
+                source: source.to_string(),
+                location: item.location.clone(),
+                version: Some(version),
+            });
+            v.actions.push(Action::Open(request(source, &item, false)));
         }
         Go::PlayAll(items) => {
             let reqs = items
@@ -1786,6 +1798,7 @@ fn series_page(
     episodes: &[CatalogItem],
     next_up: Option<&CatalogItem>,
     caps: CatalogCapabilities,
+    prefer_source_selection: bool,
 ) -> Option<Go> {
     let mut go = None;
     ui.add_space(4.0);
@@ -1824,7 +1837,11 @@ fn series_page(
                     tr!("jf-play-episode", episode = ep.as_str())
                 };
                 if widgets::button(ui, Some(icons::PLAY), &label, Kind::Primary).clicked() {
-                    go = Some(Go::Play(n.clone(), false));
+                    go = Some(if prefer_source_selection {
+                        Go::Details(n.clone())
+                    } else {
+                        Go::Play(n.clone(), false)
+                    });
                 }
             }
             go = go.take().or(mark_chips(ui, series, caps));
@@ -1850,7 +1867,11 @@ fn series_page(
     for e in episodes {
         let (play, more) = episode_row(ui, v, e);
         if play {
-            go = Some(Go::Play(e.clone(), false));
+            go = Some(if prefer_source_selection {
+                Go::Details(e.clone())
+            } else {
+                Go::Play(e.clone(), false)
+            });
         }
         if more {
             go = Some(Go::Details(e.clone()));
@@ -2012,6 +2033,11 @@ fn details(
     caps: CatalogCapabilities,
 ) -> Option<Go> {
     let mut go = None;
+    let nuvio = v
+        .services
+        .opener
+        .source(source)
+        .is_some_and(|src| src.kind() == fp_sources::SourceKind::Nuvio);
     ui.add_space(4.0);
     let key = item
         .backdrop
@@ -2041,7 +2067,9 @@ fn details(
             } else {
                 tr!("player-play").to_string()
             };
-            if widgets::button(ui, Some(icons::PLAY), &label, Kind::Primary).clicked() {
+            if (!nuvio || item.versions.is_empty())
+                && widgets::button(ui, Some(icons::PLAY), &label, Kind::Primary).clicked()
+            {
                 go = Some(Go::Play(item.clone(), false));
             }
             if resume
@@ -2109,7 +2137,23 @@ fn details(
     });
     ui.add_space(20.0);
     ui.set_max_width(1100.0);
-    if item.versions.len() > 1 {
+    if nuvio && !item.versions.is_empty() {
+        widgets::section_label(ui, "Sources");
+        ui.add_space(8.0);
+        for version in &item.versions {
+            if ui
+                .add_sized(
+                    [ui.available_width(), 48.0],
+                    egui::Button::new(version.label()),
+                )
+                .clicked()
+            {
+                go = Some(Go::PlayStream(item.clone(), version.id.clone()));
+            }
+            ui.add_space(6.0);
+        }
+        ui.add_space(8.0);
+    } else if item.versions.len() > 1 {
         if let Some(version) = version_chips(ui, item) {
             item.version = version.clone();
             go = Some(Go::Version(item.location.clone(), version));
