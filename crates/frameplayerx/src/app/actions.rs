@@ -410,7 +410,7 @@ impl App {
     }
 
     fn open_with_preshow(&mut self, req: OpenRequest) {
-        let urls = super::preshow::trailers(&self.settings);
+        let urls = preshow::trailers(&self.settings);
         if req.pre_show || urls.is_empty() {
             self.queue.set(vec![req.clone()], 0);
             self.open_request(req);

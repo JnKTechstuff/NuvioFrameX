@@ -57,7 +57,7 @@ pub(crate) fn trailers(settings: &Settings) -> Vec<String> {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |duration| duration.as_secs() as i64)
         .div_euclid(86_400);
-    let urls = results
+    let urls: Vec<String> = results
         .iter()
         .filter(|movie| release_within_next_two_months(movie, today))
         .filter_map(|movie| movie.get("id").and_then(Value::as_u64))
