@@ -91,7 +91,7 @@ impl App {
             return;
         }
         match self.cinema_card.paint(renderer, time, |ctx| {
-            let rect = ctx.content_rect();
+            let rect = ctx.screen_rect();
             let painter = ctx.layer_painter(egui::LayerId::new(
                 egui::Order::Background,
                 egui::Id::new("cinema-card"),

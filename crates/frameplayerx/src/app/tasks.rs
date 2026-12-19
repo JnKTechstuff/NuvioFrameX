@@ -10,7 +10,7 @@ type PlexLink = Option<(
 pub(super) enum Job {
     Opened(u64, Box<Result<Opened, String>>),
     TrailerResolved(u64, Option<String>),
-    PreshowResolved(u64, Box<OpenRequest>, Vec<super::preshow::Clip>),
+    PreshowResolved(u64, Box<OpenRequest>, Vec<preshow::Clip>),
     TmdbVerified(String, Result<(), String>),
     Listed {
         source: String,
