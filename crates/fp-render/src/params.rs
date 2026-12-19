@@ -771,16 +771,20 @@ mod tests {
     }
 
     #[test]
-    fn the_cinema_screen_is_straight_ahead_of_any_seat() {
+    fn the_cinema_room_keeps_every_seat_facing_forward() {
         let viewer = Mat4::from_rotation_translation(Quat::from_rotation_y(0.8), Vec3::Y * 1.6);
-        // Off the screen's centre line, it still faces the screen's middle.
+        // Side seats keep the room's forward direction instead of being
+        // individually yawed toward the screen centre.
         for seat in [Vec3::ZERO, Vec3::new(1.4, 0.3, 1.0)] {
             let pose = room_pose(CENTRE, viewer, seat);
             assert!(pose.transform_point3(seat).abs_diff_eq(Vec3::Y * 1.6, 1e-5));
             let ahead = viewer
                 .inverse()
                 .transform_point3(pose.transform_point3(CENTRE));
-            assert!(ahead.x.abs() < 1e-4 && ahead.z < 0.0, "{ahead}");
+            assert!(
+                ahead.x.abs_diff_eq(-seat.x, 1e-5) && ahead.z < 0.0,
+                "{ahead}"
+            );
             // Level: the room's up is the viewer's.
             assert!(pose.transform_vector3(Vec3::Y).abs_diff_eq(Vec3::Y, 1e-5));
         }
