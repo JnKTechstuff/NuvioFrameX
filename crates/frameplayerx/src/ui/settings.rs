@@ -650,6 +650,17 @@ fn playback(ui: &mut egui::Ui, v: &mut View) {
             .password(true)
             .hint_text(tr!("settings-tmdb-key-hint")),
     );
+    if ui.button("Paste API key").clicked() {
+        match arboard::Clipboard::new().and_then(|mut clipboard| clipboard.get_text()) {
+            Ok(text) if !text.trim().is_empty() => s.tmdb_api_key = text.trim().to_owned(),
+            Ok(_) => {
+                ui.label("Clipboard is empty.");
+            }
+            Err(_) => {
+                ui.label("Could not read the system clipboard.");
+            }
+        };
+    }
     heading(ui, tr!("settings-default-format"));
     note(ui, tr!("settings-default-format-desc"));
     ui.add_space(6.0);

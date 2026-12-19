@@ -133,6 +133,15 @@ impl App {
                         text,
                     } => {
                         self.last_activity = Instant::now();
+                        if *pressed && *code == KeyCode::V && mods.ctrl && !mods.alt {
+                            match arboard::Clipboard::new()
+                                .and_then(|mut clipboard| clipboard.get_text())
+                            {
+                                Ok(text) => self.panels[target].push(egui::Event::Paste(text)),
+                                Err(_) => self.ui.toast("Could not read the system clipboard"),
+                            }
+                            continue;
+                        }
                         // Leave text composition and clipboard shortcuts to
                         // the platform keyboard.  The old app IME consumed
                         // some Ctrl+V events before egui could paste them.
@@ -802,7 +811,7 @@ mod tests {
         assert!(!app.floating_keyboard_wanted());
         // Show keyboard, in its place, brings it up anyway.
         app.ui.keyboard_anyway = true;
-        assert!(!app.floating_keyboard_wanted());
+        assert!(app.floating_keyboard_wanted());
         app.ui.keyboard_anyway = false;
         assert!(!app.settings.follow);
 

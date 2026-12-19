@@ -13,6 +13,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 ash.workspace = true
 # Subtitle text: shaping, right-to-left lines and font fallback for every
 # script, which egui's text lacks.

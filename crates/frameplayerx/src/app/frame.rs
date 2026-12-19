@@ -140,10 +140,8 @@ impl App {
     /// keyboard, in its place, wasn't pressed.
     #[allow(dead_code)]
     pub(super) fn floating_keyboard_wanted(&self) -> bool {
-        // Steam Frame owns the on-screen keyboard.  Do not render a second
-        // app keyboard over it; this also preserves the system clipboard and
-        // whichever keyboard the user selected in SteamOS.
-        false
+        // Offer the built-in keyboard only when explicitly requested.
+        self.keyboard_target().is_some() && self.ui.keyboard_anyway
     }
 
     /// Squeezing a grip on the library panel, the control bar, the adjust
@@ -486,7 +484,7 @@ impl App {
             self.ui.keyboard_anyway = false;
         }
         // With a keyboard connected, Show keyboard stands in its place.
-        self.panels[KEYBOARD].visible = false;
+        self.panels[KEYBOARD].visible = kb_target.is_some();
         self.place_panels(anchor, kb_target);
         self.panels[WAKE].visible = self.playback.is_some()
             && !self.ui_visible
@@ -498,7 +496,7 @@ impl App {
         }
         let mut buzz = Vec::new();
         let head_hit = self.route_input(&input, anchor, head, mouse_frame, &km_events, &mut buzz);
-        self.panels[KEYBOARD].visible = false;
+        self.panels[KEYBOARD].visible = self.keyboard_target().is_some();
         // Faint until the dot is on it.
         self.panels[WAKE].opacity = if head_hit.is_some_and(|(i, _)| i == WAKE) {
             1.0
@@ -1168,7 +1166,7 @@ impl App {
         &mut self,
         renderer: &mut Renderer,
         input: &FrameInput,
-        _kb_target: Option<usize>,
+        kb_target: Option<usize>,
     ) -> Option<ui::player::SeekHover> {
         let mut actions = Vec::new();
         let mut hover = None;
@@ -1181,8 +1179,7 @@ impl App {
         }
         // Paint the keyboard first so a pressed key's text reaches its target
         // panel and paints on the same frame.
-        // Text input is forwarded to the focused egui field.  The platform
-        // keyboard is intentionally not painted by FramePlayerX.
+        self.paint_keyboard(renderer, input.time, kb_target);
         let devices = self.services.haptic_statuses();
         let passthrough_available = input.passthrough_available;
         let mut painted = [false; 9];
