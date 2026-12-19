@@ -84,12 +84,38 @@ pub(crate) fn trailers_with_count(settings: &Settings, count: u8) -> Vec<Clip> {
         let (year, month, day) = fp_sources::timeutil::civil_from_days(day);
         format!("{year:04}-{month:02}-{day:02}")
     };
+    let mut playing = HashSet::new();
+    for page in 1..=3 {
+        let path = format!("/movie/now_playing?language=en-US&region=US&page={page}");
+        let Ok(body) = tmdb_get(&http, key, &path, 2 << 20) else {
+            break;
+        };
+        let Ok(json) = serde_json::from_slice::<Value>(&body) else {
+            break;
+        };
+        let Some(results) = json.get("results").and_then(Value::as_array) else {
+            break;
+        };
+        playing.extend(
+            results
+                .iter()
+                .filter_map(|movie| movie.get("id").and_then(Value::as_u64)),
+        );
+        if json
+            .get("total_pages")
+            .and_then(Value::as_u64)
+            .is_some_and(|n| n <= page)
+        {
+            break;
+        }
+    }
     let mut ids = HashSet::new();
-    for page in 1..=5 {
-        // TMDb uses 2 for limited theatrical and 3 for theatrical releases.
+    let mut candidates = Vec::new();
+    for page in 1..=3 {
+        // Type 3 is theatrical. Limit discovery to the most popular results.
         let path = format!(
-            "/discover/movie?language=en-US&region=US&with_release_type=3%7C2&release_date.gte={}&release_date.lte={}&page={page}",
-            date(today),
+            "/discover/movie?language=en-US&region=US&with_release_type=3&sort_by=popularity.desc&release_date.gte={}&release_date.lte={}&page={page}",
+            date(today - 30),
             date(today + 62)
         );
         let Ok(body) = tmdb_get(&http, key, &path, 2 << 20) else {
@@ -101,12 +127,17 @@ pub(crate) fn trailers_with_count(settings: &Settings, count: u8) -> Vec<Clip> {
         let Some(results) = json.get("results").and_then(Value::as_array) else {
             break;
         };
-        ids.extend(
-            results
-                .iter()
-                .filter(|movie| release_within_next_two_months(movie, today))
-                .filter_map(|movie| movie.get("id").and_then(Value::as_u64)),
-        );
+        for movie in results {
+            let Some(id) = movie.get("id").and_then(Value::as_u64) else {
+                continue;
+            };
+            let Some(release) = release_day(movie) else {
+                continue;
+            };
+            if eligible_release(release, today, playing.contains(&id)) && ids.insert(id) {
+                candidates.push(id);
+            }
+        }
         if json
             .get("total_pages")
             .and_then(Value::as_u64)
@@ -115,7 +146,8 @@ pub(crate) fn trailers_with_count(settings: &Settings, count: u8) -> Vec<Clip> {
             break;
         }
     }
-    let mut candidates = ids.into_iter().collect::<Vec<_>>();
+    // Keep the most popular theatrical releases, then randomize their order.
+    candidates.truncate(20);
     shuffle(&mut candidates);
     if let Ok(recent) = recent_movies().lock() {
         candidates.sort_by_key(|id| recent.contains(id));
@@ -219,23 +251,27 @@ pub(crate) fn resolve_url(url: &str) -> Option<Resolved> {
     resolved
 }
 
-fn release_within_next_two_months(movie: &Value, today: i64) -> bool {
-    let Some(date) = movie.get("release_date").and_then(Value::as_str) else {
-        return false;
-    };
+fn eligible_release(release: i64, today: i64, playing: bool) -> bool {
+    (today..=today + 62).contains(&release) || (playing && (today - 30..today).contains(&release))
+}
+
+fn release_day(movie: &Value) -> Option<i64> {
+    let date = movie.get("release_date").and_then(Value::as_str)?;
     let mut parts = date.split('-');
     let (Some(year), Some(month), Some(day)) = (parts.next(), parts.next(), parts.next()) else {
-        return false;
+        return None;
     };
     if parts.next().is_some() {
-        return false;
+        return None;
     }
     let (Ok(year), Ok(month), Ok(day)) = (year.parse::<i64>(), month.parse::<u32>(), day.parse())
     else {
-        return false;
+        return None;
     };
-    let release = fp_sources::timeutil::days_from_civil(year, month, day);
-    (today..=today + 62).contains(&release)
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    Some(fp_sources::timeutil::days_from_civil(year, month, day))
 }
 
 fn trailer_for(http: &HttpClient, key: &str, id: u64) -> Option<Resolved> {
@@ -258,19 +294,11 @@ fn trailer_for(http: &HttpClient, key: &str, id: u64) -> Option<Resolved> {
         .iter()
         .filter(|video| {
             video.get("site").and_then(Value::as_str) == Some("YouTube")
-                && matches!(
-                    video.get("type").and_then(Value::as_str),
-                    Some("Trailer") | Some("Teaser")
-                )
+                && video.get("type").and_then(Value::as_str) == Some("Trailer")
+                && video.get("official").and_then(Value::as_bool) == Some(true)
         })
         .collect::<Vec<_>>();
     shuffle(&mut candidates);
-    candidates.sort_by_key(|v| {
-        (
-            v.get("type").and_then(Value::as_str) != Some("Trailer"),
-            v.get("official").and_then(Value::as_bool) != Some(true),
-        )
-    });
     candidates.into_iter().take(4).find_map(|candidate| {
         let video_id = candidate.get("key")?.as_str()?;
         ytdlp_resolve(video_id, true, true)
@@ -626,6 +654,17 @@ fn playable_stream(json: &Value) -> Option<String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn recent_releases_must_still_be_playing() {
+        assert!(eligible_release(100, 100, false));
+        assert!(eligible_release(162, 100, false));
+        assert!(eligible_release(70, 100, true));
+        assert!(!eligible_release(99, 100, false));
+        assert!(!eligible_release(69, 100, true));
+        assert!(!eligible_release(163, 100, true));
+        assert_eq!(release_day(&json!({"release_date": "invalid"})), None);
+    }
 
     #[test]
     fn rejects_manifests_as_direct_media() {

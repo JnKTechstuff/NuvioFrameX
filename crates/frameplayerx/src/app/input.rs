@@ -142,9 +142,9 @@ impl App {
                             }
                             continue;
                         }
-                        // Leave text composition and clipboard shortcuts to
-                        // the platform keyboard.  The old app IME consumed
-                        // some Ctrl+V events before egui could paste them.
+                        if *pressed && self.compose_key(target, *code, *mods, text.as_deref()) {
+                            continue;
+                        }
                         if *pressed && *code == KeyCode::Escape && mods.is_empty() {
                             self.panels[target].push(escape());
                             continue;
@@ -794,7 +794,7 @@ mod tests {
     }
 
     #[test]
-    fn typing_into_focused_field_suppresses_shortcuts_without_an_app_keyboard() {
+    fn typing_into_focused_field_suppresses_shortcuts_and_offers_the_app_keyboard() {
         let mut app = test_app();
         app.panels[MAIN].visible = true;
         let mut typed = String::new();
@@ -808,7 +808,7 @@ mod tests {
             });
         });
         assert_eq!(app.keyboard_target(), Some(MAIN));
-        assert!(!app.floating_keyboard_wanted());
+        assert!(app.floating_keyboard_wanted());
         app.ui.km_status.keyboard = true;
         assert!(!app.floating_keyboard_wanted());
         // Show keyboard, in its place, brings it up anyway.

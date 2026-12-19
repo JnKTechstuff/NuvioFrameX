@@ -260,9 +260,6 @@ def build_materials(scheme):
         # the room.
         "sign text": material("Sign text", (0.0, 0.0, 0.0), 0.5, emission=(1.0, 0.95, 0.9),
                               strength=1.5),
-        # Below the screen, so it goes out with the house lights.
-        "stage": material("Stage light", (0.0, 0.0, 0.0), 0.5, emission=(1.0, 0.72, 0.45),
-                          strength=12.0),
     }
     return mats
 
@@ -720,8 +717,6 @@ def build_classic(mats, c):
     a cove of light along each wall, acoustic baffles with downlights."""
     w = WALL_X
     build_floor_and_rows(mats, c)
-    box("Stage light", (-w, STAGE_Y - 0.012, STAGE_TOP - 0.05),
-        (w, STAGE_Y + 0.02, STAGE_TOP - 0.035), mats["stage"], collection=c)
     # Walls: black near the screen, fabric panels between walnut fins further back.
     for side in (-1, 1):
         x = side * w
@@ -1080,7 +1075,7 @@ def preview(out, frame, scheme, wanted):
 # Materials that stay lit when the house lights go down, and those that go
 # out with them.
 GLOW = {"Step light", "Exit sign", "Exit text"}
-OUT = {"Stage light", "Door neon"}
+OUT = {"Door neon"}
 # Drawn plain white from their shape: letters are too fine for the baked
 # texture to hold.
 WHITE = {"Exit text", "Sign text", "Front exit text"}

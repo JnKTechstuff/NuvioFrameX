@@ -42,7 +42,6 @@ mod settings;
 mod shuffle;
 mod skips;
 mod stabilize;
-mod steam_keyboard;
 mod styled_subtitles;
 mod subtitles;
 mod trickplay;
@@ -211,9 +210,6 @@ fn make_app(settings: Settings) -> Result<App, Error> {
 }
 
 fn main() {
-    if std::env::args().nth(1).as_deref() == Some("--steam-keyboard-helper") {
-        std::process::exit(steam_keyboard::helper());
-    }
     let args = match parse_args() {
         Ok(a) => a,
         Err(e) => {

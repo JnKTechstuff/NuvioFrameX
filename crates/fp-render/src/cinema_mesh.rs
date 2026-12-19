@@ -228,6 +228,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn classic_has_no_stage_light_strip() {
+        if CinemaRoom::Classic.is_available() {
+            let room = load(CinemaRoom::Classic).unwrap();
+            assert!(room.meshes.iter().all(|mesh| {
+                mesh.indices
+                    .iter()
+                    .all(|&i| mesh.vertices[i as usize].flags & 32 == 0)
+            }));
+        }
+    }
+
+    #[test]
     fn every_room_built_in_loads() {
         for room in CinemaRoom::ALL.into_iter().filter(|r| r.is_available()) {
             let RoomData {
