@@ -2038,6 +2038,15 @@ fn details(
         .opener
         .source(source)
         .is_some_and(|src| src.kind() == fp_sources::SourceKind::Nuvio);
+    let select_source = nuvio
+        && !v
+            .services
+            .source_config(source)
+            .and_then(|config| match config {
+                fp_sources::SourceConfig::Nuvio(config) => Some(config.skip_source_selection),
+                _ => None,
+            })
+            .unwrap_or(false);
     ui.add_space(4.0);
     let key = item
         .backdrop
@@ -2067,12 +2076,13 @@ fn details(
             } else {
                 tr!("player-play").to_string()
             };
-            if (!nuvio || item.versions.is_empty())
+            if !select_source
                 && widgets::button(ui, Some(icons::PLAY), &label, Kind::Primary).clicked()
             {
                 go = Some(Go::Play(item.clone(), false));
             }
             if resume
+                && !select_source
                 && widgets::button(
                     ui,
                     Some(icons::ARROW_COUNTER_CLOCKWISE),
@@ -2137,6 +2147,10 @@ fn details(
     });
     ui.add_space(20.0);
     ui.set_max_width(1100.0);
+    if select_source && item.versions.is_empty() {
+        ui.label("No playback sources available");
+        ui.add_space(14.0);
+    }
     if nuvio && !item.versions.is_empty() {
         widgets::section_label(ui, "Sources");
         ui.add_space(8.0);
