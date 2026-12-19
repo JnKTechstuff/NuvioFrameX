@@ -1,14 +1,12 @@
 <div align="center">
 
-<img src="assets/logo.svg" alt="FramePlayerX Logo" width="160" />
+<img src="assets/nuvioframex-logo.svg" alt="FramePlayerX + Nuvio" width="300" />
 
-# FramePlayerX
+# NuvioFrameX
 
-[![Stars](https://img.shields.io/github/stars/remotesojourner/frameplayerx?style=for-the-badge&label=stars&color=D6A102)](https://github.com/remotesojourner/frameplayerx/stargazers)
-[![Downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fframeplayerx.org.uk%2Fupdates%2Fdownloads-badge&style=for-the-badge&cacheSeconds=1800)](https://github.com/remotesojourner/frameplayerx/releases)
-[![Latest Release](https://img.shields.io/github/v/release/remotesojourner/frameplayerx?sort=semver&style=for-the-badge&label=release&color=5DA3A6)](https://github.com/remotesojourner/frameplayerx/releases/latest)
-[![Latest Beta](https://img.shields.io/github/v/release/remotesojourner/frameplayerx?include_prereleases&sort=date&style=for-the-badge&label=beta&color=8B6BB7)](https://github.com/remotesojourner/frameplayerx/releases)
-[![Build](https://img.shields.io/github/actions/workflow/status/remotesojourner/frameplayerx/ci.yml?branch=main&event=push&style=for-the-badge&label=build)](https://github.com/remotesojourner/frameplayerx/actions/workflows/ci.yml)
+[![Build](https://img.shields.io/github/actions/workflow/status/JnKTechstuff/NuvioFrameX/ci.yml?branch=main&style=for-the-badge&label=build)](https://github.com/JnKTechstuff/NuvioFrameX/actions/workflows/ci.yml)
+[![PR checks](https://img.shields.io/github/actions/workflow/status/JnKTechstuff/NuvioFrameX/ci.yml?event=pull_request&style=for-the-badge&label=PR%20checks)](https://github.com/JnKTechstuff/NuvioFrameX/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/JnKTechstuff/NuvioFrameX?sort=semver&style=for-the-badge&label=release&color=5DA3A6)](https://github.com/JnKTechstuff/NuvioFrameX/releases/latest)
 
 [![GitHub Sponsors](https://img.shields.io/badge/sponsor-30363D?style=for-the-badge&logo=GitHub-Sponsors&logoColor=EA4AAA)](https://github.com/sponsors/remotesojourner)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-F16061?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/remotesojourner)
@@ -22,19 +20,32 @@ A VR video player for the Valve Steam Frame. It plays flat, 180°, 360° and fis
 
 ---
 
+NuvioFrameX preserves FramePlayerX's native Steam Frame VR player and adds Nuvio sign-in, profiles, catalogs, rich movie and TV details, source selection, subtitles, playback history and Next Up. It also includes a controllable virtual cinema with selectable seats, automatic theatrical pre-shows and native high-resolution playback fixes.
+
+NuvioFrameX is an independent fork and is not affiliated with or endorsed by FramePlayerX or Nuvio.
+
+## NuvioFrameX additions
+
+- **Nuvio integration**: sign in, select profiles, browse addon catalogs, search, load movie/show metadata, seasons and episodes, cast, ratings, trailers and links.
+- **Playback sources**: choose from all Nuvio providers, switch sources from the player, select audio/subtitles and keep source headers intact.
+- **Cinema**: rendered house lighting and true dimming, selectable forward-facing seats, plus a low-poly 1950s/60s Drive-In with randomized car spots and Summer, Fall, Winter and Spring variants.
+- **Pre-show**: automatically discovers upcoming theatrical trailers, lets you choose the trailer count on movie details, plays them before the movie and starts the feature from the beginning.
+- **Steam Frame input**: uses the system keyboard path so SteamOS keyboard choices and clipboard paste work inside the app.
+- **VR playback**: native hardware-decoding paths and lower-memory handling for high-resolution HEVC media.
+
 ## Features
 
 - **Video formats**: flat, 180°, 360° and fisheye videos in 2D or 3D, 3D Blu-rays, MV-HEVC 3D films and spatial video, and interlaced video, in MP4, MKV, Windows Media and most other files, detected automatically
 - **Hardware decoding**: HEVC and H.264 up to 8K, and AV1 on SteamOS 0.5.10 and later, on the Frame's own video decoder
 - **Performance**: foveated rendering that follows your eyes keeps 8K 10-bit video at full frame rate, a picture that hasn't changed isn't drawn again, and the CPU stays almost idle
 - **HDR**: HDR10, HLG and Dolby Vision videos fitted to the Frame's screen
-- **Cinema**: a full-size cinema for flat videos, with house lights that dim as the film starts
+- **Cinema**: a full-size cinema for flat videos, with controllable rendered lighting that dims as the film starts, selectable seats and a seasonal Drive-In theater with car seating
 - **Your videos**: on the headset, a microSD card or a USB drive, network shares, Jellyfin, Emby, Plex and any server with a DeoVR feed or HereSphere API, browsed as pictures, lists or folders, with downloads to watch offline
 - **Watch history, Up next and playlists**: carry on where you left off, skip intros, recaps and credits and go on to a series' next episode from Jellyfin, Emby or Plex, queue videos and keep playlists from any source
 - **Audio and subtitles**: every audio, subtitle and video track a file has, side by side in the player; subtitles from a file (Blu-ray SUP pictures too) or found on OpenSubtitles, ASS subtitles in their own fonts, colours and places on the picture, and sound or subtitles moved earlier or later to match the picture
 - **Adjustments**: position, depth, exposure and colours, and comfort focus for each video, and a screen that follows you lying down
 - **Passthrough**: your room around a flat screen, dimmed as much as you like, around the people in passthrough videos, and behind green or blue screens
-- **Controls**: use the controllers, a Bluetooth or USB keyboard, mouse or media remote, your phone, or go hands-free, and choose what each button and key does
+- **Controls**: use the controllers, the Steam Frame system keyboard, a Bluetooth or USB keyboard, mouse or media remote, your phone, or go hands-free
 - **Languages**: the interface, the on-screen keyboard and the phone remote in eight languages, with suggestions as you type in Chinese and Japanese
 - **No FramePlayerX account or tracking**: it connects only to the servers and services you set up or use, and to check for updates
 
