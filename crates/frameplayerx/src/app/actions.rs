@@ -424,6 +424,13 @@ impl App {
     fn open_with_preshow(&mut self, req: OpenRequest) {
         let count = req.pre_show_count;
         let urls = preshow::trailers_with_count(&self.settings, count);
+        log::info!(
+            "cinema pre-show: opening title={:?}, requested={}, resolved={}, already_preshow={}",
+            req.title,
+            count,
+            urls.len(),
+            req.pre_show
+        );
         if req.pre_show || count == 0 || urls.is_empty() {
             let mut req = req;
             if count > 0 {

@@ -23,6 +23,7 @@ static CACHE: OnceLock<Mutex<Option<CachedTrailers>>> = OnceLock::new();
 pub(crate) fn trailers_with_count(settings: &Settings, count: u8) -> Vec<String> {
     let key = settings.tmdb_api_key.trim();
     if key.is_empty() || count == 0 {
+        log::warn!("cinema pre-show: no TMDb key or trailer count (count={count})");
         return Vec::new();
     }
     if let Some(cached) = CACHE
@@ -61,6 +62,10 @@ pub(crate) fn trailers_with_count(settings: &Settings, count: u8) -> Vec<String>
         .filter_map(|id| trailer_for(&http, key, id))
         .take(usize::from(count))
         .collect();
+    log::info!(
+        "cinema pre-show: requested={count}, resolved={}",
+        urls.len()
+    );
     if let Ok(mut cache) = CACHE.get_or_init(|| Mutex::new(None)).lock() {
         *cache = Some(CachedTrailers {
             key: key.to_owned(),
@@ -78,11 +83,17 @@ pub(crate) fn resolve_url(url: &str) -> Option<String> {
         .split("v=")
         .nth(1)
         .or_else(|| url.split("youtu.be/").nth(1))
+        .or_else(|| url.split("/embed/").nth(1))
         .unwrap_or(url)
-        .split(['&', '?', '#'])
-        .next()?;
+        .split(['&', '?', '#', '/'])
+        .next()
+        .filter(|id| !id.is_empty())?;
     let http = HttpClient::new(HttpOptions::default(), None);
-    resolve_youtube(&http, id)
+    let resolved = resolve_youtube(&http, id);
+    if resolved.is_none() {
+        log::warn!("YouTube trailer could not be resolved: id={id} url={url}");
+    }
+    resolved
 }
 
 fn release_within_next_two_months(movie: &Value, today: i64) -> bool {
@@ -117,7 +128,11 @@ fn trailer_for(http: &HttpClient, key: &str, id: u64) -> Option<String> {
             )
     })?;
     let id = candidate.get("key")?.as_str()?;
-    resolve_youtube(http, id)
+    let resolved = resolve_youtube(http, id);
+    if resolved.is_none() {
+        log::warn!("cinema pre-show: TMDb trailer {id} has no playable YouTube stream");
+    }
+    resolved
 }
 
 fn resolve_youtube(http: &HttpClient, id: &str) -> Option<String> {

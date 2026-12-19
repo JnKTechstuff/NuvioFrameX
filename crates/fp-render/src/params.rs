@@ -333,8 +333,10 @@ impl CinemaRoom {
         seat
     }
 
-    /// Room metres to world space: `seat`'s eyes at `viewer`'s origin,
-    /// turned about the vertical so the screen's centre is straight ahead.
+    /// Room metres to world space: `seat`'s eyes at `viewer`'s origin.
+    ///
+    /// Seats are laid out facing the room.  Do not yaw each seat toward the
+    /// screen centre: that makes the left and right seats visibly converge.
     pub fn pose(self, viewer: Mat4, seat: Vec3) -> Mat4 {
         room_pose(self.screen_centre(), viewer, seat)
     }
@@ -356,8 +358,8 @@ fn row_seat(seats: &[[f32; 3]], row: u8) -> Vec3 {
 }
 
 fn room_pose(centre: Vec3, viewer: Mat4, seat: Vec3) -> Mat4 {
-    let to = centre - seat;
-    viewer * Mat4::from_rotation_y(to.x.atan2(-to.z)) * Mat4::from_translation(-seat)
+    let _ = centre;
+    viewer * Mat4::from_translation(-seat)
 }
 
 /// The picture as shown: unsqueezed, then turned upright. Stereo halves are

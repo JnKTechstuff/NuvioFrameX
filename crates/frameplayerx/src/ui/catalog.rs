@@ -2248,26 +2248,6 @@ fn details(
                         Go::Play(item.clone(), false)
                     });
                 }
-                if item.kind == CatalogKind::Movie {
-                    ui.add_space(8.0);
-                    ui.label("Pre-show trailers");
-                    egui::ComboBox::from_id_salt("details-preshow")
-                        .selected_text(if *pre_show_count == 0 {
-                            "Off".to_owned()
-                        } else {
-                            format!("{} trailers", *pre_show_count)
-                        })
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(pre_show_count, 0, "Off");
-                            for count in 1..=5 {
-                                ui.selectable_value(
-                                    pre_show_count,
-                                    count,
-                                    format!("{count} trailers"),
-                                );
-                            }
-                        });
-                }
                 if let Some(url) = &item.trailer_url
                     && widgets::button(ui, Some(icons::PLAY), "Trailer preview", Kind::Secondary)
                         .clicked()
@@ -2341,6 +2321,9 @@ fn details(
                 }
             });
         });
+    }
+    if item.kind == CatalogKind::Movie {
+        preshow_section(ui, item, pre_show_count, select_source, &mut go);
     }
     ui.add_space(20.0);
     ui.set_max_width(1100.0);
@@ -2541,25 +2524,6 @@ fn nuvio_details_hero(
                         Go::Play(item.clone(), false)
                     });
                 }
-                if item.kind == CatalogKind::Movie {
-                    ui.label("Pre-show trailers");
-                    egui::ComboBox::from_id_salt("nuvio-details-preshow")
-                        .selected_text(if *pre_show_count == 0 {
-                            "Off".to_owned()
-                        } else {
-                            format!("{} trailers", *pre_show_count)
-                        })
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(pre_show_count, 0, "Off");
-                            for count in 1..=5 {
-                                ui.selectable_value(
-                                    pre_show_count,
-                                    count,
-                                    format!("{count} trailers"),
-                                );
-                            }
-                        });
-                }
                 if let Some(url) = &item.trailer_url
                     && widgets::button(ui, Some(icons::PLAY), "Trailer preview", Kind::Secondary)
                         .clicked()
@@ -2571,6 +2535,42 @@ fn nuvio_details_hero(
         });
     });
     go
+}
+
+fn preshow_section(
+    ui: &mut egui::Ui,
+    item: &CatalogItem,
+    pre_show_count: &mut u8,
+    select_source: bool,
+    go: &mut Option<Go>,
+) {
+    ui.add_space(18.0);
+    widgets::section_label(ui, "Cinema pre-show");
+    ui.label("Play upcoming theatrical trailers before this movie, then start the movie from the beginning.");
+    ui.horizontal(|ui| {
+        egui::ComboBox::from_id_salt(("details-preshow", &item.id))
+            .selected_text(if *pre_show_count == 0 {
+                "Off".to_owned()
+            } else {
+                format!("{} trailers", *pre_show_count)
+            })
+            .show_ui(ui, |ui| {
+                ui.selectable_value(pre_show_count, 0, "Off");
+                for count in 1..=5 {
+                    ui.selectable_value(pre_show_count, count, format!("{count} trailers"));
+                }
+            });
+        if *pre_show_count > 0
+            && widgets::button(ui, Some(icons::PLAY), "Play with pre-show", Kind::Secondary)
+                .clicked()
+        {
+            *go = Some(if select_source {
+                Go::Sources(item.clone())
+            } else {
+                Go::PlayWithPreshow(item.clone(), true, *pre_show_count)
+            });
+        }
+    });
 }
 
 fn source_choices(
