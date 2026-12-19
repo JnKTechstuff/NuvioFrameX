@@ -649,7 +649,9 @@ impl App {
             return;
         };
         let (at, of) = (i + 1, self.queue.items.len());
-        self.ui.toast(tr!("toast-queue-position", at = at, of = of));
+        if !req.pre_show && !req.cinema_reveal {
+            self.ui.toast(tr!("toast-queue-position", at = at, of = of));
+        }
         self.open_request(req);
     }
 

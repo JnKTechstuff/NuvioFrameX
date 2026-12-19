@@ -457,6 +457,30 @@ impl App {
         self.open_seq += 1;
         let seq = self.open_seq;
         self.cinema_waiting = true;
+        let location = req
+            .entry
+            .as_ref()
+            .map_or(req.location.as_str(), |e| e.location.as_str());
+        let mut view = self
+            .services
+            .library
+            .get_by_location(location)
+            .ok()
+            .flatten()
+            .and_then(|record| record.view_settings)
+            .unwrap_or_else(|| self.settings.new_video_view());
+        let environment = if view.environment == BackgroundEnvironment::UseGlobal {
+            self.settings.environment()
+        } else {
+            view.environment
+        };
+        if playback::room_for(environment).is_none() {
+            view.environment = [BackgroundEnvironment::Classic, BackgroundEnvironment::Luxe]
+                .into_iter()
+                .find(|env| playback::room_for(*env).is_some())
+                .unwrap_or(view.environment);
+        }
+        self.cinema_scene = Some(cinema_intro::Scene::new(view));
         self.cinema_hold = None;
         self.ui.opening = None;
         self.ui_visible = false;
@@ -508,6 +532,7 @@ impl App {
         if req.pre_show || count == 0 || urls.is_empty() {
             if count > 0 && !req.pre_show && urls.is_empty() {
                 self.cinema_waiting = false;
+                self.cinema_scene = None;
                 self.ui_visible = true;
                 self.show_browser = true;
                 self.ui.toast(
@@ -545,11 +570,16 @@ impl App {
                 location: clip.location,
                 audio_location: clip.audio_location,
                 preview_duration: clip.duration,
+                preview_end: if clip.theme {
+                    None
+                } else {
+                    clip.duration.and_then(cinema_intro::preview_end)
+                },
                 start_at: Some(0.0),
                 pre_show: true,
                 preview_rating: (!clip.theme).then(|| clip.rating.unwrap_or_else(|| "NR".into())),
                 intro_black: index == 0,
-                paused: true,
+                paused: !clip.theme || index == 0,
                 ..Default::default()
             })
             .collect::<Vec<_>>();
@@ -725,6 +755,7 @@ impl App {
 
     /// Closes the video, and drops one still opening.
     pub(super) fn close_playback(&mut self) {
+        self.cinema_scene = None;
         if std::mem::take(&mut self.cinema_waiting) {
             self.open_seq += 1;
         }

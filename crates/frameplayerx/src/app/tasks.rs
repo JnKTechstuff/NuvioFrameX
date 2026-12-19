@@ -877,8 +877,18 @@ impl App {
                 self.cinema_waiting = false;
                 o.playback.close(&self.services.library);
             }
-            Ok(o) => {
+            Ok(mut o) => {
                 self.cinema_waiting = false;
+                let cinema_transition =
+                    o.playback.request.pre_show || o.playback.request.cinema_reveal;
+                if (o.playback.request.pre_show || o.playback.request.cinema_reveal)
+                    && let Some(scene) = self.cinema_scene
+                {
+                    scene.apply(&mut o.playback.settings);
+                }
+                if o.playback.request.cinema_reveal {
+                    self.cinema_scene = None;
+                }
                 if retried && o.playback.player.stats().hardware {
                     self.ui.toast(tr!("toast-decoder-started"));
                 }
@@ -908,6 +918,10 @@ impl App {
                     .folder_play_all
                     .as_ref()
                     .is_some_and(|scan| scan.state.status().is_some());
+                if cinema_transition {
+                    self.ui_visible = false;
+                    self.show_browser = false;
+                }
                 if !self.open_hidden {
                     self.ui_visible = true;
                 }
@@ -1281,6 +1295,16 @@ impl App {
     }
 
     pub(super) fn open_request(&mut self, mut req: OpenRequest) {
+        if req.pre_show || req.cinema_reveal {
+            if let Some(p) = self.playback.as_ref().filter(|p| p.request.pre_show) {
+                self.cinema_scene = Some(cinema_intro::Scene::new(p.settings));
+            }
+            self.ui_visible = false;
+            self.show_browser = false;
+            self.open_hidden = true;
+        } else {
+            self.cinema_scene = None;
+        }
         if !req.pre_show && !req.cinema_reveal {
             self.cinema_waiting = false;
         }
@@ -1303,10 +1327,12 @@ impl App {
         self.hardware_retry_open = None;
         // A second Next while the first video still opens keeps the controls
         // hidden too.
-        self.open_hidden = !self.ui_visible
-            && (self.playback.is_some()
-                || self.cinema_waiting
-                || (self.open_hidden && self.ui.opening.is_some()));
+        self.open_hidden = req.pre_show
+            || req.cinema_reveal
+            || (!self.ui_visible
+                && (self.playback.is_some()
+                    || self.cinema_waiting
+                    || (self.open_hidden && self.ui.opening.is_some())));
         // Close the current video first: it holds a hardware decoder session,
         // and with Steam holding others the new video could not get one, fell
         // back to software and stuttered ("Hardware decoder busy"). It

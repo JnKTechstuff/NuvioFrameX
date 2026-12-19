@@ -2112,10 +2112,12 @@ fn audio_thread(
                 surround_was_on = surround;
                 if sh.cinema_fades.load(Ordering::Relaxed) {
                     let rate = f64::from(audio::RATE);
-                    let duration = if sh.duration > 0.0 {
-                        sh.duration
+                    let override_duration =
+                        f64::from_bits(sh.cinema_duration.load(Ordering::Relaxed));
+                    let duration = if override_duration > 0.0 {
+                        override_duration
                     } else {
-                        f64::from_bits(sh.cinema_duration.load(Ordering::Relaxed))
+                        sh.duration
                     };
                     for (i, frame) in out.as_chunks_mut::<2>().0.iter_mut().enumerate() {
                         let t = pts + i as f64 / rate;

@@ -126,16 +126,13 @@ pub(crate) fn trailers_with_count(settings: &Settings, count: u8) -> Vec<Clip> {
     );
     if !urls.is_empty() {
         match ytdlp_resolve(THEME_ID, false, true) {
-            Some(stream) => urls.insert(
-                0,
-                Clip {
-                    location: stream.location,
-                    audio_location: stream.audio_location,
-                    duration: stream.duration,
-                    rating: None,
-                    theme: true,
-                },
-            ),
+            Some(stream) => urls.push(Clip {
+                location: stream.location,
+                audio_location: stream.audio_location,
+                duration: stream.duration,
+                rating: None,
+                theme: true,
+            }),
             None => log::warn!("Cinema theme unavailable; continuing with previews"),
         }
     }

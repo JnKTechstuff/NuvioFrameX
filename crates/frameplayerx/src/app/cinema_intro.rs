@@ -6,6 +6,39 @@ const BLACK_SECS: f64 = 3.0;
 const CARD_SECS: f64 = 3.5;
 const FADE_SECS: f64 = 0.6;
 
+/// The room and seat stay the same throughout a pre-show and its feature.
+#[derive(Clone, Copy)]
+pub(super) struct Scene {
+    environment: BackgroundEnvironment,
+    row: Option<u8>,
+    seat: Option<i8>,
+    curvature: Option<f32>,
+}
+
+impl Scene {
+    pub(super) fn new(view: fp_core::view::ViewSettings) -> Self {
+        Self {
+            environment: view.environment,
+            row: view.cinema_row,
+            seat: view.cinema_seat,
+            curvature: view.cinema_curvature,
+        }
+    }
+
+    pub(super) fn apply(self, view: &mut fp_core::view::ViewSettings) {
+        view.environment = self.environment;
+        view.cinema_row = self.row;
+        view.cinema_seat = self.seat;
+        view.cinema_curvature = self.curvature;
+    }
+}
+
+/// Remove the final YouTube end screen from longer trailers.
+pub(super) fn preview_end(duration: f64) -> Option<f64> {
+    (duration.is_finite() && duration >= 60.0)
+        .then(|| duration - (duration * 0.08).clamp(5.0, 12.0))
+}
+
 impl App {
     pub(super) fn advance_cinema_intro(&mut self) {
         let (Some(start), Some(p)) = (self.cinema_intro, &self.playback) else {
@@ -60,10 +93,11 @@ impl App {
                     opacity = 1.0;
                 }
             } else if p.request.pre_show {
-                let duration = p
-                    .request
-                    .preview_duration
-                    .unwrap_or_else(|| p.player.duration());
+                let duration = p.request.preview_end.unwrap_or_else(|| {
+                    p.request
+                        .preview_duration
+                        .unwrap_or_else(|| p.player.duration())
+                });
                 let remaining = duration - p.player.position();
                 if duration > 0.0 {
                     opacity = ((FADE_SECS - remaining) / FADE_SECS).clamp(0.0, 1.0) as f32;
@@ -136,5 +170,39 @@ impl App {
             Err(error) => log::warn!("Cinema card could not be drawn: {error}"),
             Ok(()) => self.cinema_card_painted = Some(key),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preview_end_skips_the_usual_end_screen() {
+        assert_eq!(preview_end(120.0), Some(110.4));
+        assert_eq!(preview_end(300.0), Some(288.0));
+        assert_eq!(preview_end(45.0), None);
+        assert_eq!(preview_end(f64::NAN), None);
+    }
+
+    #[test]
+    fn scene_preserves_room_and_seat_without_changing_picture() {
+        let view = fp_core::view::ViewSettings {
+            environment: BackgroundEnvironment::Luxe,
+            cinema_row: Some(4),
+            cinema_seat: Some(-2),
+            cinema_curvature: Some(0.5),
+            ..Default::default()
+        };
+        let mut next = fp_core::view::ViewSettings {
+            zoom: 1.5,
+            ..Default::default()
+        };
+        Scene::new(view).apply(&mut next);
+        assert_eq!(next.environment, view.environment);
+        assert_eq!(next.cinema_row, view.cinema_row);
+        assert_eq!(next.cinema_seat, view.cinema_seat);
+        assert_eq!(next.cinema_curvature, view.cinema_curvature);
+        assert_eq!(next.zoom, 1.5);
     }
 }

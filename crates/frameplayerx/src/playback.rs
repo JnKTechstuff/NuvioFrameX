@@ -28,6 +28,8 @@ pub struct OpenRequest {
     /// Separate audio for a high-resolution cinema preview.
     pub audio_location: Option<String>,
     pub preview_duration: Option<f64>,
+    /// End of a preview after removing its usual YouTube end screen.
+    pub preview_end: Option<f64>,
     pub source_id: Option<String>,
     /// Catalog media sources available for this request (Nuvio exposes these).
     pub source_versions: Vec<fp_sources::CatalogVersion>,

@@ -585,11 +585,13 @@ impl App {
         }
         // Up next plays on with Autoplay; Loop video keeps to the one
         // playing.
-        if self
-            .playback
-            .as_ref()
-            .is_some_and(|p| p.player.state() == PlayerState::Ended)
-        {
+        if self.playback.as_ref().is_some_and(|p| {
+            p.player.state() == PlayerState::Ended
+                || (p.request.pre_show
+                    && p.request
+                        .preview_end
+                        .is_some_and(|end| p.player.position() >= end))
+        }) {
             if self.settings.loop_video
                 && self.playback.as_ref().is_none_or(|p| !p.request.pre_show)
             {
@@ -1366,7 +1368,12 @@ impl App {
                 .playback
                 .as_ref()
                 .is_some_and(|p| p.format.alpha_pack_scale().is_some());
+        let cinema_transition = self
+            .playback
+            .as_ref()
+            .is_some_and(|p| p.request.pre_show || p.request.cinema_reveal);
         let passthrough = !self.cinema_waiting
+            && !cinema_transition
             && input.passthrough_available
             && ((self.settings.passthrough && flat_or_none) || keyed);
         // Round a flat video your room dims as a cinema does while it plays;
@@ -1442,13 +1449,14 @@ impl App {
             // Only the room this video wants stays in memory, and it is read
             // while the video opens, to be ready when it shows.
             renderer.keep_cinema(p.wanted_room(&self.settings));
-            if let Some(room) = p.room_to_load(&self.settings, input.passthrough_available) {
+            let room_passthrough = input.passthrough_available && !cinema_transition;
+            if let Some(room) = p.room_to_load(&self.settings, room_passthrough) {
                 renderer.load_cinema(room);
             }
             if let Some(v) = p.player.info().video_stream() {
                 video.rotation = v.rotation;
                 video.pixel_aspect = v.pixel_aspect as f32;
-                if let Some(room) = p.cinema_room(&self.settings, input.passthrough_available) {
+                if let Some(room) = p.cinema_room(&self.settings, room_passthrough) {
                     showing = true;
                     let seat =
                         room.seat_at(p.cinema_row(&self.settings), p.cinema_seat(&self.settings));
@@ -1482,7 +1490,7 @@ impl App {
             p.player.set_cinema_audio(
                 showing || p.request.pre_show,
                 p.request.pre_show || p.request.cinema_reveal,
-                p.request.preview_duration,
+                p.request.preview_end.or(p.request.preview_duration),
             );
             video.settings = s;
             if let Some((_, rot)) = input.head {
@@ -1505,7 +1513,16 @@ impl App {
             showing = hold.cinema.is_some();
         }
         if self.cinema_waiting && self.playback.is_none() {
-            let room = playback::room_for(self.settings.environment())
+            let mut view = self.settings.default_view;
+            if let Some(scene) = self.cinema_scene {
+                scene.apply(&mut view);
+            }
+            let environment = if view.environment == BackgroundEnvironment::UseGlobal {
+                self.settings.environment()
+            } else {
+                view.environment
+            };
+            let room = playback::room_for(environment)
                 .or_else(|| {
                     fp_render::CinemaRoom::Classic
                         .is_available()
@@ -1518,16 +1535,33 @@ impl App {
                 });
             if let Some(room) = room {
                 renderer.load_cinema(room);
-                let seat = room.seat_at(self.settings.cinema_row(), self.settings.cinema_seat());
+                self.cinema.lights = lights_at(
+                    self.cinema.lights,
+                    PlayerState::Buffering,
+                    false,
+                    input.dt,
+                    dim_secs,
+                    true,
+                    preview_light_level(self.settings.house_lights),
+                );
+                let seat = room.seat_at(
+                    view.cinema_row
+                        .unwrap_or_else(|| self.settings.cinema_row()),
+                    view.cinema_seat
+                        .unwrap_or_else(|| self.settings.cinema_seat()),
+                );
                 let pose = room.pose(player, seat);
                 video.aurora = None;
-                video.settings = self.settings.default_view;
+                video.settings = view;
                 video.cinema = Some(CinemaParams {
                     room,
                     pose,
                     lights: self.cinema.lights,
                     lights_down: self.settings.house_lights.playing,
-                    curvature: room.curvature(self.settings.cinema_curvature()),
+                    curvature: room.curvature(
+                        view.cinema_curvature
+                            .unwrap_or_else(|| self.settings.cinema_curvature()),
+                    ),
                 });
                 video.screen_pose = pose * Mat4::from_translation(room.screen_centre());
                 showing = true;
