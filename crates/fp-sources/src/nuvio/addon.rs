@@ -93,6 +93,10 @@ pub struct AddonVideo {
     pub overview: Option<String>,
     #[serde(default)]
     pub runtime: Option<Value>,
+    #[serde(default)]
+    pub released: Option<String>,
+    #[serde(default)]
+    pub rating: Option<Value>,
     #[serde(default = "enabled")]
     pub available: bool,
     #[serde(default)]

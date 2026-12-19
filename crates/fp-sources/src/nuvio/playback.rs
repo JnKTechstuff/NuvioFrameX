@@ -392,7 +392,8 @@ mod tests {
                 "/meta/series/show.json" => serde_json::json!({"meta": {
                     "id":"show", "type":"series", "name":"Show",
                     "cast":["Alex Actor"], "director":"Dana Director",
-                    "app_extras":{"cast":[{"name":"Alex Actor","character":"Guide","photo":"https://example.test/alex.jpg"}],
+                    "app_extras":{"certification":"TV-14",
+                                  "cast":[{"name":"Alex Actor","character":"Guide","photo":"https://example.test/alex.jpg"}],
                                   "writers":[{"name":"Wren Writer"}]},
                     "trailers":[{"source":"abc123DEF_0","type":"Trailer"}],
                     "released":"2024-03-12", "country":"US", "language":"en",
@@ -401,6 +402,7 @@ mod tests {
                     "videos":[
                         {"id":"show:1:1","title":"First","season":1,"episode":1},
                         {"id":"show:1:2","title":"Second","season":1,"episode":2,
+                         "released":"2024-03-12T00:00:00Z","rating":8.4,
                          "streams":[{"url":"https://media.test/embedded.mp4"}]}
                     ]
                 }}),
@@ -434,6 +436,7 @@ mod tests {
             id: "show".into(),
         });
         let details = source.item(&series).unwrap();
+        assert_eq!(details.official_rating.as_deref(), Some("TV-14"));
         assert!(
             details
                 .people
@@ -466,6 +469,8 @@ mod tests {
         let episodes = source.episodes(&series, None).unwrap();
         assert_eq!(episodes.len(), 2);
         let second = &episodes[1];
+        assert_eq!(second.year, Some(2024));
+        assert_eq!(second.community_rating, Some(8.4));
         let (versions, _) = source.versions_for(&second.location).unwrap();
         assert_eq!(versions.len(), 2);
         let entry = second.to_entry();

@@ -72,6 +72,15 @@ fn year(value: Option<&str>) -> Option<i32> {
     value?.get(..4)?.parse().ok()
 }
 
+fn rating(value: Option<&Value>) -> Option<f32> {
+    let value = value?;
+    value
+        .as_f64()
+        .or_else(|| value.as_str().and_then(|text| text.parse().ok()))
+        .filter(|rating| (0.0..=10.0).contains(rating))
+        .map(|rating| rating as f32)
+}
+
 fn names(value: Option<&Value>) -> Vec<String> {
     match value {
         Some(Value::String(text)) => text
@@ -316,14 +325,14 @@ impl NuvioSource {
             overview: meta.description.clone(),
             year: year(meta.release_info.as_deref()).or_else(|| year(meta.released.as_deref())),
             runtime: seconds(meta.runtime.as_ref()),
-            community_rating: meta
-                .imdb_rating
+            community_rating: rating(meta.imdb_rating.as_ref()),
+            official_rating: meta
+                .app_extras
                 .as_ref()
-                .and_then(|v| {
-                    v.as_f64()
-                        .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
-                })
-                .map(|n| n as f32),
+                .and_then(|extras| extras.get("certification"))
+                .and_then(Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .map(str::to_owned),
             genres: meta.genres.clone(),
             people: people(meta),
             cast_members: cast_members(meta),
@@ -413,6 +422,8 @@ impl NuvioSource {
             overview: video.overview.clone(),
             poster: video.thumbnail.clone(),
             runtime: seconds(video.runtime.as_ref()),
+            year: year(video.released.as_deref()),
+            community_rating: rating(video.rating.as_ref()),
             position,
             played: self.watched("series", &meta.id, Some(video.season), Some(video.episode)),
             location: location::encode(&self.id, "nuvio", &id),
