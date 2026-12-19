@@ -480,11 +480,23 @@ impl App {
         let eye = input.head.map(|h| h.0).unwrap_or(anchor.w_axis.truncate());
         self.update_visibility();
         let kb_target = self.keyboard_target();
+        let field = kb_target
+            .and_then(|panel| {
+                self.panels[panel]
+                    .ctx
+                    .memory(egui::Memory::focused)
+                    .map(|id| (panel, egui::Id::new((panel, id))))
+            })
+            .filter(|_| input.head.is_some());
+        if let Some(text) = self.steam_keyboard.update(field.map(|(_, id)| id))
+            && let Some((panel, _)) = field
+        {
+            self.panels[panel].push(egui::Event::Text(text));
+        }
         if kb_target.is_none() {
             self.ui.keyboard_anyway = false;
         }
-        // With a keyboard connected, Show keyboard stands in its place.
-        self.panels[KEYBOARD].visible = kb_target.is_some();
+        self.panels[KEYBOARD].visible = false;
         self.place_panels(anchor, kb_target);
         self.panels[WAKE].visible = self.playback.is_some()
             && !self.ui_visible
@@ -496,7 +508,7 @@ impl App {
         }
         let mut buzz = Vec::new();
         let head_hit = self.route_input(&input, anchor, head, mouse_frame, &km_events, &mut buzz);
-        self.panels[KEYBOARD].visible = self.keyboard_target().is_some();
+        self.panels[KEYBOARD].visible = false;
         // Faint until the dot is on it.
         self.panels[WAKE].opacity = if head_hit.is_some_and(|(i, _)| i == WAKE) {
             1.0
@@ -1166,7 +1178,7 @@ impl App {
         &mut self,
         renderer: &mut Renderer,
         input: &FrameInput,
-        kb_target: Option<usize>,
+        _kb_target: Option<usize>,
     ) -> Option<ui::player::SeekHover> {
         let mut actions = Vec::new();
         let mut hover = None;
@@ -1177,9 +1189,6 @@ impl App {
         if self.skip_thumbs.poll(&self.panels[SKIP].ctx) {
             self.panels[SKIP].request_repaint();
         }
-        // Paint the keyboard first so a pressed key's text reaches its target
-        // panel and paints on the same frame.
-        self.paint_keyboard(renderer, input.time, kb_target);
         let devices = self.services.haptic_statuses();
         let passthrough_available = input.passthrough_available;
         let mut painted = [false; 9];

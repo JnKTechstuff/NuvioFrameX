@@ -270,6 +270,7 @@ pub struct App {
     head_pointer: hands_free::HeadPointer,
     evdev: Option<crate::evdev::EvdevReader>,
     injected_km: Vec<crate::evdev::KmEvent>,
+    steam_keyboard: crate::steam_keyboard::Bridge,
     /// Composes Chinese or Japanese typed on the on-screen keyboard.
     #[allow(dead_code)]
     ime: Option<crate::ime::Ime>,
@@ -526,6 +527,7 @@ impl App {
             head_pointer: hands_free::HeadPointer::default(),
             evdev: None,
             injected_km: Vec::new(),
+            steam_keyboard: Default::default(),
             ime: None,
             ime_failed: None,
             mouse: crate::mouse::MousePointer::default(),

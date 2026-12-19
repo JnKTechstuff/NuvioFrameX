@@ -37,6 +37,7 @@ i18n-embed-fl = "0.10"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 libc.workspace = true
 libloading.workspace = true
+openvr_sys = "2.1.4"
 log.workspace = true
 # Source PIN protection PBKDF2 hashing.
 ring = "0.17"
