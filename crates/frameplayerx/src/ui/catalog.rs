@@ -2164,6 +2164,10 @@ fn details(
         page::prose(ui, o);
         ui.add_space(14.0);
     }
+    if let Some(url) = &item.trailer_url {
+        ui.hyperlink_to("Watch trailer in browser", url);
+        ui.add_space(14.0);
+    }
     let line = |ui: &mut egui::Ui, label: &str, text: String| {
         if text.is_empty() {
             return;

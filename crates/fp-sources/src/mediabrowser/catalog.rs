@@ -476,6 +476,7 @@ pub(crate) fn parse_item(v: &Value, base: &str) -> Option<MbItem> {
             .filter_map(|s| text(s, "Name").or_else(|| s.as_str().map(str::to_string)))
             .collect(),
         people: people.into_iter().map(|(_, n, r)| (n, r)).collect(),
+        trailer_url: None,
         series_id: text(v, "SeriesId"),
         series_name: text(v, "SeriesName"),
         season_id: text(v, "SeasonId"),

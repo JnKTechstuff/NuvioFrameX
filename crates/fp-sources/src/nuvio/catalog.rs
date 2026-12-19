@@ -119,6 +119,21 @@ fn people(meta: &AddonMeta) -> Vec<(String, String)> {
     people
 }
 
+fn trailer_url(meta: &AddonMeta) -> Option<String> {
+    meta.trailers.iter().find_map(|trailer| {
+        let id = trailer.get("source")?.as_str()?;
+        if id.len() == 11
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        {
+            Some(format!("https://www.youtube.com/watch?v={id}"))
+        } else {
+            None
+        }
+    })
+}
+
 impl NuvioSource {
     fn collection_parent(&self, id: &str, title: &str) -> CatalogItem {
         let key = key(Key::Collection { id: id.into() });
@@ -242,6 +257,7 @@ impl NuvioSource {
                 .map(|n| n as f32),
             genres: meta.genres.clone(),
             people: people(meta),
+            trailer_url: trailer_url(meta),
             favorite,
             played,
             position,

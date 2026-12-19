@@ -393,6 +393,7 @@ mod tests {
                     "id":"show", "type":"series", "name":"Show",
                     "cast":["Alex Actor"], "director":"Dana Director",
                     "app_extras":{"writers":[{"name":"Wren Writer"}]},
+                    "trailers":[{"source":"abc123DEF_0","type":"Trailer"}],
                     "videos":[
                         {"id":"show:1:1","title":"First","season":1,"episode":1},
                         {"id":"show:1:2","title":"Second","season":1,"episode":2,
@@ -443,6 +444,10 @@ mod tests {
             details
                 .people
                 .contains(&("Wren Writer".into(), "Writer".into()))
+        );
+        assert_eq!(
+            details.trailer_url.as_deref(),
+            Some("https://www.youtube.com/watch?v=abc123DEF_0")
         );
         let episodes = source.episodes(&series, None).unwrap();
         assert_eq!(episodes.len(), 2);

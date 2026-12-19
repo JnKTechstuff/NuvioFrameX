@@ -81,6 +81,8 @@ pub struct CatalogItem {
     pub studios: Vec<String>,
     /// Cast and crew as (name, role), actors first (details only).
     pub people: Vec<(String, String)>,
+    /// Link to a trailer supplied by the catalog, when available.
+    pub trailer_url: Option<String>,
     /// Series of an episode or season.
     pub series_id: Option<String>,
     /// Name of that series.

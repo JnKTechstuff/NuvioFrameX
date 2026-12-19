@@ -65,6 +65,8 @@ pub struct AddonMeta {
     pub writer: Option<Value>,
     #[serde(default)]
     pub app_extras: Option<Value>,
+    #[serde(default)]
+    pub trailers: Vec<Value>,
     #[serde(skip)]
     pub videos: Vec<AddonVideo>,
 }
