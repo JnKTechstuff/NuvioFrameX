@@ -57,6 +57,14 @@ pub struct AddonMeta {
     pub runtime: Option<Value>,
     #[serde(rename = "imdbRating", default)]
     pub imdb_rating: Option<Value>,
+    #[serde(default)]
+    pub cast: Option<Value>,
+    #[serde(default)]
+    pub director: Option<Value>,
+    #[serde(default)]
+    pub writer: Option<Value>,
+    #[serde(default)]
+    pub app_extras: Option<Value>,
     #[serde(skip)]
     pub videos: Vec<AddonVideo>,
 }

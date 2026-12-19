@@ -390,7 +390,10 @@ mod tests {
                     serde_json::json!({"id":"test","name":"Test","version":"1","types":["series"],"resources":["meta","stream","subtitles"]})
                 }
                 "/meta/series/show.json" => serde_json::json!({"meta": {
-                    "id":"show", "type":"series", "name":"Show", "videos":[
+                    "id":"show", "type":"series", "name":"Show",
+                    "cast":["Alex Actor"], "director":"Dana Director",
+                    "app_extras":{"writers":[{"name":"Wren Writer"}]},
+                    "videos":[
                         {"id":"show:1:1","title":"First","season":1,"episode":1},
                         {"id":"show:1:2","title":"Second","season":1,"episode":2,
                          "streams":[{"url":"https://media.test/embedded.mp4"}]}
@@ -420,10 +423,27 @@ mod tests {
         *source.addons.lock().unwrap() = Some(Arc::new(vec![
             super::super::Addon::load(addon.url("/manifest.json")).unwrap(),
         ]));
+        source.sync.lock().unwrap().ready_for_test();
         let series = key(Key::Content {
             content_type: "series".into(),
             id: "show".into(),
         });
+        let details = source.item(&series).unwrap();
+        assert!(
+            details
+                .people
+                .contains(&("Alex Actor".into(), "Actor".into()))
+        );
+        assert!(
+            details
+                .people
+                .contains(&("Dana Director".into(), "Director".into()))
+        );
+        assert!(
+            details
+                .people
+                .contains(&("Wren Writer".into(), "Writer".into()))
+        );
         let episodes = source.episodes(&series, None).unwrap();
         assert_eq!(episodes.len(), 2);
         let second = &episodes[1];
@@ -437,7 +457,6 @@ mod tests {
         assert_eq!(identity.content_id, "show");
         assert_eq!(identity.video_id, "show:1:2");
         assert_eq!((identity.season, identity.episode), (Some(1), Some(2)));
-        source.sync.lock().unwrap().ready_for_test();
         source.set_watched("series", "show", Some(1), Some(1), true);
         let next = source.next_up(Some(&series), 1).unwrap();
         assert_eq!(next.len(), 1);

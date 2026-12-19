@@ -72,6 +72,53 @@ fn year(value: Option<&str>) -> Option<i32> {
     value?.get(..4)?.parse().ok()
 }
 
+fn names(value: Option<&Value>) -> Vec<String> {
+    match value {
+        Some(Value::String(text)) => text
+            .split(',')
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+            .collect(),
+        Some(Value::Array(values)) => values.iter().flat_map(|value| names(Some(value))).collect(),
+        Some(Value::Object(value)) => value
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .into_iter()
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn people(meta: &AddonMeta) -> Vec<(String, String)> {
+    let mut people = Vec::new();
+    for (value, role) in [
+        (meta.cast.as_ref(), "Actor"),
+        (meta.director.as_ref(), "Director"),
+        (meta.writer.as_ref(), "Writer"),
+    ] {
+        people.extend(names(value).into_iter().map(|name| (name, role.into())));
+    }
+    if let Some(extras) = &meta.app_extras {
+        for (field, role) in [
+            ("cast", "Actor"),
+            ("directors", "Director"),
+            ("writers", "Writer"),
+        ] {
+            for name in names(extras.get(field)) {
+                if !people
+                    .iter()
+                    .any(|(existing, existing_role)| existing == &name && existing_role == role)
+                {
+                    people.push((name, role.into()));
+                }
+            }
+        }
+    }
+    people
+}
+
 impl NuvioSource {
     fn collection_parent(&self, id: &str, title: &str) -> CatalogItem {
         let key = key(Key::Collection { id: id.into() });
@@ -194,6 +241,7 @@ impl NuvioSource {
                 })
                 .map(|n| n as f32),
             genres: meta.genres.clone(),
+            people: people(meta),
             favorite,
             played,
             position,
