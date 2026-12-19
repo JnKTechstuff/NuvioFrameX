@@ -4,7 +4,9 @@ use super::keyboard::latin_field;
 use super::page::{self, Card, Go};
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
-use super::{Action, Back, PinForm, QuickConnect, Screen, SourceForm, SourcePage, View, icons};
+use super::{
+    Action, Back, NuvioConnect, PinForm, QuickConnect, Screen, SourceForm, SourcePage, View, icons,
+};
 use egui::{Align, Align2, Color32, Layout, RichText, Sense, Vec2};
 use fp_sources::{Credentials, SourceConfig, SourceKind, urlutil};
 
@@ -16,7 +18,7 @@ pub(super) fn kind_icon(kind: SourceKind) -> &'static str {
         SourceKind::WebDav => icons::CLOUD,
         SourceKind::Dlna => icons::BROADCAST,
         SourceKind::DeoVr | SourceKind::HereSphere => icons::VIRTUAL_REALITY,
-        SourceKind::MediaBrowser | SourceKind::Plex => icons::MONITOR_PLAY,
+        SourceKind::MediaBrowser | SourceKind::Plex | SourceKind::Nuvio => icons::MONITOR_PLAY,
         SourceKind::Smb | SourceKind::Nfs => icons::SHARE_NETWORK,
         SourceKind::Sftp => icons::TERMINAL_WINDOW,
     }
@@ -42,6 +44,7 @@ pub(super) fn kind_label(kind: SourceKind) -> &'static str {
         SourceKind::Nfs => tr!("source-kind-nfs"),
         SourceKind::MediaBrowser => "Jellyfin/Emby",
         SourceKind::Plex => "Plex",
+        SourceKind::Nuvio => "Nuvio",
     }
 }
 
@@ -569,11 +572,12 @@ fn pin_form(ui: &mut egui::Ui, v: &mut View) {
     }
 }
 
-fn kinds() -> [(SourceKind, &'static str); 11] {
+fn kinds() -> [(SourceKind, &'static str); 12] {
     [
         (SourceKind::Library, tr!("source-kind-library-desc")),
         (SourceKind::MediaBrowser, tr!("source-kind-jellyfin-desc")),
         (SourceKind::Plex, tr!("source-kind-plex-desc")),
+        (SourceKind::Nuvio, "Nuvio account and profile"),
         (SourceKind::DeoVr, tr!("source-kind-deovr-desc")),
         (SourceKind::HereSphere, tr!("source-kind-heresphere-desc")),
         (SourceKind::WebDav, tr!("source-kind-webdav-desc")),
@@ -590,6 +594,7 @@ pub(super) fn address_hint(kind: SourceKind) -> &'static str {
         SourceKind::Local | SourceKind::Library => "/home/steamos/Videos/Movies",
         SourceKind::MediaBrowser => "http://192.168.1.10:8096",
         SourceKind::Plex => "http://192.168.1.10:32400",
+        SourceKind::Nuvio => "https://api.nuvio.tv",
         SourceKind::DeoVr => "http://192.168.1.10:9999/deovr",
         SourceKind::HereSphere => "http://192.168.1.10:9999/heresphere",
         SourceKind::WebDav => "https://nas.local/dav/videos/",
@@ -605,6 +610,7 @@ pub(super) fn name_hint(kind: SourceKind) -> &'static str {
     match kind {
         SourceKind::MediaBrowser => tr!("source-name-hint-jellyfin"),
         SourceKind::Plex => "Plex",
+        SourceKind::Nuvio => "Nuvio",
         SourceKind::DeoVr => tr!("source-name-hint-deovr"),
         SourceKind::HereSphere => tr!("source-name-hint-heresphere"),
         SourceKind::WebDav => tr!("source-name-hint-webdav"),
@@ -639,7 +645,9 @@ fn add_form(ui: &mut egui::Ui, v: &mut View) {
             fp_core::playback::now_ms()
         ),
     };
-    let save = if f.kind == SourceKind::Plex {
+    let save = if f.kind == SourceKind::Nuvio {
+        nuvio_form(ui, f, id, v.actions)
+    } else if f.kind == SourceKind::Plex {
         super::plex::form(ui, f, id, v.actions)
     } else if let Some(SourceConfig::Dlna(_)) = &editing {
         dlna_edit_form(ui, f, id)
@@ -1011,6 +1019,108 @@ pub(super) fn parallel_downloads_row(r: &mut widgets::Rows, f: &mut SourceForm) 
         Some(tr!("source-parallel-downloads-on-desc")),
         &mut f.parallel_downloads,
     );
+}
+
+/// Nuvio account form. Network work is dispatched through an app job.
+fn nuvio_form(
+    ui: &mut egui::Ui,
+    f: &mut SourceForm,
+    id: String,
+    actions: &mut Vec<Action>,
+) -> Option<SourceConfig> {
+    let previous_email = f.username.clone();
+    widgets::rows(ui, |r| {
+        r.row(tr!("source-name"), None, |ui| {
+            name_field(ui, &mut f.name, "Nuvio");
+        });
+        r.row("Email", None, |ui| {
+            text_field(ui, &mut f.username, "user@example.com", false);
+        });
+        r.row(tr!("source-password"), None, |ui| {
+            text_field(ui, &mut f.password, "", true);
+        });
+    });
+    if f.username != previous_email {
+        f.nuvio = NuvioConnect::Idle;
+    }
+    ui.add_space(12.0);
+    let loading = matches!(&f.nuvio, NuvioConnect::Loading(_));
+    ui.horizontal(|ui| {
+        if ui
+            .add_enabled(
+                !loading && !f.username.trim().is_empty() && !f.password.is_empty(),
+                egui::Button::new("Sign in to Nuvio"),
+            )
+            .clicked()
+        {
+            let seq = fp_core::playback::now_ms() as u64;
+            actions.push(Action::NuvioSignIn {
+                email: f.username.trim().into(),
+                password: fp_sources::nuvio::Secret(std::mem::take(&mut f.password)),
+                seq,
+            });
+            f.nuvio = NuvioConnect::Loading(seq);
+        }
+        if let Some(SourceConfig::Nuvio(config)) = &f.editing
+            && ui
+                .add_enabled(!loading, egui::Button::new("Refresh profiles"))
+                .clicked()
+        {
+            let seq = fp_core::playback::now_ms() as u64;
+            actions.push(Action::NuvioResume {
+                config: config.clone(),
+                seq,
+            });
+            f.nuvio = NuvioConnect::Loading(seq);
+        }
+    });
+    match &mut f.nuvio {
+        NuvioConnect::Loading(_) => {
+            ui.label("Signing in and loading profiles…");
+        }
+        NuvioConnect::Failed(message) => {
+            ui.label(RichText::new(message.as_str()).color(theme::WARN));
+        }
+        NuvioConnect::Ready {
+            profiles, selected, ..
+        } => {
+            if profiles.is_empty() {
+                ui.label("This account has no profiles yet.");
+            } else {
+                ui.label("Profile");
+                for profile in profiles.iter() {
+                    let label = if profile.pin_enabled {
+                        let name = &profile.name;
+                        format!("{name} (PIN protected)")
+                    } else {
+                        profile.name.clone()
+                    };
+                    ui.radio_value(selected, profile.profile_index, label);
+                }
+                if profiles
+                    .iter()
+                    .any(|p| p.profile_index == *selected && p.pin_enabled)
+                {
+                    ui.label(
+                        RichText::new("PIN-protected profiles are not supported yet")
+                            .color(theme::WARN),
+                    );
+                }
+            }
+        }
+        NuvioConnect::Idle => {}
+    }
+    ui.checkbox(
+        &mut f.nuvio_skip_source_selection,
+        "Skip source selection and play automatically",
+    );
+    ui.add_space(12.0);
+    if let Ok(config) = build_config(f, id)
+        && widgets::button(ui, Some(icons::CHECK), tr!("common-save"), Kind::Primary).clicked()
+    {
+        return Some(config);
+    }
+    None
 }
 
 /// The form for a server or folder: where it is and how to sign in.
@@ -1428,6 +1538,11 @@ pub fn edit_form(cfg: &SourceConfig) -> SourceForm {
             f.plex.selected = Some(c.clone());
             f.plex.state = super::plex::LinkState::Connected;
         }
+        SourceConfig::Nuvio(c) => {
+            f.username = c.email.clone();
+            f.nuvio_skip_source_selection = c.skip_source_selection;
+            f.nuvio = NuvioConnect::Idle;
+        }
         SourceConfig::DeoVr(c) | SourceConfig::HereSphere(c) => {
             creds(&c.credentials);
             f.address = c.url.clone();
@@ -1575,6 +1690,37 @@ fn key_locked(f: &SourceForm) -> Option<bool> {
 /// Builds a source configuration from the form, validating the address.
 pub fn build_config(f: &SourceForm, id: String) -> Result<SourceConfig, String> {
     form_play_all_limit(f)?;
+    if f.kind == SourceKind::Nuvio {
+        let NuvioConnect::Ready {
+            session,
+            profiles,
+            selected,
+        } = &f.nuvio
+        else {
+            return Err("Sign in to Nuvio and choose a profile".into());
+        };
+        let profile = profiles
+            .iter()
+            .find(|p| p.profile_index == *selected)
+            .ok_or("Choose a Nuvio profile")?;
+        if profile.pin_enabled {
+            return Err("PIN-protected Nuvio profiles are not supported yet".into());
+        }
+        return Ok(SourceConfig::Nuvio(fp_sources::NuvioConfig {
+            id,
+            name: if f.name.trim().is_empty() {
+                "Nuvio".into()
+            } else {
+                f.name.trim().into()
+            },
+            email: f.username.trim().into(),
+            access_token: session.access_token.clone(),
+            refresh_token: session.refresh_token.clone(),
+            profile_index: profile.profile_index,
+            profile_name: profile.name.clone(),
+            skip_source_selection: f.nuvio_skip_source_selection,
+        }));
+    }
     if f.kind == SourceKind::Plex {
         return f
             .plex
@@ -1799,6 +1945,7 @@ pub fn build_config(f: &SourceForm, id: String) -> Result<SourceConfig, String> 
             })
         }
         SourceKind::Plex => return Err(tr!("plex-test-required").into()),
+        SourceKind::Nuvio => unreachable!("handled above"),
         SourceKind::Dlna => {
             let Some(SourceConfig::Dlna(old)) = &f.editing else {
                 return Err(tr!("source-error-pick-server").into());

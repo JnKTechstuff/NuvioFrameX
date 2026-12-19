@@ -104,6 +104,7 @@ impl PlexSource {
                             }
                         })
                         .unwrap_or_default(),
+                    description: None,
                     height: uint(media, "height"),
                     codec: text(media, "videoCodec")
                         .or_else(|| video.and_then(|s| text(s, "codec"))),

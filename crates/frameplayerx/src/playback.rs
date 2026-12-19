@@ -26,6 +26,9 @@ use std::time::{Duration, Instant};
 pub struct OpenRequest {
     pub location: String,
     pub source_id: Option<String>,
+    /// Catalog media sources available for this request (Nuvio exposes these).
+    pub source_versions: Vec<fp_sources::CatalogVersion>,
+    pub source_version: Option<String>,
     /// The browse entry, when opened from a source (carries feed metadata).
     pub entry: Option<Entry>,
     /// The library record's title, when opened from the library.
@@ -398,9 +401,29 @@ pub fn open(
         .filter(|record| req.source_id.as_deref() == Some(record.source_id.as_str()));
     let name = last_segment(&req.location);
     let source = req.source_id.as_deref().and_then(|id| opener.source(id));
+    // A video downloaded plays from its file at once.
+    let download = downloaded(library, source.as_deref(), &req.location);
+    // Direct plays, history and queues may bypass the catalog details page.
+    // Load Nuvio's choices here on the opening worker so the player can
+    // still switch sources without visiting that page.
+    if download.is_none()
+        && req.source_versions.is_empty()
+        && let Some(src) = source
+            .as_ref()
+            .filter(|s| s.kind() == fp_sources::SourceKind::Nuvio)
+        && let Some(catalog) = src.as_catalog()
+        && let Some(id) = catalog.id_of(&req.location)
+    {
+        match catalog.item(&id) {
+            Ok(item) => {
+                req.source_versions = item.versions;
+                req.source_version = item.version;
+            }
+            Err(e) => log::warn!("Nuvio playback source choices unavailable: {e}"),
+        }
+    }
     // A video downloaded plays from its file at once: its server, which may
     // be out of reach, is asked nothing first.
-    let download = downloaded(library, source.as_deref(), &req.location);
     if let Some((location, _)) = &download {
         log::info!("{location}: playing its download");
     }
@@ -879,6 +902,15 @@ pub fn open(
     let video = entry
         .clone()
         .unwrap_or_else(|| Entry::new(title.clone(), location.clone(), EntryKind::Video));
+    if source
+        .as_ref()
+        .is_some_and(|s| s.kind() == fp_sources::SourceKind::Nuvio)
+        && let Some(session) = source_session.as_mut()
+        && session.duration_ms.is_none()
+        && info.duration > 0.0
+    {
+        session.duration_ms = Some((info.duration * 1000.0) as u64);
+    }
     // A download's server hears once it answers, if it does.
     let (watch, pending_watch) = match (source, &download) {
         (Some(src), Some(_)) => (None, Some(PendingWatch::ask(src, video))),

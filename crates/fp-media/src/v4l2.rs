@@ -89,6 +89,9 @@ pub(crate) const OUTPUT_BUFFERS: u32 = 6;
 /// decoder keeps and lends: the 8 that 8-bit video was measured to play on
 /// without running short, lending up to 7 of them.
 pub(crate) const CAPTURE_BUFFERS: u32 = 8;
+/// HEVC Q10C's reference pictures are large; six buffers cover the normal
+/// driver minimum while avoiding an unnecessary eighth allocation at start.
+pub(crate) const Q10C_CAPTURE_BUFFERS: u32 = 6;
 /// CAPTURE buffers that can be out with frames at once when frames are
 /// shared: the player's queue of shared frames ([`SHARED_QUEUE`]), the
 /// frame the decode thread holds waiting for room in it, and the frames
@@ -101,6 +104,9 @@ pub(crate) const CAPTURE_BUFFERS: u32 = 8;
 /// The decoder asks for this many on top of what it keeps
 /// ([`CaptureNeeds`]).
 pub(crate) const MAX_LENT: u32 = 7;
+/// Q10C frames are much larger than NV12 frames; keep only two lendable
+/// buffers so hardware decoding remains viable under the Frame's memory cap.
+pub(crate) const Q10C_MAX_LENT: u32 = 2;
 /// Shared frames the player queues ahead. Each holds a decoder buffer, and
 /// the decoder runs well ahead of real time, so fewer than copies.
 pub(crate) const SHARED_QUEUE: usize = 3;
@@ -247,6 +253,24 @@ impl std::fmt::Display for CaptureNeeds {
     }
 }
 
+fn max_lent(needs: &CaptureNeeds, share: bool) -> u32 {
+    if !share {
+        0
+    } else if needs.references && needs.codec == Codec::Hevc {
+        Q10C_MAX_LENT
+    } else {
+        MAX_LENT
+    }
+}
+
+fn capture_min(needs: &CaptureNeeds) -> u32 {
+    if needs.references && needs.codec == Codec::Hevc {
+        Q10C_CAPTURE_BUFFERS
+    } else {
+        CAPTURE_BUFFERS
+    }
+}
+
 /// How the CAPTURE buffers were counted: what was asked for, what `REQBUFS`
 /// gave back, and from that what the decoder keeps and what may be lent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -265,7 +289,7 @@ impl CaptureCount {
     /// The count to ask `REQBUFS` for first: what the decoder keeps and
     /// what the player can hold, and at least [`CAPTURE_BUFFERS`].
     pub(crate) fn ask(needs: &CaptureNeeds, lend: u32) -> u32 {
-        CAPTURE_BUFFERS.max(needs.keep() + lend)
+        capture_min(needs).max(needs.keep() + lend)
     }
 
     /// The count to ask for after `REQBUFS` found no memory for `asked`:
@@ -521,7 +545,7 @@ impl AddedCount {
     /// only counts when frames are copied). 10 for an 8K stream with 2
     /// reordered, all there was room for on SteamOS 0.5.10.
     pub(crate) fn wanted(&self) -> u32 {
-        CAPTURE_BUFFERS
+        capture_min(&self.needs)
             .max(self.keep() + self.lend)
             .max(self.needs.control)
     }
@@ -2275,11 +2299,11 @@ mod linux {
                 ff::AV_PIX_FMT_YUV420P,
                 ff::AV_PIX_FMT_YUVJ420P,
             ];
+            let ten_bit_420 =
+                p.format == ff::AV_PIX_FMT_YUV420P10LE && matches!(codec, Codec::Hevc | Codec::Av1);
             let pixelformat = if eight_bit_420.contains(&p.format) {
                 NV12
-            } else if p.format == ff::AV_PIX_FMT_YUV420P10LE
-                && matches!(codec, Codec::Hevc | Codec::Av1)
-            {
+            } else if ten_bit_420 {
                 Q10C
             } else {
                 return Err(Error::Unsupported(format!(
@@ -2320,7 +2344,12 @@ mod linux {
             };
             let (device, fd) = find_device(codec)?;
             let driver = which_driver(&fd, codec);
-            log::debug!("V4L2 {device}: {driver:?} driver");
+            log::info!(
+                "V4L2 opening {device}: {driver:?}, {codec:?} {}x{}, output {}",
+                stream_size.0,
+                stream_size.1,
+                fourcc_str(pixelformat)
+            );
             let dpb = if codec == Codec::Av1 {
                 None
             } else if clamps_overdeclared_dpb(driver, codec, pixelformat == Q10C, stream_size) {
@@ -2376,6 +2405,10 @@ mod linux {
             dec.setup_output()?;
             let mut t = BUF_TYPE_OUTPUT_MPLANE as i32;
             ioctl(&dec.fd, VIDIOC_STREAMON, &mut t).map_err(|e| err("STREAMON output", e))?;
+            log::info!(
+                "V4L2 {}: output stream started, waiting for capture format",
+                dec.device
+            );
             if dec.primed
                 && let Some((primer, _)) = codec.primer()
             {
@@ -2428,14 +2461,33 @@ mod linux {
 
         /// REQBUFS on the OUTPUT queue for the size declared last: how many
         /// buffers it gave.
+        fn output_buffer_count(&self) -> u32 {
+            // Large NV12 frames need most of the decoder's address space for
+            // CAPTURE. Four bitstream buffers still keep packet submission
+            // pipelined while leaving room for the driver's minimum capture
+            // pool.
+            if u64::from(self.stream_size.0) * u64::from(self.stream_size.1) >= 20_000_000 {
+                4
+            } else {
+                OUTPUT_BUFFERS
+            }
+        }
+
         fn request_output(&self) -> std::io::Result<u32> {
+            let asked = self.output_buffer_count();
+            log::info!(
+                "V4L2 output REQBUFS: asking for {asked} buffers at {}x{}",
+                self.stream_size.0,
+                self.stream_size.1
+            );
             let mut r = RequestBuffers {
-                count: OUTPUT_BUFFERS,
+                count: asked,
                 type_: BUF_TYPE_OUTPUT_MPLANE,
                 memory: MEMORY_MMAP,
                 ..Default::default()
             };
             ioctl(&self.fd, VIDIOC_REQBUFS, &mut r)?;
+            log::info!("V4L2 output REQBUFS: driver granted {} of {asked}", r.count);
             Ok(r.count)
         }
 
@@ -2605,6 +2657,15 @@ mod linux {
                 self.out_bufs.push(m);
                 self.out_free.push(i);
             }
+            log::info!(
+                "V4L2 output pool: {} buffers, {} bytes each, {} bytes total",
+                count,
+                self.out_bufs.first().map_or(0, |buffer| buffer.len),
+                self.out_bufs
+                    .iter()
+                    .map(|buffer| buffer.len as u64)
+                    .sum::<u64>()
+            );
             self.out_free.reverse();
             Ok(())
         }
@@ -2908,7 +2969,7 @@ mod linux {
                     if self.cap.is_none() {
                         self.setup_capture()?;
                     } else {
-                        log::debug!("V4L2 source change");
+                        log::info!("V4L2 {}: source change received", self.device);
                         self.drc_pending = true;
                     }
                 }
@@ -3006,7 +3067,22 @@ mod linux {
                         ff::AVCOL_TRC_SMPTE2084 | ff::AVCOL_TRC_ARIB_STD_B67
                     ),
                 );
-            let lend = if share { MAX_LENT } else { 0 };
+            let lend = max_lent(&needs, share);
+            log::info!(
+                "V4L2 capture plan: {} {}x{} format={} size={} bytes, driver_min={}, dpb={:?}, reorder={}, keep={}, lend={}, shared={}, estimated_capture={} bytes",
+                self.device,
+                f.width(),
+                f.height(),
+                fourcc_str(f.pixelformat()),
+                f.sizeimage(0),
+                needs.control,
+                needs.dpb,
+                needs.reorder().0,
+                needs.keep(),
+                lend,
+                share,
+                u64::from(f.sizeimage(0)) * u64::from(CaptureCount::ask(&needs, lend))
+            );
             if adds_after_streamon(self.driver, f.sizeimage(0)) {
                 return self.setup_capture_adding(&f, layout, needs, lend);
             }
@@ -4113,6 +4189,17 @@ mod tests {
         }
     }
 
+    #[test]
+    fn ten_bit_hevc_uses_the_lower_memory_lending_profile() {
+        assert_eq!(max_lent(&ten_bit_8k(Some(DPB_5)), true), Q10C_MAX_LENT);
+        let nv12 = CaptureNeeds {
+            references: false,
+            ..ten_bit_8k(Some(DPB_5))
+        };
+        assert_eq!(max_lent(&nv12, true), MAX_LENT);
+        assert_eq!(max_lent(&ten_bit_8k(Some(DPB_5)), false), 0);
+    }
+
     const DPB_5: crate::nal::Dpb = crate::nal::Dpb {
         pictures: 5,
         reorder: 3,
@@ -4148,12 +4235,12 @@ mod tests {
         assert!(lendable(8, 6, false, 1));
         assert!(!lendable(8, 2, false, 6));
         // Copied frames: the decoder has all its buffers back at once, and
-        // gets the usual 8.
+        // gets the lower-memory Q10C minimum.
         let copied = counted(ten_bit_8k(Some(DPB_5)), 0, None);
-        assert_eq!((copied.asked, copied.lent_at_most()), (8, 0));
+        assert_eq!((copied.asked, copied.lent_at_most()), (6, 0));
         assert_eq!(
             copied.to_string(),
-            "asked for 8 (driver minimum 1, largest stream DPB 5 with 3 reordered, frames \
+            "asked for 6 (driver minimum 1, largest stream DPB 5 with 3 reordered, frames \
              copied): the decoder keeps 6"
         );
     }
@@ -4531,9 +4618,9 @@ mod tests {
         let c = added(None, MAX_LENT, 3);
         assert_eq!(c.needs.reorder(), (5, false));
         assert_eq!((c.keep(), c.wanted(), c.lent_at_most()), (6, 13, 4));
-        // Frames copied: at least CAPTURE_BUFFERS, none lent.
+        // Frames copied: at least the Q10C minimum, none lent.
         let c = added(Some(2), 0, 1);
-        assert_eq!((c.wanted(), c.keep(), c.lent_at_most()), (8, 3, 0));
+        assert_eq!((c.wanted(), c.keep(), c.lent_at_most()), (7, 3, 0));
         // A REQBUFS that raised the minimum asked for: it needs them all,
         // as CaptureCount takes it.
         let raised = AddedCount {
@@ -4596,7 +4683,7 @@ mod tests {
         );
         assert_eq!(
             added(Some(2), 0, 1).to_string(),
-            "started with 7 (driver minimum 7), added 1 after STREAMON: all 8 wanted (stream \
+            "started with 7 (driver minimum 7), added 1 after STREAMON: all 7 wanted (stream \
              reorders 2, frames copied): the decoder keeps 3"
         );
         let raised = AddedCount {

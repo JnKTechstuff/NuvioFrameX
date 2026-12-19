@@ -39,6 +39,7 @@ pub mod location;
 pub mod media_identity;
 pub mod mediabrowser;
 pub mod nfs;
+pub mod nuvio;
 pub mod opensubtitles;
 pub mod plex;
 pub mod sftp;
@@ -60,14 +61,14 @@ mod xml;
 
 pub use cache::{CacheOptions, CacheStats};
 pub use catalog::{
-    Catalog, CatalogCapabilities, CatalogFacets, CatalogFilter, CatalogHome, CatalogItem,
-    CatalogKind, CatalogPage, CatalogQuery, CatalogSort, CatalogVersion, CatalogVideoType,
-    CatalogWidth,
+    Catalog, CatalogCapabilities, CatalogCastMember, CatalogFacets, CatalogFilter, CatalogHome,
+    CatalogItem, CatalogKind, CatalogPage, CatalogQuery, CatalogSort, CatalogVersion,
+    CatalogVideoType, CatalogWidth,
 };
 pub use config::{
     CardRef, Credentials, DlnaConfig, FeedConfig, HttpConfig, LibraryConfig, LocalConfig,
-    MediaBrowserConfig, NfsConfig, PlexConfig, SftpConfig, SmbConfig, SourceConfig, SourceKind,
-    default_config_path, load_configs, save_configs,
+    MediaBrowserConfig, NfsConfig, NuvioConfig, PlexConfig, SftpConfig, SmbConfig, SourceConfig,
+    SourceKind, default_config_path, load_configs, save_configs,
 };
 pub use dlna::{DlnaDevice, DlnaSource, SsdpResponse, discover};
 pub use error::{Error, Result};
@@ -400,6 +401,7 @@ pub fn build(config: &SourceConfig) -> Result<Box<dyn Source>> {
         SourceConfig::Nfs(c) => Box::new(NfsSource::new(c)?),
         SourceConfig::MediaBrowser(c) => Box::new(MediaBrowserSource::new(c)?),
         SourceConfig::Plex(c) => Box::new(plex::PlexSource::new(c)?),
+        SourceConfig::Nuvio(c) => Box::new(nuvio::NuvioSource::new(c)),
     })
 }
 
