@@ -139,6 +139,8 @@ pub struct StreamHints {
     pub filename: Option<String>,
     #[serde(rename = "videoSize", default)]
     pub video_size: Option<u64>,
+    #[serde(rename = "videoHash", default)]
+    pub video_hash: Option<String>,
 }
 
 #[derive(Clone, Default, Deserialize)]
@@ -373,11 +375,16 @@ impl Addon {
             .collect())
     }
 
-    pub fn subtitles(&self, content_type: &str, video_id: &str) -> Result<Vec<AddonSubtitle>> {
+    pub fn subtitles(
+        &self,
+        content_type: &str,
+        video_id: &str,
+        extra: &[(&str, String)],
+    ) -> Result<Vec<AddonSubtitle>> {
         if !self.matches("subtitles", content_type, video_id) {
             return Ok(Vec::new());
         }
-        let json = self.json("subtitles", content_type, video_id, &[])?;
+        let json = self.json("subtitles", content_type, video_id, extra)?;
         Ok(json
             .get("subtitles")
             .and_then(Value::as_array)
@@ -461,7 +468,7 @@ mod tests {
             "https://addon.test/"
         );
         assert_eq!(
-            addon.subtitles("series", "tt:1:3").unwrap()[0].headers["X-Subtitle"],
+            addon.subtitles("series", "tt:1:3", &[]).unwrap()[0].headers["X-Subtitle"],
             "yes"
         );
         assert!(

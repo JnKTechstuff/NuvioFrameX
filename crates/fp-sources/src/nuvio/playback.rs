@@ -235,15 +235,60 @@ impl NuvioSource {
     ) -> Result<Vec<AddonSubtitle>> {
         let mut out = Vec::new();
         let mut seen = HashSet::new();
-        for choice in self.choices(content_type, video, series)? {
-            for subtitle in choice.stream.subtitles {
+        let item_key = match series {
+            Some(series) => key(Key::Episode {
+                series: series.to_owned(),
+                video: video.to_owned(),
+            }),
+            None => key(Key::Content {
+                content_type: content_type.to_owned(),
+                id: video.to_owned(),
+            }),
+        };
+        let item_location = location::encode(&self.id, "nuvio", &item_key);
+        let selected = self
+            .selected_versions
+            .lock()
+            .unwrap()
+            .get(&item_location)
+            .cloned();
+        let choices = self.choices(content_type, video, series)?;
+        let choice = if let Some(id) = selected.as_deref() {
+            Some(
+                choices
+                    .iter()
+                    .find(|choice| choice.id == id)
+                    .ok_or_else(|| Error::NotFound("selected Nuvio stream".into()))?,
+            )
+        } else {
+            choices
+                .iter()
+                .find(|choice| media_url(&choice.stream).is_ok())
+                .or_else(|| choices.first())
+        };
+        let mut extra = Vec::new();
+        if let Some(choice) = choice {
+            for subtitle in &choice.stream.subtitles {
                 if seen.insert((subtitle.url.clone(), subtitle.lang.clone())) {
-                    out.push(subtitle);
+                    out.push(subtitle.clone());
                 }
+            }
+            let hints = &choice.stream.behavior_hints;
+            if let Some(hash) = &hints.video_hash {
+                extra.push(("videoHash", hash.clone()));
+            }
+            if let Some(size) = hints.video_size {
+                extra.push(("videoSize", size.to_string()));
+            }
+            if let Some(filename) = &hints.filename {
+                extra.push(("filename", filename.clone()));
             }
         }
         for addon in self.addons()?.iter() {
-            for subtitle in addon.subtitles(content_type, video).unwrap_or_default() {
+            for subtitle in addon
+                .subtitles(content_type, video, &extra)
+                .unwrap_or_default()
+            {
                 if seen.insert((subtitle.url.clone(), subtitle.lang.clone())) {
                     out.push(subtitle);
                 }
@@ -513,15 +558,21 @@ mod tests {
                 }
                 "/stream/movie/tt1.json" => {
                     let mut streams = vec![
-                        serde_json::json!({"url":format!("{base}/first.mp4"),"behaviorHints":{"proxyHeaders":{"request":{"Referer":"first"}}}}),
-                        serde_json::json!({"url":format!("{base}/second.mp4"),"behaviorHints":{"proxyHeaders":{"request":{"Referer":"second"}}}}),
+                        serde_json::json!({"url":format!("{base}/first.mp4"),
+                            "subtitles":[{"url":format!("{base}/first.srt"),"lang":"eng"}],
+                            "behaviorHints":{"proxyHeaders":{"request":{"Referer":"first"}}}}),
+                        serde_json::json!({"url":format!("{base}/second.mp4"),
+                            "behaviorHints":{"videoHash":"abc123","videoSize":123,
+                                "filename":"Second Film.mkv",
+                                "proxyHeaders":{"request":{"Referer":"second"}}}}),
                     ];
                     if requests.fetch_add(1, std::sync::atomic::Ordering::Relaxed) > 0 {
                         streams.reverse();
                     }
                     serde_json::json!({"streams": streams})
                 }
-                "/subtitles/movie/tt1.json" => {
+                "/subtitles/movie/tt1/videoHash=abc123&videoSize=123&filename=Second%20Film.mkv.json" =>
+                {
                     serde_json::json!({"subtitles":[{"url":format!("{base}/sub.srt"),"lang":"eng","headers":{"X-Subtitle":"yes"}}]})
                 }
                 _ => return resp(404, "", &[]),
@@ -567,6 +618,10 @@ mod tests {
             6
         );
         assert_eq!(&buf, b"second");
+        assert_eq!(
+            source.subtitle_choices("movie", "tt1", None).unwrap().len(),
+            1
+        );
         let subtitle = location::encode(
             "test",
             "nuvio",
