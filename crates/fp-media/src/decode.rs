@@ -392,8 +392,8 @@ fn start_failure(why: &Error) -> bool {
     why.contains("memory") || why.contains("busy") || why.contains("no free")
 }
 
-/// Both V4L2 decoders allocate capture buffers on the same device. Retrying
-/// the wrapper after this failure repeats the allocation and can stall.
+/// Capture allocation failed on the native V4L2 decoder. A single delayed
+/// restart can recover once the driver's previous allocations are released.
 #[cfg(target_os = "linux")]
 fn capture_allocation_failed(why: &Error) -> bool {
     let message = why.to_string().to_ascii_lowercase();
@@ -1054,11 +1054,10 @@ impl Decoder {
 
     /// Replaces a failed native decoder with the next candidates (FFmpeg's
     /// V4L2 wrapper, then software), replaying startup packets into it.
-    /// One that failed to start with no other program on the driver wasn't
-    /// short of room: its firmware can refuse a session for a while after
-    /// crashing (Steam's store trailers have done that), so it is started
-    /// once more, [`RESTART_WAIT`] after its session closed, and then goes
-    /// to software.
+    /// One that failed to start with no other program on the driver is
+    /// started once more, [`RESTART_WAIT`] after its session closed. This
+    /// gives the driver time to release memory or recover from a refused
+    /// session before falling back to software.
     #[cfg(target_os = "linux")]
     fn fall_back(&mut self, why: &Error) -> Result<()> {
         let Some(mut native) = self.native.take() else {
@@ -1077,8 +1076,7 @@ impl Decoder {
         } else {
             Vec::new()
         };
-        let restart =
-            start && !capture_oom && others.is_empty() && !native.restarted && !native.dec.ended();
+        let restart = start && others.is_empty() && !native.restarted && !native.dec.ended();
         if restart {
             log::warn!(
                 "{}: {why}; nothing else holds the driver: starting it again in {} s",
@@ -1096,6 +1094,10 @@ impl Decoder {
                 }
             );
         }
+        let startup_exhausted = native
+            .startup
+            .as_ref()
+            .is_some_and(|p| p.len() >= STARTUP_PACKETS);
         let mut startup: std::collections::VecDeque<Packet> =
             native.startup.take().unwrap_or_default().into();
         startup.append(&mut native.replay);
@@ -1103,10 +1105,6 @@ impl Decoder {
         // the hardware flags as broken goes straight to software, as does
         // one it couldn't start with nothing else on it: firmware refusing
         // a session refuses the wrapper's too, which has no fallback.
-        let startup_exhausted = native
-            .startup
-            .as_ref()
-            .is_some_and(|p| p.len() >= STARTUP_PACKETS);
         let hw = if capture_oom
             || native.dec.pictures_broken()
             || startup_exhausted
