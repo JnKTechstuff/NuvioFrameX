@@ -21,12 +21,15 @@ pub enum BackgroundEnvironment {
     #[default]
     UseGlobal,
     Colour,
+    // Older settings that selected a Drive-In fall back to the classic room.
+    #[serde(
+        alias = "drive_in_summer",
+        alias = "drive_in_fall",
+        alias = "drive_in_winter",
+        alias = "drive_in_spring"
+    )]
     Classic,
     Luxe,
-    DriveInSummer,
-    DriveInFall,
-    DriveInWinter,
-    DriveInSpring,
     /// A night sky with northern lights over a dark floor.
     Aurora,
 }

@@ -12,7 +12,6 @@ struct PushConstants {
     // The screen's centre (height, depth) and its width and height, room
     // metres.
     screen: vec4<f32>,
-    season_tint: vec4<f32>,
 };
 
 @group(0) @binding(0) var samp: sampler;
@@ -113,5 +112,5 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let direct = screen_light * (0.35 * residual + 0.65 * pc.lights)
         + 0.35 * pc.lights * ceiling_light;
     let exposure = ambient + direct + exit_light + 0.82 * glow;
-    return vec4<f32>(base * pc.season_tint.rgb * grain * exposure, 1.0);
+    return vec4<f32>(base * grain * exposure, 1.0);
 }

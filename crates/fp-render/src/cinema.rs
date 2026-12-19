@@ -42,7 +42,6 @@ struct PushConstants {
     /// The screen's centre (height and depth) and size, for the glow
     /// round it while the lights are down.
     screen: [f32; 4],
-    season_tint: [f32; 4],
 }
 
 pub(crate) const PUSH_BYTES: u32 = size_of::<PushConstants>() as u32;
@@ -374,7 +373,6 @@ impl Cinema {
             screen_x: centre.x,
             lights_down: cinema.lights_down.clamp(0.0, 1.0),
             screen: [centre.y, centre.z, size.x, size.y],
-            season_tint: cinema.room.season_tint(),
         };
         let d = &gpu.device;
         // SAFETY: an eye pass with a compatible depth attachment is active,

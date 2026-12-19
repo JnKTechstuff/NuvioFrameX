@@ -28,7 +28,7 @@ NuvioFrameX is an independent fork and is not affiliated with or endorsed by Fra
 
 - **Nuvio integration**: sign in, select profiles, browse addon catalogs, search, load movie/show metadata, seasons and episodes, cast, ratings, trailers and links.
 - **Playback sources**: choose from all Nuvio providers, switch sources from the player, select audio/subtitles and keep source headers intact.
-- **Cinema**: rendered house lighting and true dimming, selectable forward-facing seats, plus a low-poly 1950s/60s Drive-In with randomized car spots and Summer, Fall, Winter and Spring variants.
+- **Cinema**: rendered house lighting and true dimming, with selectable forward-facing seats.
 - **Pre-show**: automatically discovers upcoming theatrical trailers, lets you choose the trailer count on movie details, plays them before the movie and starts the feature from the beginning.
 - **Steam Frame input**: uses the system keyboard path so SteamOS keyboard choices and clipboard paste work inside the app.
 - **VR playback**: native hardware-decoding paths and lower-memory handling for high-resolution HEVC media.
@@ -39,7 +39,7 @@ NuvioFrameX is an independent fork and is not affiliated with or endorsed by Fra
 - **Hardware decoding**: HEVC and H.264 up to 8K, and AV1 on SteamOS 0.5.10 and later, on the Frame's own video decoder
 - **Performance**: foveated rendering that follows your eyes keeps 8K 10-bit video at full frame rate, a picture that hasn't changed isn't drawn again, and the CPU stays almost idle
 - **HDR**: HDR10, HLG and Dolby Vision videos fitted to the Frame's screen
-- **Cinema**: a full-size cinema for flat videos, with controllable rendered lighting that dims as the film starts, selectable seats and a seasonal Drive-In theater with car seating
+- **Cinema**: a full-size cinema for flat videos, with controllable rendered lighting that dims as the film starts and selectable seats
 - **Your videos**: on the headset, a microSD card or a USB drive, network shares, Jellyfin, Emby, Plex and any server with a DeoVR feed or HereSphere API, browsed as pictures, lists or folders, with downloads to watch offline
 - **Watch history, Up next and playlists**: carry on where you left off, skip intros, recaps and credits and go on to a series' next episode from Jellyfin, Emby or Plex, queue videos and keep playlists from any source
 - **Audio and subtitles**: every audio, subtitle and video track a file has, side by side in the player; subtitles from a file (Blu-ray SUP pictures too) or found on OpenSubtitles, ASS subtitles in their own fonts, colours and places on the picture, and sound or subtitles moved earlier or later to match the picture

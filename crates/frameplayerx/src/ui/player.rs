@@ -2479,26 +2479,6 @@ fn environment_picker(
             tr!("background-luxe"),
             CinemaRoom::Luxe.is_available(),
         ),
-        (
-            DriveInSummer,
-            "Drive-In · Summer",
-            CinemaRoom::DriveInSummer.is_available(),
-        ),
-        (
-            DriveInFall,
-            "Drive-In · Fall",
-            CinemaRoom::DriveInFall.is_available(),
-        ),
-        (
-            DriveInWinter,
-            "Drive-In · Winter",
-            CinemaRoom::DriveInWinter.is_available(),
-        ),
-        (
-            DriveInSpring,
-            "Drive-In · Spring",
-            CinemaRoom::DriveInSpring.is_available(),
-        ),
     ];
     let mut picked = None;
     ui.horizontal_wrapped(|ui| {
