@@ -362,6 +362,7 @@ impl Catalog for NuvioSource {
                 home.resume.push(item);
             }
         }
+        home.next_up = self.next_up(None, 12)?;
         for collection in self.collections()? {
             let parent = self.collection_parent(&collection.id, &collection.title);
             let folders = collection
@@ -673,8 +674,47 @@ impl Catalog for NuvioSource {
             .collect())
     }
 
-    fn next_up(&self, _series: Option<&str>, _limit: usize) -> Result<Vec<CatalogItem>> {
-        Ok(Vec::new())
+    fn next_up(&self, series: Option<&str>, limit: usize) -> Result<Vec<CatalogItem>> {
+        self.refresh_sync()?;
+        let wanted = match series {
+            Some(id) => match parse_key(id)? {
+                Key::Content { content_type, id } if content_type == "series" => Some(id),
+                _ => return Ok(Vec::new()),
+            },
+            None => None,
+        };
+        let mut seen = HashSet::new();
+        let mut next = Vec::new();
+        for row in self.history_rows() {
+            if next.len() >= limit {
+                break;
+            }
+            if row.get("content_type").and_then(Value::as_str) != Some("series") {
+                continue;
+            }
+            let Some(id) = row.get("content_id").and_then(Value::as_str) else {
+                continue;
+            };
+            if wanted.as_deref().is_some_and(|w| w != id) || !seen.insert(id.to_string()) {
+                continue;
+            }
+            let Ok(meta) = self.first_meta("series", id) else {
+                continue;
+            };
+            let series_key = key(Key::Content {
+                content_type: "series".into(),
+                id: id.into(),
+            });
+            let mut videos: Vec<_> = meta.videos.iter().filter(|v| v.available).collect();
+            videos.sort_by_key(|v| (v.season, v.episode));
+            if let Some(video) = videos
+                .into_iter()
+                .find(|v| !self.watched("series", id, Some(v.season), Some(v.episode)))
+            {
+                next.push(self.map_video(&series_key, &meta, video));
+            }
+        }
+        Ok(next)
     }
 
     fn episodes(&self, series: &str, season: Option<&str>) -> Result<Vec<CatalogItem>> {

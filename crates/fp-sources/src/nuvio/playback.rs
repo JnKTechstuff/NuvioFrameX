@@ -437,6 +437,13 @@ mod tests {
         assert_eq!(identity.content_id, "show");
         assert_eq!(identity.video_id, "show:1:2");
         assert_eq!((identity.season, identity.episode), (Some(1), Some(2)));
+        source.sync.lock().unwrap().ready_for_test();
+        source.set_watched("series", "show", Some(1), Some(1), true);
+        let next = source.next_up(Some(&series), 1).unwrap();
+        assert_eq!(next.len(), 1);
+        assert_eq!(next[0].name, "Second");
+        source.set_watched("series", "show", Some(1), Some(2), true);
+        assert!(source.next_up(Some(&series), 1).unwrap().is_empty());
     }
 
     #[test]

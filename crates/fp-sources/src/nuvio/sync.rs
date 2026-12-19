@@ -30,6 +30,12 @@ pub(super) struct SyncState {
 }
 
 impl SyncState {
+    #[cfg(test)]
+    pub(super) fn ready_for_test(&mut self) {
+        self.ready = true;
+        self.last_refresh = Some(Instant::now());
+    }
+
     fn publish(&mut self, next: Self) {
         if self.revision == next.revision {
             *self = next;
@@ -339,6 +345,21 @@ impl NuvioSource {
         rows
     }
 
+    pub(super) fn history_rows(&self) -> Vec<Value> {
+        let mut rows: Vec<_> = self
+            .sync
+            .lock()
+            .unwrap()
+            .history
+            .values()
+            .cloned()
+            .collect();
+        rows.sort_by_key(|row| {
+            std::cmp::Reverse(row.get("watched_at").and_then(Value::as_u64).unwrap_or(0))
+        });
+        rows
+    }
+
     pub(super) fn watched(
         &self,
         content_type: &str,
@@ -389,7 +410,7 @@ impl NuvioSource {
             state.history.insert(
                 key,
                 json!({ "content_type": content_type, "content_id": id,
-                "season": season, "episode": episode }),
+                "season": season, "episode": episode, "watched_at": fp_core::playback::now_ms() }),
             );
         } else {
             state.history.remove(&key);
