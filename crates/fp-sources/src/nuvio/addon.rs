@@ -186,6 +186,9 @@ pub struct Addon {
     base_path: String,
     query: Option<String>,
     manifest: Manifest,
+    /// Reuse the agent so catalogue and metadata requests keep their TLS
+    /// connections alive.
+    http: HttpClient,
 }
 
 impl Addon {
@@ -200,8 +203,8 @@ impl Addon {
         {
             return Err(Error::Config("invalid Nuvio addon manifest URL".into()));
         }
-        let bytes =
-            HttpClient::new(HttpOptions::default(), None).get_bytes(url.as_str(), MAX_JSON)?;
+        let http = HttpClient::new(HttpOptions::default(), None);
+        let bytes = http.get_bytes(url.as_str(), MAX_JSON)?;
         let manifest: Manifest = serde_json::from_slice(&bytes)?;
         if manifest.id.is_empty() || manifest.name.is_empty() || manifest.version.is_empty() {
             return Err(Error::parse("Nuvio addon manifest", "missing identity"));
@@ -213,6 +216,7 @@ impl Addon {
             base_path,
             query,
             manifest,
+            http,
         })
     }
 
@@ -295,7 +299,7 @@ impl Addon {
         extra: &[(&str, String)],
     ) -> Result<Value> {
         let url = self.resource_url(resource, content_type, id, extra);
-        let bytes = HttpClient::new(HttpOptions::default(), None).get_bytes(&url, MAX_JSON)?;
+        let bytes = self.http.get_bytes(&url, MAX_JSON)?;
         serde_json::from_slice(&bytes).map_err(Into::into)
     }
 
@@ -416,6 +420,7 @@ mod tests {
             base_path: "/config".into(),
             query: Some("lang=en".into()),
             manifest,
+            http: HttpClient::new(HttpOptions::default(), None),
         };
         assert!(addon.matches("catalog", "movie", "x"));
         assert!(addon.matches("meta", "series", "tt123"));

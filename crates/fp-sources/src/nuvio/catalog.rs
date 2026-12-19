@@ -449,6 +449,39 @@ impl NuvioSource {
             .collect();
         Ok((items, count))
     }
+
+    fn resume_item(&self, row: &Value) -> Option<CatalogItem> {
+        let content_id = row.get("content_id").and_then(Value::as_str)?;
+        let item = match row.get("content_type").and_then(Value::as_str) {
+            Some("movie") => self
+                .first_meta("movie", content_id)
+                .ok()
+                .and_then(|meta| self.map_meta(&meta)),
+            Some("series") => {
+                let video_id = row.get("video_id").and_then(Value::as_str);
+                self.first_meta("series", content_id).ok().and_then(|meta| {
+                    let video = meta
+                        .videos
+                        .iter()
+                        .find(|video| Some(video.id.as_str()) == video_id)?;
+                    let series = key(Key::Content {
+                        content_type: "series".into(),
+                        id: content_id.into(),
+                    });
+                    Some(self.map_video(&series, &meta, video))
+                })
+            }
+            _ => None,
+        }?;
+        let mut item = item;
+        if item.runtime.is_none() {
+            item.runtime = row
+                .get("duration")
+                .and_then(Value::as_u64)
+                .map(|ms| ms as f64 / 1000.0);
+        }
+        Some(item)
+    }
 }
 
 impl Catalog for NuvioSource {
@@ -475,41 +508,21 @@ impl Catalog for NuvioSource {
             .collect();
         home.libraries.push(saved.clone());
         home.latest.push((saved, saved_items));
-        for row in self.progress_rows().into_iter().take(12) {
-            let Some(content_id) = row.get("content_id").and_then(Value::as_str) else {
-                continue;
-            };
-            let item = match row.get("content_type").and_then(Value::as_str) {
-                Some("movie") => self
-                    .first_meta("movie", content_id)
-                    .ok()
-                    .and_then(|meta| self.map_meta(&meta)),
-                Some("series") => {
-                    let video_id = row.get("video_id").and_then(Value::as_str);
-                    self.first_meta("series", content_id).ok().and_then(|meta| {
-                        let video = meta
-                            .videos
-                            .iter()
-                            .find(|video| Some(video.id.as_str()) == video_id)?;
-                        let series = key(Key::Content {
-                            content_type: "series".into(),
-                            id: content_id.into(),
-                        });
-                        Some(self.map_video(&series, &meta, video))
-                    })
-                }
-                _ => None,
-            };
-            if let Some(mut item) = item {
-                if item.runtime.is_none() {
-                    item.runtime = row
-                        .get("duration")
-                        .and_then(Value::as_u64)
-                        .map(|ms| ms as f64 / 1000.0);
-                }
-                home.resume.push(item);
-            }
-        }
+        let progress = self
+            .progress_rows()
+            .into_iter()
+            .take(12)
+            .collect::<Vec<_>>();
+        let resume = std::thread::scope(|scope| {
+            progress
+                .iter()
+                .map(|row| scope.spawn(|| self.resume_item(row)))
+                .collect::<Vec<_>>()
+                .into_iter()
+                .filter_map(|job| job.join().ok().flatten())
+                .collect::<Vec<_>>()
+        });
+        home.resume.extend(resume);
         home.next_up = self.next_up(None, 12)?;
         for collection in self.collections()? {
             let parent = self.collection_parent(&collection.id, &collection.title);
@@ -535,28 +548,26 @@ impl Catalog for NuvioSource {
                 home_catalogs.push((a, c, addon, catalog));
             }
         }
-        for batch in home_catalogs.chunks(4) {
-            let results = std::thread::scope(|scope| {
-                let jobs: Vec<_> = batch
-                    .iter()
-                    .map(|(_, _, addon, catalog)| {
-                        scope.spawn(|| self.catalog_items(addon, catalog, None, None, 0))
-                    })
-                    .collect();
-                jobs.into_iter()
-                    .map(std::thread::ScopedJoinHandle::join)
-                    .collect::<Vec<_>>()
-            });
-            for ((a, c, _, catalog), result) in batch.iter().zip(results) {
-                let parent = self.catalog_parent(*a, *c, catalog);
-                let items = result
-                    .ok()
-                    .and_then(Result::ok)
-                    .map(|(items, _)| items)
-                    .unwrap_or_default();
-                home.libraries.push(parent.clone());
-                home.latest.push((parent, items));
-            }
+        let results = std::thread::scope(|scope| {
+            home_catalogs
+                .iter()
+                .map(|(_, _, addon, catalog)| {
+                    scope.spawn(|| self.catalog_items(addon, catalog, None, None, 0))
+                })
+                .collect::<Vec<_>>()
+                .into_iter()
+                .map(std::thread::ScopedJoinHandle::join)
+                .collect::<Vec<_>>()
+        });
+        for ((a, c, _, catalog), result) in home_catalogs.iter().zip(results) {
+            let parent = self.catalog_parent(*a, *c, catalog);
+            let items = result
+                .ok()
+                .and_then(Result::ok)
+                .map(|(items, _)| items)
+                .unwrap_or_default();
+            home.libraries.push(parent.clone());
+            home.latest.push((parent, items));
         }
         log::info!(
             "Nuvio home loaded {} sections in {:.2} s",
@@ -868,11 +879,8 @@ impl Catalog for NuvioSource {
         } else {
             HashSet::new()
         };
-        let mut next = Vec::new();
+        let mut candidates = Vec::new();
         for row in self.history_rows() {
-            if next.len() >= limit {
-                break;
-            }
             if row.get("content_type").and_then(Value::as_str) != Some("series") {
                 continue;
             }
@@ -891,18 +899,34 @@ impl Catalog for NuvioSource {
             if wanted.as_deref().is_some_and(|w| w != id) || !seen.insert(id.to_string()) {
                 continue;
             }
-            let Ok(meta) = self.first_meta("series", id) else {
+            candidates.push((id.to_owned(), season, episode));
+        }
+        let metas = std::thread::scope(|scope| {
+            candidates
+                .iter()
+                .map(|(id, _, _)| scope.spawn(|| self.first_meta("series", id)))
+                .collect::<Vec<_>>()
+                .into_iter()
+                .map(|job| job.join().ok().and_then(Result::ok))
+                .collect::<Vec<_>>()
+        });
+        let mut next = Vec::new();
+        for ((id, season, episode), meta) in candidates.into_iter().zip(metas) {
+            if next.len() >= limit {
+                break;
+            }
+            let Some(meta) = meta else {
                 continue;
             };
             let series_key = key(Key::Content {
                 content_type: "series".into(),
-                id: id.into(),
+                id: id.clone(),
             });
             let mut videos: Vec<_> = meta.videos.iter().filter(|v| v.available).collect();
             videos.sort_by_key(|v| (v.season, v.episode));
             if let Some(video) = videos.into_iter().find(|v| {
                 (u64::from(v.season), u64::from(v.episode)) > (season, episode)
-                    && !self.watched("series", id, Some(v.season), Some(v.episode))
+                    && !self.watched("series", &id, Some(v.season), Some(v.episode))
             }) {
                 next.push(self.map_video(&series_key, &meta, video));
             }

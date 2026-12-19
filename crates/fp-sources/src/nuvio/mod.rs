@@ -325,25 +325,22 @@ impl NuvioSource {
             .collect();
         let mut addons = Vec::new();
         let mut first_error = None;
-        for batch in urls.chunks(4) {
-            let results = std::thread::scope(|scope| {
-                let jobs: Vec<_> = batch
-                    .iter()
-                    .map(|url| scope.spawn(|| Addon::load(url.clone())))
-                    .collect();
-                jobs.into_iter()
-                    .map(std::thread::ScopedJoinHandle::join)
-                    .collect::<Vec<_>>()
-            });
-            for result in results {
-                match result {
-                    Ok(Ok(addon)) => addons.push(addon),
-                    Ok(Err(error)) if first_error.is_none() => first_error = Some(error),
-                    Err(_) if first_error.is_none() => {
-                        first_error = Some(Error::Config("Nuvio addon load failed".into()));
-                    }
-                    _ => {}
+        let results = std::thread::scope(|scope| {
+            urls.iter()
+                .map(|url| scope.spawn(|| Addon::load(url.clone())))
+                .collect::<Vec<_>>()
+                .into_iter()
+                .map(std::thread::ScopedJoinHandle::join)
+                .collect::<Vec<_>>()
+        });
+        for result in results {
+            match result {
+                Ok(Ok(addon)) => addons.push(addon),
+                Ok(Err(error)) if first_error.is_none() => first_error = Some(error),
+                Err(_) if first_error.is_none() => {
+                    first_error = Some(Error::Config("Nuvio addon load failed".into()));
                 }
+                _ => {}
             }
         }
         if addons.is_empty()
