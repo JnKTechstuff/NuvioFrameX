@@ -100,15 +100,16 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let ceiling_facing = abs(dot(normal, ceiling_to_surface));
     let ceiling_distance = distance(pos, ceiling_pos);
     let ceiling_light = ceiling_facing / (1.0 + 0.02 * ceiling_distance * ceiling_distance);
-    let glow = f32(in.light_flags & 1u) * mix(pc.lights_down, 1.0, pc.lights);
-    let exit_light = pc.lights_down * select(0.02 + 0.035 * spill, 0.0, (in.light_flags & 32u) != 0u);
+    let residual = pc.lights_down * (1.0 - pc.lights);
+    let glow = f32(in.light_flags & 1u) * (residual + pc.lights);
+    let exit_light = residual * select(0.02 + 0.035 * spill, 0.0, (in.light_flags & 32u) != 0u);
     // `lights_down` is the residual emergency/exit level; `lights` controls
     // the actual room fixtures. The screen remains a small source when the
     // house lights fade, while the ceiling contribution follows the control.
-    let ambient = 0.025 * pc.lights_down + 0.15 * pc.lights;
-    let direct = screen_light * (0.35 * pc.lights_down + 0.65 * pc.lights)
+    let ambient = 0.025 * residual + 0.15 * pc.lights;
+    let direct = screen_light * (0.35 * residual + 0.65 * pc.lights)
         + 0.35 * pc.lights * ceiling_light;
-    let lit_floor = select(0.0, 0.08, pc.lights_down + pc.lights > 0.0);
+    let lit_floor = select(0.0, 0.08, residual + pc.lights > 0.0);
     let exposure = max(ambient + direct + exit_light, lit_floor + 0.82 * glow);
     return vec4<f32>(base * grain * exposure, 1.0);
 }
