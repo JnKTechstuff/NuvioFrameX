@@ -36,6 +36,7 @@ const BANNER: f32 = 320.0;
 /// The pages open on a server, the one shown last.
 pub struct CatalogView {
     pub pages: Vec<Page>,
+    pub pre_show_count: u8,
 }
 
 pub struct Page {
@@ -411,6 +412,7 @@ impl CatalogView {
     /// The server's front page, loading under `seq`.
     pub fn new(seq: u64) -> CatalogView {
         CatalogView {
+            pre_show_count: 0,
             pages: vec![Page {
                 seq,
                 request_seq: None,
@@ -775,8 +777,11 @@ enum Go {
     Open(CatalogItem),
     /// This item alone; `.1` from the start.
     Play(CatalogItem, bool),
+    PlayWithPreshow(CatalogItem, bool, u8),
+    Trailer(String),
     /// Play a Nuvio stream chosen from the source list.
     PlayStream(CatalogItem, String),
+    PlayStreamWithPreshow(CatalogItem, String, u8),
     Sources(CatalogItem),
     /// These in turn: the page's Play all.
     PlayAll(Vec<CatalogItem>),
@@ -951,12 +956,12 @@ pub fn page(
                 prefer_source_selection,
                 choose_source,
             ),
-            Body::Item { item } => details(ui, v, source, item, caps),
+            Body::Item { item } => details(ui, v, source, item, caps, &mut j.pre_show_count),
             Body::SourceChoices {
                 item,
                 provider,
                 sort_smallest,
-            } => source_choices(ui, item, loading, provider, sort_smallest),
+            } => source_choices(ui, item, loading, provider, sort_smallest, j.pre_show_count),
             // Drawn by the folder browser before this.
             Body::Folders { .. } => None,
         };
@@ -992,6 +997,12 @@ fn follow(v: &mut View, source: &str, j: &mut CatalogView, go: Go) {
             v.actions
                 .push(Action::Open(request(source, &item, from_start)));
         }
+        Go::PlayWithPreshow(item, from_start, count) => {
+            let mut req = request(source, &item, from_start);
+            req.pre_show_count = count;
+            v.actions.push(Action::Open(req));
+        }
+        Go::Trailer(url) => v.actions.push(Action::OpenTrailer(url)),
         Go::PlayStream(mut item, version) => {
             item.version = Some(version.clone());
             v.actions.push(Action::CatalogVersion {
@@ -1000,6 +1011,17 @@ fn follow(v: &mut View, source: &str, j: &mut CatalogView, go: Go) {
                 version: Some(version),
             });
             v.actions.push(Action::Open(request(source, &item, false)));
+        }
+        Go::PlayStreamWithPreshow(mut item, version, count) => {
+            item.version = Some(version.clone());
+            v.actions.push(Action::CatalogVersion {
+                source: source.to_string(),
+                location: item.location.clone(),
+                version: Some(version.clone()),
+            });
+            let mut req = request(source, &item, false);
+            req.pre_show_count = count;
+            v.actions.push(Action::Open(req));
         }
         Go::Sources(item) => {
             let seq = v.state.next_seq();
@@ -2160,6 +2182,7 @@ fn details(
     source: &str,
     item: &mut CatalogItem,
     caps: CatalogCapabilities,
+    pre_show_count: &mut u8,
 ) -> Option<Go> {
     let mut go = None;
     let nuvio = v
@@ -2183,7 +2206,15 @@ fn details(
         .or_else(|| item.landscape.clone())
         .or_else(|| item.poster.clone());
     if nuvio {
-        go = nuvio_details_hero(ui, v, item, caps, select_source, key.as_deref());
+        go = nuvio_details_hero(
+            ui,
+            v,
+            item,
+            caps,
+            select_source,
+            key.as_deref(),
+            pre_show_count,
+        );
     } else {
         page::banner(ui, v.thumbs, key.as_deref(), BANNER, |inner| {
             inner.add_space(14.0);
@@ -2211,9 +2242,38 @@ fn details(
                 if widgets::button(ui, Some(icons::PLAY), &label, Kind::Primary).clicked() {
                     go = Some(if select_source {
                         Go::Sources(item.clone())
+                    } else if *pre_show_count > 0 && item.kind == CatalogKind::Movie {
+                        Go::PlayWithPreshow(item.clone(), false, *pre_show_count)
                     } else {
                         Go::Play(item.clone(), false)
                     });
+                }
+                if item.kind == CatalogKind::Movie {
+                    ui.add_space(8.0);
+                    ui.label("Pre-show trailers");
+                    egui::ComboBox::from_id_salt("details-preshow")
+                        .selected_text(if *pre_show_count == 0 {
+                            "Off".to_owned()
+                        } else {
+                            format!("{} trailers", *pre_show_count)
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(pre_show_count, 0, "Off");
+                            for count in 1..=5 {
+                                ui.selectable_value(
+                                    pre_show_count,
+                                    count,
+                                    format!("{count} trailers"),
+                                );
+                            }
+                        });
+                }
+                if let Some(url) = &item.trailer_url {
+                    if widgets::button(ui, Some(icons::PLAY), "Trailer preview", Kind::Secondary)
+                        .clicked()
+                    {
+                        go = Some(Go::Trailer(url.clone()));
+                    }
                 }
                 if resume
                     && widgets::button(
@@ -2445,6 +2505,7 @@ fn nuvio_details_hero(
     caps: CatalogCapabilities,
     select_source: bool,
     art: Option<&str>,
+    pre_show_count: &mut u8,
 ) -> Option<Go> {
     let mut go = None;
     let image_width = (ui.available_width() * 0.42).clamp(280.0, 600.0);
@@ -2475,12 +2536,37 @@ fn nuvio_details_hero(
                 {
                     go = Some(if select_source {
                         Go::Sources(item.clone())
+                    } else if *pre_show_count > 0 && item.kind == CatalogKind::Movie {
+                        Go::PlayWithPreshow(item.clone(), false, *pre_show_count)
                     } else {
                         Go::Play(item.clone(), false)
                     });
                 }
+                if item.kind == CatalogKind::Movie {
+                    ui.label("Pre-show trailers");
+                    egui::ComboBox::from_id_salt("nuvio-details-preshow")
+                        .selected_text(if *pre_show_count == 0 {
+                            "Off".to_owned()
+                        } else {
+                            format!("{} trailers", *pre_show_count)
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(pre_show_count, 0, "Off");
+                            for count in 1..=5 {
+                                ui.selectable_value(
+                                    pre_show_count,
+                                    count,
+                                    format!("{count} trailers"),
+                                );
+                            }
+                        });
+                }
                 if let Some(url) = &item.trailer_url {
-                    ui.hyperlink_to("Trailer", url);
+                    if widgets::button(ui, Some(icons::PLAY), "Trailer preview", Kind::Secondary)
+                        .clicked()
+                    {
+                        go = Some(Go::Trailer(url.clone()));
+                    }
                 }
                 go = go.take().or(mark_chips(ui, item, caps));
             });
@@ -2495,6 +2581,7 @@ fn source_choices(
     loading: bool,
     provider: &mut usize,
     sort_smallest: &mut bool,
+    pre_show_count: u8,
 ) -> Option<Go> {
     let width = ui.available_width().min(1240.0);
     ui.set_max_width(width);
@@ -2636,7 +2723,11 @@ fn source_choices(
                 .corner_radius(egui::CornerRadius::same(10)),
         );
         if response.clicked() || play_response.clicked() {
-            selected = Some(Go::PlayStream(item.clone(), version.id.clone()));
+            selected = Some(if pre_show_count > 0 && item.kind == CatalogKind::Movie {
+                Go::PlayStreamWithPreshow(item.clone(), version.id.clone(), pre_show_count)
+            } else {
+                Go::PlayStream(item.clone(), version.id.clone())
+            });
         }
         ui.add_space(8.0);
     }

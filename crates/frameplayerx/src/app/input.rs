@@ -123,9 +123,9 @@ impl App {
                         text,
                     } => {
                         self.last_activity = Instant::now();
-                        if *pressed && self.compose_key(target, *code, *mods, text.as_deref()) {
-                            continue;
-                        }
+                        // Leave text composition and clipboard shortcuts to
+                        // the platform keyboard.  The old app IME consumed
+                        // some Ctrl+V events before egui could paste them.
                         if *pressed && *code == KeyCode::Escape && mods.is_empty() {
                             self.panels[target].push(escape());
                             continue;
@@ -441,6 +441,7 @@ impl App {
                         p.settings.screen_distance = d.screen_distance;
                         p.settings.screen_height = d.screen_height;
                         p.settings.cinema_row = None;
+                        p.settings.cinema_seat = None;
                     }
                     p.settings_dirty = true;
                     self.ui.toast(tr!("toast-view-reset"));
@@ -766,7 +767,7 @@ mod tests {
     }
 
     #[test]
-    fn typing_into_focused_field_suppresses_shortcuts_and_a_keyboard_hides_the_floating_one() {
+    fn typing_into_focused_field_suppresses_shortcuts_without_an_app_keyboard() {
         let mut app = test_app();
         app.panels[MAIN].visible = true;
         let mut typed = String::new();
@@ -780,15 +781,12 @@ mod tests {
             });
         });
         assert_eq!(app.keyboard_target(), Some(MAIN));
-        assert!(app.floating_keyboard_wanted());
+        assert!(!app.floating_keyboard_wanted());
         app.ui.km_status.keyboard = true;
-        assert!(
-            !app.floating_keyboard_wanted(),
-            "a connected keyboard hides the floating one"
-        );
+        assert!(!app.floating_keyboard_wanted());
         // Show keyboard, in its place, brings it up anyway.
         app.ui.keyboard_anyway = true;
-        assert!(app.floating_keyboard_wanted());
+        assert!(!app.floating_keyboard_wanted());
         app.ui.keyboard_anyway = false;
         assert!(!app.settings.follow);
 

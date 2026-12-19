@@ -227,6 +227,8 @@ impl std::fmt::Debug for WebAddress {
 pub enum Action {
     /// Plays this video alone.
     Open(OpenRequest),
+    /// Opens a trailer in the player while leaving the browse UI available.
+    OpenTrailer(String),
     /// Makes the list Up next and plays it from `.1` (Play all, a playlist).
     PlayAll(Vec<OpenRequest>, usize),
     /// Lists the current folder and its subfolders before starting playback;

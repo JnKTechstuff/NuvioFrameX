@@ -320,8 +320,12 @@ impl CinemaRoom {
     }
 
     /// The eyes of the middle seat in `row`, 1 being the front row.
-    pub fn seat(self, row: u8) -> Vec3 {
-        row_seat(self.asset().seats, row)
+    pub fn seat(self, row: u8, column: i8) -> Vec3 {
+        let mut seat = row_seat(self.asset().seats, row);
+        // Room assets describe the centre seat of each row.  Seat spacing is
+        // deliberately kept in room space so it works for both bundled rooms.
+        seat.x += f32::from(column.clamp(-3, 3)) * 0.62;
+        seat
     }
 
     /// Room metres to world space: `seat`'s eyes at `viewer`'s origin,

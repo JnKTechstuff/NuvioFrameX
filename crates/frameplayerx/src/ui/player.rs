@@ -2511,25 +2511,32 @@ pub(super) fn global_background(ui: &mut egui::Ui, settings: &mut crate::setting
         );
     } else if let Some(room) = crate::playback::room_for(settings.environment()) {
         ui.label(RichText::new(tr!("background-room-desc")).color(theme::TEXT_3));
-        let seat = Seat {
-            row: settings.cinema_row(),
-            curvature: settings.cinema_curvature(),
-            curvature_default: 0.0,
-        };
-        let (row, curvature) = seat_sliders(ui, room, seat);
-        if let Some(row) = row {
-            settings.set_cinema_row(row);
-        }
-        if let Some(curvature) = curvature {
-            settings.set_cinema_curvature(curvature);
-        }
-        // The colour is still round the menus and the videos that aren't flat.
+        // Keep the room choice and other background controls together; the
+        // seating controls are deliberately last so they do not crowd them.
         ui.add_space(6.0);
         background_controls(
             ui,
             &mut settings.default_view.background,
             tr!("settings-background-menus-desc"),
         );
+        ui.add_space(10.0);
+        widgets::section_label(ui, "Cinema seating");
+        let seat = Seat {
+            row: settings.cinema_row(),
+            column: settings.cinema_seat(),
+            curvature: settings.cinema_curvature(),
+            curvature_default: 0.0,
+        };
+        let (row, column, curvature) = seat_sliders(ui, room, seat);
+        if let Some(row) = row {
+            settings.set_cinema_row(row);
+        }
+        if let Some(column) = column {
+            settings.set_cinema_seat(column);
+        }
+        if let Some(curvature) = curvature {
+            settings.set_cinema_curvature(curvature);
+        }
     } else {
         background_controls(
             ui,
@@ -2669,15 +2676,20 @@ pub(super) fn house_lights(ui: &mut egui::Ui, lights: &mut crate::settings::Hous
 /// and when reset.
 struct Seat {
     row: u8,
+    column: i8,
     curvature: f32,
     curvature_default: f32,
 }
 
 /// The seat layout of `room` and how much its screen curves; what was changed.
-fn seat_sliders(ui: &mut egui::Ui, room: CinemaRoom, seat: Seat) -> (Option<u8>, Option<f32>) {
+fn seat_sliders(
+    ui: &mut egui::Ui,
+    room: CinemaRoom,
+    seat: Seat,
+) -> (Option<u8>, Option<i8>, Option<f32>) {
     let rows = room.rows();
     let mut curvature = seat.curvature;
-    let (mut new_row, mut new_curvature) = (None, None);
+    let (mut new_row, mut new_column, mut new_curvature) = (None, None, None);
     ui.label(RichText::new(tr!("adjust-row-layout")).color(theme::TEXT_2));
     ui.add_space(4.0);
     ui.vertical(|ui| {
@@ -2685,8 +2697,8 @@ fn seat_sliders(ui: &mut egui::Ui, room: CinemaRoom, seat: Seat) -> (Option<u8>,
         for row in 1..=rows {
             ui.horizontal(|ui| {
                 ui.add_sized([48.0, 28.0], egui::Label::new(format!("{row}")));
-                for _ in 0..7 {
-                    let selected = row == seat.row.clamp(1, rows);
+                for column in -3..=3 {
+                    let selected = row == seat.row.clamp(1, rows) && column == seat.column;
                     let fill = if selected {
                         theme::ACCENT
                     } else {
@@ -2705,6 +2717,7 @@ fn seat_sliders(ui: &mut egui::Ui, room: CinemaRoom, seat: Seat) -> (Option<u8>,
                         .clicked()
                     {
                         new_row = Some(row);
+                        new_column = Some(column);
                     }
                 }
             });
@@ -2724,7 +2737,7 @@ fn seat_sliders(ui: &mut egui::Ui, room: CinemaRoom, seat: Seat) -> (Option<u8>,
             new_curvature = Some(curvature);
         }
     });
-    (new_row, new_curvature)
+    (new_row, new_column, new_curvature)
 }
 
 /// A video's background: with `rooms`, a cinema room can be chosen too.
@@ -2751,16 +2764,22 @@ fn video_background(
         return;
     }
     if let Some(room) = crate::playback::room_for(environment).filter(|_| rooms) {
+        ui.add_space(8.0);
+        widgets::section_label(ui, "Cinema seating");
         let seat = Seat {
             row: view.cinema_row.unwrap_or_else(|| settings.cinema_row()),
+            column: view.cinema_seat.unwrap_or_else(|| settings.cinema_seat()),
             curvature: view
                 .cinema_curvature
                 .unwrap_or_else(|| settings.cinema_curvature()),
             curvature_default: settings.cinema_curvature(),
         };
-        let (row, curvature) = seat_sliders(ui, room, seat);
+        let (row, column, curvature) = seat_sliders(ui, room, seat);
         if row.is_some() {
             view.cinema_row = row;
+        }
+        if column.is_some() {
+            view.cinema_seat = column;
         }
         if curvature.is_some() {
             view.cinema_curvature = curvature;

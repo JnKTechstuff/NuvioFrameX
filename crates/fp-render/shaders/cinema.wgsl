@@ -106,10 +106,11 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     // `lights_down` is the residual emergency/exit level; `lights` controls
     // the actual room fixtures. The screen remains a small source when the
     // house lights fade, while the ceiling contribution follows the control.
-    let ambient = 0.025 * residual + 0.15 * pc.lights;
+    // The atlas is material colour only.  Every visible room contribution is
+    // multiplied by an explicit light control, so zero really means dark.
+    let ambient = 0.025 * residual;
     let direct = screen_light * (0.35 * residual + 0.65 * pc.lights)
         + 0.35 * pc.lights * ceiling_light;
-    let lit_floor = select(0.0, 0.08, residual + pc.lights > 0.0);
-    let exposure = max(ambient + direct + exit_light, lit_floor + 0.82 * glow);
+    let exposure = ambient + direct + exit_light + 0.82 * glow;
     return vec4<f32>(base * grain * exposure, 1.0);
 }

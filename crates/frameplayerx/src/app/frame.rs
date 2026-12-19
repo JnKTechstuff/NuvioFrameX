@@ -139,7 +139,10 @@ impl App {
     /// a keyboard with letter keys is connected to type with and Show
     /// keyboard, in its place, wasn't pressed.
     pub(super) fn floating_keyboard_wanted(&self) -> bool {
-        self.keyboard_target().is_some() && (!self.ui.km_status.keyboard || self.ui.keyboard_anyway)
+        // Steam Frame owns the on-screen keyboard.  Do not render a second
+        // app keyboard over it; this also preserves the system clipboard and
+        // whichever keyboard the user selected in SteamOS.
+        false
     }
 
     /// Squeezing a grip on the library panel, the control bar, the adjust
@@ -482,7 +485,7 @@ impl App {
             self.ui.keyboard_anyway = false;
         }
         // With a keyboard connected, Show keyboard stands in its place.
-        self.panels[KEYBOARD].visible = kb_target.is_some();
+        self.panels[KEYBOARD].visible = false;
         self.place_panels(anchor, kb_target);
         self.panels[WAKE].visible = self.playback.is_some()
             && !self.ui_visible
@@ -494,7 +497,7 @@ impl App {
         }
         let mut buzz = Vec::new();
         let head_hit = self.route_input(&input, anchor, head, mouse_frame, &km_events, &mut buzz);
-        self.panels[KEYBOARD].visible = self.keyboard_target().is_some();
+        self.panels[KEYBOARD].visible = false;
         // Faint until the dot is on it.
         self.panels[WAKE].opacity = if head_hit.is_some_and(|(i, _)| i == WAKE) {
             1.0
@@ -1177,7 +1180,8 @@ impl App {
         }
         // Paint the keyboard first so a pressed key's text reaches its target
         // panel and paints on the same frame.
-        self.paint_keyboard(renderer, input.time, kb_target);
+        // Text input is forwarded to the focused egui field.  The platform
+        // keyboard is intentionally not painted by FramePlayerX.
         let devices = self.services.haptic_statuses();
         let passthrough_available = input.passthrough_available;
         let mut painted = [false; 9];
@@ -1402,7 +1406,8 @@ impl App {
                 video.pixel_aspect = v.pixel_aspect as f32;
                 if let Some(room) = p.cinema_room(&self.settings, input.passthrough_available) {
                     showing = true;
-                    let seat = room.seat(p.cinema_row(&self.settings));
+                    let seat =
+                        room.seat(p.cinema_row(&self.settings), p.cinema_seat(&self.settings));
                     let pose = room.pose(player, seat);
                     let house = self.settings.house_lights;
                     let lights = self.cinema.lights_at(

@@ -642,29 +642,14 @@ fn playback(ui: &mut egui::Ui, v: &mut View) {
             Some(tr!("settings-seek-previews-live-desc")),
             &mut s.seek_previews,
         );
-        r.switch(
-            tr!("settings-preshow"),
-            Some(tr!("settings-preshow-desc")),
-            &mut s.pre_show.enabled,
-        );
     });
-    if s.pre_show.enabled {
-        ui.add_space(6.0);
-        let mut count = f32::from(s.pre_show.max_trailers);
-        if ui
-            .add(egui::Slider::new(&mut count, 1.0..=5.0).text(tr!("settings-preshow-count")))
-            .on_hover_text(tr!("settings-preshow-count-desc"))
-            .changed()
-        {
-            s.pre_show.max_trailers = count.round() as u8;
-        }
-        ui.label(RichText::new(tr!("settings-tmdb-key")).color(theme::TEXT_2));
-        ui.add(
-            egui::TextEdit::singleline(&mut s.tmdb_api_key)
-                .password(true)
-                .hint_text(tr!("settings-tmdb-key-hint")),
-        );
-    }
+    ui.add_space(6.0);
+    ui.label(RichText::new(tr!("settings-tmdb-key")).color(theme::TEXT_2));
+    ui.add(
+        egui::TextEdit::singleline(&mut s.tmdb_api_key)
+            .password(true)
+            .hint_text(tr!("settings-tmdb-key-hint")),
+    );
     heading(ui, tr!("settings-default-format"));
     note(ui, tr!("settings-default-format-desc"));
     ui.add_space(6.0);

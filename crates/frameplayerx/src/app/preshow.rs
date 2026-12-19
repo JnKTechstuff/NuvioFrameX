@@ -23,8 +23,12 @@ static CACHE: OnceLock<Mutex<Option<CachedTrailers>>> = OnceLock::new();
 /// Finds a few upcoming US theatrical trailers and resolves them to media
 /// playlists/URLs. Nothing is downloaded; the player reads the returned URL.
 pub(crate) fn trailers(settings: &Settings) -> Vec<String> {
+    trailers_with_count(settings, settings.pre_show.max_trailers)
+}
+
+pub(crate) fn trailers_with_count(settings: &Settings, count: u8) -> Vec<String> {
     let key = settings.tmdb_api_key.trim();
-    if !settings.pre_show.enabled || key.is_empty() || settings.pre_show.max_trailers == 0 {
+    if key.is_empty() || count == 0 {
         return Vec::new();
     }
     if let Some(cached) = CACHE
@@ -33,9 +37,7 @@ pub(crate) fn trailers(settings: &Settings) -> Vec<String> {
         .ok()
         .and_then(|cache| cache.clone())
         .filter(|cached| {
-            cached.key == key
-                && cached.count == settings.pre_show.max_trailers
-                && cached.fetched.elapsed() < CACHE_TTL
+            cached.key == key && cached.count == count && cached.fetched.elapsed() < CACHE_TTL
         })
     {
         return cached.urls;
@@ -63,17 +65,30 @@ pub(crate) fn trailers(settings: &Settings) -> Vec<String> {
         .filter_map(|movie| movie.get("id").and_then(Value::as_u64))
         .take(12)
         .filter_map(|id| trailer_for(&http, key, id))
-        .take(usize::from(settings.pre_show.max_trailers))
+        .take(usize::from(count))
         .collect();
     if let Ok(mut cache) = CACHE.get_or_init(|| Mutex::new(None)).lock() {
         *cache = Some(CachedTrailers {
             key: key.to_owned(),
-            count: settings.pre_show.max_trailers,
+            count,
             fetched: Instant::now(),
             urls: urls.clone(),
         });
     }
     urls
+}
+
+/// Resolve a YouTube watch URL or id to a directly playable stream.
+pub(crate) fn resolve_url(url: &str) -> Option<String> {
+    let id = url
+        .split("v=")
+        .nth(1)
+        .or_else(|| url.split("youtu.be/").nth(1))
+        .unwrap_or(url)
+        .split(['&', '?', '#'])
+        .next()?;
+    let http = HttpClient::new(HttpOptions::default(), None);
+    resolve_youtube(&http, id)
 }
 
 fn release_within_next_two_months(movie: &Value, today: i64) -> bool {

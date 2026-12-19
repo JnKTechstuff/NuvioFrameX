@@ -52,6 +52,9 @@ pub struct OpenRequest {
     pub paused: bool,
     /// Internal marker for clips in the automatic cinema pre-show queue.
     pub pre_show: bool,
+    /// Number of automatically discovered trailers to play before this item.
+    #[serde(default)]
+    pub pre_show_count: u8,
 }
 
 /// How far a track can be moved either way, in milliseconds.
@@ -1606,6 +1609,14 @@ impl Playback {
         self.current_settings()
             .cinema_row
             .unwrap_or_else(|| settings.cinema_row())
+    }
+
+    /// The seat within the selected cinema row, its own or the global one.
+    pub fn cinema_seat(&self, settings: &Settings) -> i8 {
+        self.current_settings()
+            .cinema_seat
+            .unwrap_or_else(|| settings.cinema_seat())
+            .clamp(-3, 3)
     }
 
     /// How much the cinema's screen curves for this video, its own or the

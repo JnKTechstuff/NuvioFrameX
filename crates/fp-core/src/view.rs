@@ -91,6 +91,10 @@ pub struct ViewSettings {
     /// The cinema row to sit in, 1 being the front row; `None` follows
     /// Settings › Video position.
     pub cinema_row: Option<u8>,
+    /// The seat within the row, from left (-3) to right (3); `None` follows
+    /// the global setting.
+    #[serde(default)]
+    pub cinema_seat: Option<i8>,
     /// How much the cinema's screen curves, from 0 (flat) to 1 (as deep as
     /// the room allows); `None` follows Settings › Video position.
     pub cinema_curvature: Option<f32>,
@@ -166,6 +170,7 @@ impl Default for ViewSettings {
             background: BACKGROUND,
             environment: BackgroundEnvironment::UseGlobal,
             cinema_row: None,
+            cinema_seat: None,
             cinema_curvature: None,
             subtitle_distance: 2.5,
             subtitle_size: 1.0,
@@ -252,6 +257,11 @@ impl ViewSettings {
                 self.cinema_row
             } else {
                 other.cinema_row
+            },
+            cinema_seat: if t < 0.5 {
+                self.cinema_seat
+            } else {
+                other.cinema_seat
             },
             cinema_curvature: blend(self.cinema_curvature, other.cinema_curvature),
             subtitle_distance: l(self.subtitle_distance, other.subtitle_distance),

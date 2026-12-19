@@ -131,7 +131,10 @@ impl Default for PreShow {
 impl Default for HouseLights {
     fn default() -> Self {
         HouseLights {
-            playing: 1.0,
+            // A playing movie should be fully dimmed unless the user asks
+            // for a house-light level.  Keeping this at 1 made the room
+            // appear permanently lit when the dimmer reached zero.
+            playing: 0.0,
             dim_secs: DEFAULT_HOUSE_LIGHTS_DIM_SECS,
         }
     }
@@ -502,6 +505,14 @@ impl Settings {
         self.default_view.cinema_row = Some(row);
     }
 
+    pub fn cinema_seat(&self) -> i8 {
+        self.default_view.cinema_seat.unwrap_or(0).clamp(-3, 3)
+    }
+
+    pub fn set_cinema_seat(&mut self, seat: i8) {
+        self.default_view.cinema_seat = Some(seat.clamp(-3, 3));
+    }
+
     /// The cinema screen's curve for videos that follow Settings › Video
     /// position.
     pub fn cinema_curvature(&self) -> f32 {
@@ -557,6 +568,7 @@ impl Settings {
             focus_own: Some(false),
             environment: BackgroundEnvironment::UseGlobal,
             cinema_row: None,
+            cinema_seat: None,
             cinema_curvature: None,
             subtitle_colour: None,
             screen_glow: None,

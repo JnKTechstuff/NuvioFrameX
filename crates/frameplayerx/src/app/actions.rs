@@ -11,6 +11,18 @@ impl App {
                 self.cancel_folder_play_all();
                 self.open_with_preshow(req);
             }
+            Action::OpenTrailer(url) => {
+                let location = crate::app::preshow::resolve_url(&url).unwrap_or(url);
+                let req = OpenRequest {
+                    location,
+                    title: Some("Trailer preview".into()),
+                    start_at: Some(0.0),
+                    ..Default::default()
+                };
+                self.open_request(req);
+                self.show_browser = true;
+                self.ui_visible = true;
+            }
             Action::PlayAll(list, pos) => self.play_all(list, pos),
             Action::FolderPlayAll {
                 source,
@@ -410,8 +422,14 @@ impl App {
     }
 
     fn open_with_preshow(&mut self, req: OpenRequest) {
-        let urls = preshow::trailers(&self.settings);
-        if req.pre_show || urls.is_empty() {
+        let count = req.pre_show_count;
+        let urls = preshow::trailers_with_count(&self.settings, count);
+        if req.pre_show || count == 0 || urls.is_empty() {
+            let mut req = req;
+            if count > 0 {
+                req.start_at = Some(0.0);
+            }
+            req.pre_show_count = 0;
             self.queue.set(vec![req.clone()], 0);
             self.open_request(req);
             return;
@@ -426,6 +444,9 @@ impl App {
                 ..Default::default()
             })
             .collect::<Vec<_>>();
+        let mut req = req;
+        req.start_at = Some(0.0);
+        req.pre_show_count = 0;
         queue.push(req);
         let first = queue[0].clone();
         self.queue.set(queue, 0);
