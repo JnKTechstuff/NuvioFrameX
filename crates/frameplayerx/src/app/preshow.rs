@@ -3,9 +3,22 @@
 use crate::settings::Settings;
 use fp_sources::http::{HttpClient, HttpOptions};
 use serde_json::Value;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const TMDB: &str = "https://api.themoviedb.org/3";
 const YOUTUBE: &str = "https://www.youtube.com";
+const CACHE_TTL: Duration = Duration::from_secs(10 * 60);
+
+#[derive(Clone)]
+struct CachedTrailers {
+    key: String,
+    count: u8,
+    fetched: Instant,
+    urls: Vec<String>,
+}
+
+static CACHE: OnceLock<Mutex<Option<CachedTrailers>>> = OnceLock::new();
 
 /// Finds a few upcoming US theatrical trailers and resolves them to media
 /// playlists/URLs. Nothing is downloaded; the player reads the returned URL.
@@ -13,6 +26,19 @@ pub(crate) fn trailers(settings: &Settings) -> Vec<String> {
     let key = settings.tmdb_api_key.trim();
     if !settings.pre_show.enabled || key.is_empty() || settings.pre_show.max_trailers == 0 {
         return Vec::new();
+    }
+    if let Some(cached) = CACHE
+        .get_or_init(|| Mutex::new(None))
+        .lock()
+        .ok()
+        .and_then(|cache| cache.clone())
+        .filter(|cached| {
+            cached.key == key
+                && cached.count == settings.pre_show.max_trailers
+                && cached.fetched.elapsed() < CACHE_TTL
+        })
+    {
+        return cached.urls;
     }
     let http = HttpClient::new(HttpOptions::default(), None);
     let upcoming = format!("{TMDB}/movie/upcoming?api_key={key}&language=en-US&region=US&page=1");
@@ -27,13 +53,46 @@ pub(crate) fn trailers(settings: &Settings) -> Vec<String> {
     let Some(results) = json.get("results").and_then(Value::as_array) else {
         return Vec::new();
     };
-    results
+    let today = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_secs() as i64)
+        .div_euclid(86_400);
+    let urls = results
         .iter()
+        .filter(|movie| release_within_next_two_months(movie, today))
         .filter_map(|movie| movie.get("id").and_then(Value::as_u64))
         .take(12)
         .filter_map(|id| trailer_for(&http, key, id))
         .take(usize::from(settings.pre_show.max_trailers))
-        .collect()
+        .collect();
+    if let Ok(mut cache) = CACHE.get_or_init(|| Mutex::new(None)).lock() {
+        *cache = Some(CachedTrailers {
+            key: key.to_owned(),
+            count: settings.pre_show.max_trailers,
+            fetched: Instant::now(),
+            urls: urls.clone(),
+        });
+    }
+    urls
+}
+
+fn release_within_next_two_months(movie: &Value, today: i64) -> bool {
+    let Some(date) = movie.get("release_date").and_then(Value::as_str) else {
+        return false;
+    };
+    let mut parts = date.split('-');
+    let (Some(year), Some(month), Some(day)) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    if parts.next().is_some() {
+        return false;
+    }
+    let (Ok(year), Ok(month), Ok(day)) = (year.parse::<i64>(), month.parse::<u32>(), day.parse())
+    else {
+        return false;
+    };
+    let release = fp_sources::timeutil::days_from_civil(year, month, day);
+    (today..=today + 62).contains(&release)
 }
 
 fn trailer_for(http: &HttpClient, key: &str, id: u64) -> Option<String> {
