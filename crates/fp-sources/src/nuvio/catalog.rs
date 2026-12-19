@@ -684,6 +684,19 @@ impl Catalog for NuvioSource {
             None => None,
         };
         let mut seen = HashSet::new();
+        let continuing: HashSet<String> = if series.is_none() {
+            self.progress_rows()
+                .iter()
+                .filter(|row| row.get("content_type").and_then(Value::as_str) == Some("series"))
+                .filter_map(|row| {
+                    row.get("content_id")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                })
+                .collect()
+        } else {
+            HashSet::new()
+        };
         let mut next = Vec::new();
         for row in self.history_rows() {
             if next.len() >= limit {
@@ -695,6 +708,15 @@ impl Catalog for NuvioSource {
             let Some(id) = row.get("content_id").and_then(Value::as_str) else {
                 continue;
             };
+            let (Some(season), Some(episode)) = (
+                row.get("season").and_then(Value::as_u64),
+                row.get("episode").and_then(Value::as_u64),
+            ) else {
+                continue;
+            };
+            if continuing.contains(id) {
+                continue;
+            }
             if wanted.as_deref().is_some_and(|w| w != id) || !seen.insert(id.to_string()) {
                 continue;
             }
@@ -707,10 +729,10 @@ impl Catalog for NuvioSource {
             });
             let mut videos: Vec<_> = meta.videos.iter().filter(|v| v.available).collect();
             videos.sort_by_key(|v| (v.season, v.episode));
-            if let Some(video) = videos
-                .into_iter()
-                .find(|v| !self.watched("series", id, Some(v.season), Some(v.episode)))
-            {
+            if let Some(video) = videos.into_iter().find(|v| {
+                (u64::from(v.season), u64::from(v.episode)) > (season, episode)
+                    && !self.watched("series", id, Some(v.season), Some(v.episode))
+            }) {
                 next.push(self.map_video(&series_key, &meta, video));
             }
         }

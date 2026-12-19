@@ -443,6 +443,7 @@ mod tests {
         assert_eq!(next.len(), 1);
         assert_eq!(next[0].name, "Second");
         source.set_watched("series", "show", Some(1), Some(2), true);
+        source.set_watched("series", "show", Some(1), Some(1), false);
         assert!(source.next_up(Some(&series), 1).unwrap().is_empty());
     }
 
