@@ -2501,7 +2501,7 @@ fn source_choices(
     ui.add_space(4.0);
     egui::Frame::new()
         .fill(theme::SURFACE_2)
-        .stroke(egui::Stroke::new(1.0, theme::STROKE))
+        .stroke(egui::Stroke::new(1.0_f32, theme::STROKE))
         .corner_radius(egui::CornerRadius::same(16))
         .inner_margin(egui::Margin::symmetric(22, 18))
         .show(ui, |ui| {
