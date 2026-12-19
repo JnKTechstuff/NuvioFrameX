@@ -73,6 +73,7 @@ pub enum Body {
         seasons: Vec<CatalogItem>,
         season: Option<String>,
         episodes: Vec<CatalogItem>,
+        selected_episode: Option<String>,
         next_up: Option<Box<CatalogItem>>,
     },
     /// A film, episode or video.
@@ -510,6 +511,7 @@ impl CatalogView {
                     seasons,
                     season,
                     episodes,
+                    selected_episode,
                     next_up,
                 },
                 Loaded::Series {
@@ -525,8 +527,23 @@ impl CatalogView {
                 *season = chosen;
                 *episodes = es;
                 *next_up = n;
+                *selected_episode = next_up
+                    .as_ref()
+                    .filter(|episode| episodes.iter().any(|item| item.id == episode.id))
+                    .map(|episode| episode.id.clone())
+                    .or_else(|| episodes.first().map(|episode| episode.id.clone()));
             }
-            (Body::Series { episodes, .. }, Loaded::Episodes(es)) => *episodes = es,
+            (
+                Body::Series {
+                    episodes,
+                    selected_episode,
+                    ..
+                },
+                Loaded::Episodes(es),
+            ) => {
+                *selected_episode = es.first().map(|episode| episode.id.clone());
+                *episodes = es;
+            }
             (Body::Item { item } | Body::SourceChoices { item }, Loaded::Item(i)) => *item = i,
             _ => {}
         }
@@ -915,6 +932,7 @@ pub fn page(
                 seasons,
                 season,
                 episodes,
+                selected_episode,
                 next_up,
             } => series_page(
                 ui,
@@ -923,6 +941,7 @@ pub fn page(
                 seasons,
                 season,
                 episodes,
+                selected_episode,
                 next_up.as_deref(),
                 caps,
                 prefer_source_selection,
@@ -1134,6 +1153,7 @@ fn page_for(item: CatalogItem) -> (Load, Body) {
                 seasons: Vec::new(),
                 season,
                 episodes: Vec::new(),
+                selected_episode: None,
                 next_up: None,
             };
             (load, body)
@@ -1821,6 +1841,7 @@ fn series_page(
     seasons: &[CatalogItem],
     season: &mut Option<String>,
     episodes: &[CatalogItem],
+    selected_episode: &mut Option<String>,
     next_up: Option<&CatalogItem>,
     caps: CatalogCapabilities,
     nuvio: bool,
@@ -1855,9 +1876,18 @@ fn series_page(
         inner.add_space(14.0);
         inner.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
-            if let Some(n) = next_up {
+            let play_episode = if nuvio {
+                selected_episode
+                    .as_deref()
+                    .and_then(|id| episodes.iter().find(|episode| episode.id == id))
+            } else {
+                next_up
+            };
+            if let Some(n) = play_episode {
                 let ep = n.episode_label().unwrap_or_default();
-                let label = if n.position > 1.0 {
+                let label = if nuvio {
+                    format!("Play {ep}")
+                } else if n.position > 1.0 {
                     tr!("jf-resume-episode", episode = ep.as_str())
                 } else {
                     tr!("jf-play-episode", episode = ep.as_str())
@@ -1898,12 +1928,17 @@ fn series_page(
         }
     }
     if !seasons.is_empty() {
+        if nuvio {
+            widgets::section_label(ui, "Seasons");
+            ui.add_space(8.0);
+        }
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
             for s in seasons {
                 let selected = season.as_deref() == Some(s.id.as_str());
                 if widgets::chip(ui, &s.name, selected).clicked() && !selected {
                     *season = Some(s.id.clone());
+                    *selected_episode = None;
                     go = Some(Go::Reload(Load::Episodes {
                         series: series.id.clone(),
                         season: s.id.clone(),
@@ -1913,14 +1948,45 @@ fn series_page(
         });
         ui.add_space(12.0);
     }
+    if nuvio && !episodes.is_empty() {
+        ui.horizontal(|ui| {
+            widgets::section_label(ui, "Episodes");
+            if let Some(selected) = selected_episode
+                .as_deref()
+                .and_then(|id| episodes.iter().find(|episode| episode.id == id))
+            {
+                ui.add_space(16.0);
+                ui.label(
+                    RichText::new(format!(
+                        "Selected: {}",
+                        selected.episode_label().unwrap_or_default()
+                    ))
+                    .color(theme::TEXT_2),
+                );
+                if widgets::button(ui, Some(icons::PLAY), "Play episode", Kind::Primary).clicked() {
+                    go = Some(if choose_source {
+                        Go::Sources(selected.clone())
+                    } else {
+                        Go::Play(selected.clone(), false)
+                    });
+                }
+            }
+        });
+        ui.add_space(8.0);
+    }
     for e in episodes {
-        let (play, more) = episode_row(ui, v, e);
+        let selected = nuvio && selected_episode.as_deref() == Some(e.id.as_str());
+        let (play, more) = episode_row(ui, v, e, selected);
         if play {
-            go = Some(if choose_source {
-                Go::Sources(e.clone())
+            if nuvio {
+                *selected_episode = Some(e.id.clone());
             } else {
-                Go::Play(e.clone(), false)
-            });
+                go = Some(if choose_source {
+                    Go::Sources(e.clone())
+                } else {
+                    Go::Play(e.clone(), false)
+                });
+            }
         }
         if more {
             go = Some(Go::Details(e.clone()));
@@ -1932,7 +1998,7 @@ fn series_page(
 
 /// One episode: still, number and title, facts, the start of its story;
 /// returns (play clicked, details clicked).
-fn episode_row(ui: &mut egui::Ui, v: &mut View, e: &CatalogItem) -> (bool, bool) {
+fn episode_row(ui: &mut egui::Ui, v: &mut View, e: &CatalogItem, selected: bool) -> (bool, bool) {
     let (rect, resp) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 132.0), Sense::click());
     if !ui.is_rect_visible(rect) {
@@ -1944,7 +2010,11 @@ fn episode_row(ui: &mut egui::Ui, v: &mut View, e: &CatalogItem) -> (bool, bool)
     ui.painter().rect_filled(
         rect,
         egui::CornerRadius::same(14),
-        theme::SURFACE.gamma_multiply(t),
+        if selected {
+            theme::ACCENT.gamma_multiply(0.22 + t * 0.16)
+        } else {
+            theme::SURFACE.gamma_multiply(t)
+        },
     );
     let thumb =
         egui::Rect::from_min_size(rect.min + Vec2::new(10.0, 12.0), Vec2::new(192.0, 108.0));
