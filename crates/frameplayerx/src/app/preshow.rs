@@ -190,6 +190,22 @@ fn resolve_youtube(http: &HttpClient, id: &str) -> Option<String> {
         }
     };
     log::debug!("YouTube watch response: id={id}, bytes={}", page.len());
+    // The watch page sometimes already contains playable formats for the
+    // browser client, even when the separate Android request is rejected.
+    if let Some(initial) = page
+        .split_once("ytInitialPlayerResponse = ")
+        .and_then(|(_, tail)| {
+            serde_json::Deserializer::from_str(tail)
+                .into_iter::<Value>()
+                .next()?
+                .ok()
+        })
+    {
+        if let Some(url) = playable_stream(&initial) {
+            log::info!("YouTube resolved watch-page stream: id={id}");
+            return Some(url);
+        }
+    }
     let marker = r#""INNERTUBE_API_KEY":""#;
     let Some(key) = page
         .split(marker)
@@ -242,6 +258,10 @@ fn resolve_youtube(http: &HttpClient, id: &str) -> Option<String> {
     {
         log::warn!("YouTube playback not playable: id={id}, reason={reason}");
     }
+    playable_stream(&json)
+}
+
+fn playable_stream(json: &Value) -> Option<String> {
     // Prefer a muxed progressive MP4 and explicitly choose the highest
     // resolution/bitrate available.  This avoids leaving quality selection to
     // the network-adaptive HLS playlist, which can start a trailer at 360p.
@@ -268,9 +288,9 @@ fn resolve_youtube(http: &HttpClient, id: &str) -> Option<String> {
         .map(|(_, url)| url);
 
     if best.is_some() {
-        log::info!("YouTube resolved progressive MP4: id={id}");
+        log::debug!("YouTube resolved progressive MP4");
     } else {
-        log::warn!("YouTube has no progressive MP4 formats: id={id}");
+        log::debug!("YouTube has no progressive MP4 formats");
     }
     best.or_else(|| {
         // If YouTube does not expose a muxed MP4, retain the adaptive HLS
@@ -279,7 +299,7 @@ fn resolve_youtube(http: &HttpClient, id: &str) -> Option<String> {
         json.pointer("/streamingData/hlsManifestUrl")
             .and_then(Value::as_str)
             .map(|url| {
-                log::info!("YouTube resolved HLS manifest: id={id}");
+                log::debug!("YouTube resolved HLS manifest");
                 url.to_owned()
             })
     })

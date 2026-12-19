@@ -431,6 +431,12 @@ impl App {
 
     fn open_with_preshow(&mut self, req: OpenRequest) {
         let count = req.pre_show_count;
+        if count > 0 && !req.pre_show && self.settings.tmdb_api_key.trim().is_empty() {
+            log::warn!("cinema pre-show requires a configured TMDb key");
+            self.ui
+                .toast("Set your TMDb API key in Settings to play the pre-show");
+            return;
+        }
         log::info!(
             "cinema pre-show requested: title={:?}, location={}, count={}, source={:?}, already_preshow={}",
             req.title,
