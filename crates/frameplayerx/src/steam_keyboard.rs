@@ -1,6 +1,7 @@
 //! SteamVR's keyboard runs in a separate OpenVR client so its initialization
 //! cannot change the application's OpenXR session.
 use std::io::{BufRead, BufReader, Write};
+use std::mem::size_of;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
@@ -155,10 +156,9 @@ pub fn helper() -> i32 {
             let mut event: vr::VREvent_t = std::mem::zeroed();
             let mut value = String::new();
             for _ in 0..18_000 {
-                let global_event =
-                    poll_global(&mut event, std::mem::size_of::<vr::VREvent_t>() as u32)
-                        && matches!(event.eventType, 1201 | 1202 | 1204)
-                        && event.data.keyboard.overlayHandle == handle;
+                let global_event = poll_global(&mut event, size_of::<vr::VREvent_t>() as u32)
+                    && matches!(event.eventType, 1201 | 1202 | 1204)
+                    && event.data.keyboard.overlayHandle == handle;
                 if global_event {
                     match event.eventType {
                         1201 => {
