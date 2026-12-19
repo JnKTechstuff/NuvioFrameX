@@ -480,17 +480,27 @@ impl App {
         let eye = input.head.map(|h| h.0).unwrap_or(anchor.w_axis.truncate());
         self.update_visibility();
         let kb_target = self.keyboard_target();
-        let field = kb_target
-            .and_then(|panel| {
-                self.panels[panel]
-                    .ctx
-                    .memory(egui::Memory::focused)
-                    .map(|id| (panel, egui::Id::new((panel, id))))
-            })
-            .filter(|_| input.head.is_some());
-        if let Some(text) = self.steam_keyboard.update(field.map(|(_, id)| id))
-            && let Some((panel, _)) = field
+        let focused = kb_target.and_then(|panel| {
+            self.panels[panel]
+                .ctx
+                .memory(egui::Memory::focused)
+                .map(|id| (panel, id))
+        });
+        // Opening the runtime overlay can temporarily remove XR focus.
+        // Retain the original field until the keyboard submits or closes.
+        let retained = self
+            .steam_keyboard_field
+            .filter(|(panel, _)| self.steam_keyboard.active() && self.panels[*panel].visible);
+        let field = retained.or_else(|| focused.filter(|_| input.head.is_some()));
+        self.steam_keyboard_field = field;
+        if let Some(text) = self
+            .steam_keyboard
+            .update(field.map(|(panel, id)| egui::Id::new((panel, id))))
+            && let Some((panel, id)) = field
         {
+            self.panels[panel]
+                .ctx
+                .memory_mut(|memory| memory.request_focus(id));
             self.panels[panel].push(egui::Event::Text(text));
         }
         if kb_target.is_none() {

@@ -9,6 +9,9 @@ type PlexLink = Option<(
 
 pub(super) enum Job {
     Opened(u64, Box<Result<Opened, String>>),
+    TrailerResolved(u64, Option<String>),
+    PreshowResolved(u64, Box<OpenRequest>, Vec<String>),
+    TmdbVerified(String, Result<(), String>),
     Listed {
         source: String,
         location: Option<String>,
@@ -429,6 +432,21 @@ impl App {
     fn on_job(&mut self, job: Job) {
         match job {
             Job::Opened(seq, r) => self.opened(seq, *r),
+            Job::TmdbVerified(key, result) => {
+                if key == self.settings.tmdb_api_key.trim() && key == self.ui.tmdb_check.key {
+                    self.ui.tmdb_check.status = Some(result);
+                }
+            }
+            Job::TrailerResolved(seq, location) => {
+                if seq == self.open_seq {
+                    self.trailer_resolved(location);
+                }
+            }
+            Job::PreshowResolved(seq, req, urls) => {
+                if seq == self.open_seq {
+                    self.preshow_resolved(*req, urls);
+                }
+            }
             Job::Listed {
                 source,
                 location,

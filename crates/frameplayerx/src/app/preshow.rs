@@ -28,8 +28,8 @@ pub(crate) fn trailers_with_count(settings: &Settings, count: u8) -> Vec<String>
         !key.is_empty(),
         key.len()
     );
-    if key.is_empty() || count == 0 {
-        log::warn!("cinema pre-show: no TMDb key or trailer count (count={count})");
+    if !valid_tmdb_credential(key) || count == 0 {
+        log::warn!("cinema pre-show: invalid or missing TMDb credential, or zero count");
         return Vec::new();
     }
     if let Some(cached) = CACHE
@@ -44,11 +44,15 @@ pub(crate) fn trailers_with_count(settings: &Settings, count: u8) -> Vec<String>
         return cached.urls;
     }
     let http = HttpClient::new(HttpOptions::default(), None);
-    let upcoming = format!("{TMDB}/movie/upcoming?api_key={key}&language=en-US&region=US&page=1");
-    let body = match http.get_bytes(&upcoming, 2 << 20) {
+    let body = match tmdb_get(
+        &http,
+        key,
+        "/movie/upcoming?language=en-US&region=US&page=1",
+        2 << 20,
+    ) {
         Ok(body) => body,
-        Err(error) => {
-            log::warn!("cinema pre-show: TMDb upcoming request failed: {error}");
+        Err(_) => {
+            log::warn!("cinema pre-show: TMDb upcoming request failed");
             return Vec::new();
         }
     };
@@ -99,7 +103,9 @@ pub(crate) fn trailers_with_count(settings: &Settings, count: u8) -> Vec<String>
         "cinema pre-show: requested={count}, resolved={}",
         urls.len()
     );
-    if let Ok(mut cache) = CACHE.get_or_init(|| Mutex::new(None)).lock() {
+    if !urls.is_empty()
+        && let Ok(mut cache) = CACHE.get_or_init(|| Mutex::new(None)).lock()
+    {
         *cache = Some(CachedTrailers {
             key: key.to_owned(),
             count,
@@ -150,11 +156,15 @@ fn release_within_next_two_months(movie: &Value, today: i64) -> bool {
 }
 
 fn trailer_for(http: &HttpClient, key: &str, id: u64) -> Option<String> {
-    let url = format!("{TMDB}/movie/{id}/videos?api_key={key}&language=en-US");
-    let body = match http.get_bytes(&url, 512 << 10) {
+    let body = match tmdb_get(
+        http,
+        key,
+        &format!("/movie/{id}/videos?language=en-US"),
+        512 << 10,
+    ) {
         Ok(body) => body,
-        Err(error) => {
-            log::warn!("cinema pre-show: TMDb videos request failed for movie {id}: {error}");
+        Err(_) => {
+            log::warn!("cinema pre-show: TMDb videos request failed for movie {id}");
             return None;
         }
     };
@@ -180,7 +190,51 @@ fn trailer_for(http: &HttpClient, key: &str, id: u64) -> Option<String> {
     resolved
 }
 
+pub(crate) fn valid_tmdb_credential(key: &str) -> bool {
+    let key = key.trim();
+    (key.len() == 32 && key.bytes().all(|b| b.is_ascii_hexdigit()))
+        || (key.starts_with("eyJ") && key.split('.').count() == 3)
+}
+
+/// Accept both TMDb v3 API keys and v4 read access tokens.
+fn tmdb_get(http: &HttpClient, key: &str, path: &str, limit: u64) -> Result<Vec<u8>, String> {
+    let base = format!("{TMDB}{path}");
+    let bearer = format!("Bearer {key}");
+    let reply = if key.len() == 32 && key.bytes().all(|b| b.is_ascii_hexdigit()) {
+        http.request("GET", &format!("{base}&api_key={key}"), &[], None, limit)
+    } else {
+        http.request("GET", &base, &[("Authorization", &bearer)], None, limit)
+    }
+    .map_err(|_| "Could not reach TMDb. Check your connection.".to_owned())?;
+    if !(200..300).contains(&reply.status) {
+        log::warn!("TMDb request returned HTTP {}", reply.status);
+        return Err(if matches!(reply.status, 401 | 403) {
+            "TMDb rejected this key. Check the credential.".to_owned()
+        } else {
+            format!("TMDb verification failed (HTTP {}).", reply.status)
+        });
+    }
+    Ok(reply.body)
+}
+
+pub(super) fn verify_tmdb(key: &str) -> Result<(), String> {
+    if !valid_tmdb_credential(key) {
+        return Err("Enter a valid TMDb credential.".into());
+    }
+    let http = HttpClient::new(HttpOptions::default(), None);
+    tmdb_get(
+        &http,
+        key.trim(),
+        "/configuration?language=en-US",
+        512 << 10,
+    )
+    .map(|_| ())
+}
+
 fn resolve_youtube(http: &HttpClient, id: &str) -> Option<String> {
+    if let Some(url) = ytdlp_stream(id) {
+        return Some(url);
+    }
     let watch = format!("{YOUTUBE}/watch?v={id}");
     let page = match http.get_text(&watch) {
         Ok(page) => page,
@@ -258,6 +312,74 @@ fn resolve_youtube(http: &HttpClient, id: &str) -> Option<String> {
         log::warn!("YouTube playback not playable: id={id}, reason={reason}");
     }
     playable_stream(&json)
+}
+
+fn ytdlp_stream(id: &str) -> Option<String> {
+    // Never pass arbitrary URLs or command-line options to the resolver.
+    if id.len() != 11
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        return None;
+    }
+    let exe = std::env::current_exe().ok()?.parent()?.join("tools/yt-dlp");
+    if !exe.is_file() {
+        log::debug!("Bundled trailer resolver is unavailable");
+        return None;
+    }
+    let deno = exe.with_file_name("deno");
+    let mut command = std::process::Command::new("timeout");
+    command.arg("60s").arg(&exe).args([
+        "--ignore-config",
+        "--no-playlist",
+        "--no-warnings",
+        "--no-progress",
+        "--socket-timeout",
+        "15",
+        "--retries",
+        "1",
+        "--dump-json",
+        "--format",
+        "best[ext=mp4][vcodec!=none][acodec!=none]/best[vcodec!=none][acodec!=none]",
+    ]);
+    if deno.is_file() {
+        command
+            .arg("--js-runtimes")
+            .arg(format!("deno:{}", deno.display()));
+    }
+    let output = command
+        .arg("--")
+        .arg(format!("{YOUTUBE}/watch?v={id}"))
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        // Resolver output can contain signed URLs. Log only the failure category.
+        let error = String::from_utf8_lossy(&output.stderr).to_ascii_lowercase();
+        let reason = if error.contains("javascript runtime") || error.contains("js runtime") {
+            "JavaScript runtime unavailable"
+        } else if error.contains("sign in") || error.contains("bot") {
+            "YouTube sign-in or bot check"
+        } else if error.contains("unavailable") || error.contains("private") {
+            "video unavailable"
+        } else if output.status.code() == Some(124) {
+            "timeout"
+        } else {
+            "extraction failed"
+        };
+        log::warn!(
+            "Trailer resolver failed for {id}: {reason}, status={}",
+            output.status
+        );
+        return None;
+    }
+    let json: Value = serde_json::from_slice(&output.stdout).ok()?;
+    let url = json.get("url")?.as_str()?;
+    if !url.starts_with("https://") {
+        return None;
+    }
+    log::info!("Trailer resolver selected a stream for {id}");
+    Some(url.to_owned())
 }
 
 fn playable_stream(json: &Value) -> Option<String> {

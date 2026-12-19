@@ -8,6 +8,7 @@ mod frame;
 mod input;
 mod plex;
 mod preshow;
+pub(crate) use preshow::valid_tmdb_credential;
 mod remote;
 mod seek_preview;
 mod sources;
@@ -271,6 +272,7 @@ pub struct App {
     evdev: Option<crate::evdev::EvdevReader>,
     injected_km: Vec<crate::evdev::KmEvent>,
     steam_keyboard: crate::steam_keyboard::Bridge,
+    steam_keyboard_field: Option<(usize, egui::Id)>,
     /// Composes Chinese or Japanese typed on the on-screen keyboard.
     #[allow(dead_code)]
     ime: Option<crate::ime::Ime>,
@@ -528,6 +530,7 @@ impl App {
             evdev: None,
             injected_km: Vec::new(),
             steam_keyboard: Default::default(),
+            steam_keyboard_field: None,
             ime: None,
             ime_failed: None,
             mouse: crate::mouse::MousePointer::default(),

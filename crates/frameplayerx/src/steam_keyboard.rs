@@ -12,6 +12,10 @@ pub struct Bridge {
 }
 
 impl Bridge {
+    pub fn active(&self) -> bool {
+        self.child.is_some()
+    }
+
     pub fn update(&mut self, field: Option<egui::Id>) -> Option<String> {
         if field != self.attempted {
             self.stop();
@@ -42,7 +46,7 @@ impl Bridge {
             .take(16_384)
             .read_to_string(&mut text)
             .ok()?;
-        serde_json::from_str(&text).ok()
+        submitted_text(&text)
     }
 
     fn stop(&mut self) {
@@ -50,6 +54,27 @@ impl Bridge {
             let _ = child.kill();
             let _ = child.wait();
         }
+    }
+}
+
+fn submitted_text(output: &str) -> Option<String> {
+    output
+        .lines()
+        .find_map(|line| line.strip_prefix("NUVIO_KEYBOARD_RESULT:"))
+        .and_then(|json| serde_json::from_str(json).ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::submitted_text;
+
+    #[test]
+    fn reads_submitted_text_even_with_runtime_output() {
+        assert_eq!(
+            submitted_text("runtime message\nNUVIO_KEYBOARD_RESULT:\"hello\"\n"),
+            Some("hello".into())
+        );
+        assert_eq!(submitted_text("keyboard closed"), None);
     }
 }
 
@@ -123,7 +148,7 @@ pub fn helper() -> i32 {
                             buf[16384] = 0;
                             let value = CStr::from_ptr(buf.as_ptr()).to_string_lossy();
                             if let Ok(json) = serde_json::to_string(&*value) {
-                                println!("{json}");
+                                println!("NUVIO_KEYBOARD_RESULT:{json}");
                                 destroy(handle);
                                 return 0;
                             }

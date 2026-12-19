@@ -6,6 +6,13 @@ use crate::playback::{MAX_DELAY_MS, Timing, TrackKind};
 impl App {
     pub(crate) fn apply(&mut self, a: Action) {
         match a {
+            Action::VerifyTmdb => {
+                let key = self.settings.tmdb_api_key.trim().to_owned();
+                self.jobs.spawn("tmdb-verify", move || {
+                    let result = preshow::verify_tmdb(&key);
+                    Job::TmdbVerified(key, result)
+                });
+            }
             // Up next is this video alone.
             Action::Open(req) => {
                 self.cancel_folder_play_all();
@@ -13,23 +20,12 @@ impl App {
             }
             Action::OpenTrailer(url) => {
                 log::info!("trailer preview requested: url={url}");
-                let Some(location) = preshow::resolve_url(&url) else {
-                    log::error!(
-                        "trailer preview resolve failed; refusing to pass YouTube watch URL to ffmpeg: {url}"
-                    );
-                    self.ui.toast("Trailer could not be resolved for playback");
-                    return;
-                };
-                log::info!("trailer preview resolved: source={url} playable={location}");
-                let req = OpenRequest {
-                    location,
-                    title: Some("Trailer preview".into()),
-                    start_at: Some(0.0),
-                    ..Default::default()
-                };
-                self.open_request(req);
-                self.show_browser = true;
-                self.ui_visible = true;
+                self.open_seq += 1;
+                let seq = self.open_seq;
+                self.ui.toast("Resolving trailer…");
+                self.jobs.spawn("trailer-resolve", move || {
+                    Job::TrailerResolved(seq, preshow::resolve_url(&url))
+                });
             }
             Action::PlayAll(list, pos) => self.play_all(list, pos),
             Action::FolderPlayAll {
@@ -437,6 +433,14 @@ impl App {
                 .toast("Set your TMDb API key in Settings to play the pre-show");
             return;
         }
+        if count > 0
+            && !req.pre_show
+            && !preshow::valid_tmdb_credential(&self.settings.tmdb_api_key)
+        {
+            self.ui
+                .toast("Enter a 32-character TMDb API key or a TMDb read access token");
+            return;
+        }
         log::info!(
             "cinema pre-show requested: title={:?}, location={}, count={}, source={:?}, already_preshow={}",
             req.title,
@@ -445,7 +449,43 @@ impl App {
             req.source_id,
             req.pre_show
         );
-        let urls = preshow::trailers_with_count(&self.settings, count);
+        if count == 0 || req.pre_show {
+            let mut req = req;
+            req.pre_show_count = 0;
+            self.queue.set(vec![req.clone()], 0);
+            self.open_request(req);
+            return;
+        }
+        self.open_seq += 1;
+        let seq = self.open_seq;
+        let settings = self.settings.clone();
+        self.ui.toast("Preparing cinema pre-show…");
+        self.jobs.spawn("preshow-resolve", move || {
+            Job::PreshowResolved(
+                seq,
+                Box::new(req),
+                preshow::trailers_with_count(&settings, count),
+            )
+        });
+    }
+
+    pub(super) fn trailer_resolved(&mut self, location: Option<String>) {
+        let Some(location) = location else {
+            self.ui.toast("Trailer could not be resolved for playback");
+            return;
+        };
+        self.open_request(OpenRequest {
+            location,
+            title: Some("Trailer preview".into()),
+            start_at: Some(0.0),
+            ..Default::default()
+        });
+        self.show_browser = true;
+        self.ui_visible = true;
+    }
+
+    pub(super) fn preshow_resolved(&mut self, req: OpenRequest, urls: Vec<String>) {
+        let count = req.pre_show_count;
         log::info!(
             "cinema pre-show: opening title={:?}, requested={}, resolved={}, already_preshow={}",
             req.title,
@@ -454,6 +494,12 @@ impl App {
             req.pre_show
         );
         if req.pre_show || count == 0 || urls.is_empty() {
+            if count > 0 && !req.pre_show && urls.is_empty() {
+                self.ui.toast(
+                    "No playable pre-show trailers found. Check the TMDb key and connection.",
+                );
+                return;
+            }
             log::warn!(
                 "cinema pre-show bypassed: already_preshow={}, count={}, resolved_urls={}",
                 req.pre_show,

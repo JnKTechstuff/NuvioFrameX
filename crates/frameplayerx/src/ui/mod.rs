@@ -231,6 +231,7 @@ pub enum Action {
     Open(OpenRequest),
     /// Opens a trailer in the player while leaving the browse UI available.
     OpenTrailer(String),
+    VerifyTmdb,
     /// Makes the list Up next and plays it from `.1` (Play all, a playlist).
     PlayAll(Vec<OpenRequest>, usize),
     /// Lists the current folder and its subfolders before starting playback;
@@ -1036,9 +1037,18 @@ pub struct Picking {
 }
 
 /// View-local UI state.
+#[derive(Default)]
+pub struct TmdbCheck {
+    pub key: String,
+    pub show: bool,
+    pub changed: Option<std::time::Instant>,
+    pub status: Option<Result<(), String>>,
+}
+
 pub struct UiState {
     pub screen: Screen,
     pub settings_tab: SettingsTab,
+    pub tmdb_check: TmdbCheck,
     /// The controller input whose choices are open in Settings > Controller.
     pub remap_open: Option<RemapSlot>,
     /// Settings > Controller shows what the buttons do with the grip held.
@@ -1189,6 +1199,7 @@ impl Default for UiState {
         UiState {
             screen: Screen::Home,
             settings_tab: SettingsTab::General,
+            tmdb_check: TmdbCheck::default(),
             remap_open: None,
             remap_grip: false,
             km_listening: None,

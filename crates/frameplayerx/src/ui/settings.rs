@@ -645,21 +645,66 @@ fn playback(ui: &mut egui::Ui, v: &mut View) {
     });
     ui.add_space(6.0);
     ui.label(RichText::new(tr!("settings-tmdb-key")).color(theme::TEXT_2));
+    let check = &mut v.state.tmdb_check;
     ui.add(
         egui::TextEdit::singleline(&mut s.tmdb_api_key)
-            .password(true)
+            .password(!check.show)
             .hint_text(tr!("settings-tmdb-key-hint")),
     );
-    if ui.button("Paste API key").clicked() {
-        match arboard::Clipboard::new().and_then(|mut clipboard| clipboard.get_text()) {
-            Ok(text) if !text.trim().is_empty() => s.tmdb_api_key = text.trim().to_owned(),
-            Ok(_) => {
-                ui.label("Clipboard is empty.");
+    ui.horizontal_wrapped(|ui| {
+        if ui
+            .button(if check.show { "Hide key" } else { "Show key" })
+            .clicked()
+        {
+            check.show = !check.show;
+        }
+        if ui.button("Paste API key").clicked() {
+            match arboard::Clipboard::new().and_then(|mut clipboard| clipboard.get_text()) {
+                Ok(text) if !text.trim().is_empty() => s.tmdb_api_key = text.trim().to_owned(),
+                Ok(_) => {
+                    ui.label("Clipboard is empty.");
+                }
+                Err(_) => {
+                    ui.label("Could not read the system clipboard.");
+                }
             }
-            Err(_) => {
-                ui.label("Could not read the system clipboard.");
+        }
+        if ui.button("Retry verification").clicked() {
+            check.changed = Some(std::time::Instant::now());
+            check.status = None;
+        }
+    });
+    if check.key != s.tmdb_api_key.trim() {
+        check.key = s.tmdb_api_key.trim().to_owned();
+        check.changed = Some(std::time::Instant::now());
+        check.status = None;
+    }
+    if check.key.is_empty() {
+        ui.label("No TMDb key entered.");
+    } else if !crate::app::valid_tmdb_credential(&check.key) {
+        ui.label("Enter a 32-character API key or TMDb read access token.");
+    } else if let Some(changed) = check.changed {
+        let delay = std::time::Duration::from_millis(700);
+        if changed.elapsed() >= delay {
+            check.changed = None;
+            v.actions.push(Action::VerifyTmdb);
+        } else {
+            ui.ctx()
+                .request_repaint_after(delay.saturating_sub(changed.elapsed()));
+        }
+        ui.label("Verifying with TMDb…");
+    } else {
+        match &check.status {
+            Some(Ok(())) => {
+                ui.label(RichText::new("TMDb key verified").color(Color32::LIGHT_GREEN));
             }
-        };
+            Some(Err(error)) => {
+                ui.label(RichText::new(error).color(Color32::LIGHT_RED));
+            }
+            None => {
+                ui.label("Verifying with TMDb…");
+            }
+        }
     }
     heading(ui, tr!("settings-default-format"));
     note(ui, tr!("settings-default-format-desc"));

@@ -52,6 +52,8 @@ for l in avformat.so.61 avcodec.so.61 avfilter.so.10 avutil.so.59 swresample.so.
 done
 cp packaging/frameplayerx.sh packaging/README.txt LICENSE NOTICE "$stage/"
 cp packaging/licenses/* "$stage/licenses/"
+# Include the trailer resolver and its JavaScript runtime in the install.
+bash tools/fetch-trailer-tools.sh "$stage/tools" "$stage/licenses"
 cp assets/steam/*.png "$stage/assets/steam/"
 # Frame Control makes the library icon from an icon.png at the top of a title.
 cp assets/steam/icon.png "$stage/icon.png"
