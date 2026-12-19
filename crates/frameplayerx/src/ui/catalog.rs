@@ -2629,8 +2629,12 @@ fn source_choices(
             egui::pos2(rect.right() - 28.0, rect.center().y),
             Vec2::splat(40.0),
         );
-        let play_response = ui.interact(play, response.id.with("play"), Sense::click());
-        widgets::play_mark(ui.painter(), play.center(), 17.0, theme::TEXT);
+        let play_response = ui.put(
+            play,
+            egui::Button::new(RichText::new(icons::PLAY).size(18.0).color(Color32::WHITE))
+                .fill(theme::ACCENT)
+                .corner_radius(egui::CornerRadius::same(10)),
+        );
         if response.clicked() || play_response.clicked() {
             selected = Some(Go::PlayStream(item.clone(), version.id.clone()));
         }

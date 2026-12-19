@@ -1790,6 +1790,7 @@ mod sys {
     pub const VIDIOC_SUBSCRIBE_EVENT: u64 = iow::<EventSubscription>(90);
     pub const VIDIOC_CREATE_BUFS: u64 = iowr::<CreateBuffers>(92);
     pub const VIDIOC_G_SELECTION: u64 = iowr::<Selection>(94);
+    pub const VIDIOC_S_SELECTION: u64 = iowr::<Selection>(95);
     pub const VIDIOC_DECODER_CMD: u64 = iowr::<DecoderCmd>(96);
 
     // The kernel's sizes; the ioctl numbers encode them.
@@ -2027,6 +2028,9 @@ mod linux {
         stream_size: (u32, u32),
         /// The CAPTURE format: NV12, or Q10C for 10-bit streams.
         pixelformat: u32,
+        /// A lower capture compose size was requested after full-size buffers
+        /// ran out of memory.
+        capture_scaled: bool,
         /// The primer trick is active (declared OUTPUT size was lowered).
         primed: bool,
         bsf: Option<AnnexbFilter>,
@@ -2387,6 +2391,7 @@ mod linux {
                 codec,
                 stream_size,
                 pixelformat,
+                capture_scaled: false,
                 primed: false,
                 bsf,
                 av1_config_obus,
@@ -3027,6 +3032,48 @@ mod linux {
             }
         }
 
+        /// Ask the decoder's scaler for a smaller NV12 picture when the
+        /// full-size capture pool cannot fit in the headset's memory budget.
+        /// The aspect ratio is preserved and dimensions are macroblock aligned.
+        fn reduce_capture_output(&mut self) -> bool {
+            if self.capture_scaled || self.pixelformat == Q10C || self.stream_size.0 <= 4096 {
+                return false;
+            }
+            let width = 4096;
+            let height = ((u64::from(self.stream_size.1) * width as u64
+                / u64::from(self.stream_size.0))
+                / 32
+                * 32) as u32;
+            let mut selection = Selection {
+                type_: BUF_TYPE_CAPTURE,
+                target: SEL_TGT_COMPOSE,
+                width,
+                height,
+                ..Default::default()
+            };
+            match ioctl(&self.fd, VIDIOC_S_SELECTION, &mut selection) {
+                Ok(()) => {
+                    self.capture_scaled = true;
+                    log::warn!(
+                        "V4L2 capture allocation failed; requesting scaled NV12 output {}x{} for {}x{} stream",
+                        selection.width,
+                        selection.height,
+                        self.stream_size.0,
+                        self.stream_size.1
+                    );
+                    true
+                }
+                Err(error) => {
+                    log::warn!(
+                        "V4L2 capture allocation failed; decoder rejected scaled output {}x{}: {error}",
+                        width,
+                        height
+                    );
+                    false
+                }
+            }
+        }
+
         /// What the decoder keeps of CAPTURE buffers for format `f`.
         fn capture_needs(&self, f: &Format) -> CaptureNeeds {
             CaptureNeeds {
@@ -3124,6 +3171,9 @@ mod linux {
                     }
                     Err(e) if e.raw_os_error() == Some(libc::ENOMEM) => {
                         let Some(fewer) = CaptureCount::fewer(asked, needs.keep()) else {
+                            if self.reduce_capture_output() {
+                                return self.setup_capture();
+                            }
                             return Err(err("REQBUFS capture", e));
                         };
                         log::warn!(
