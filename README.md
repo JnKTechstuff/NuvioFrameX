@@ -197,17 +197,11 @@ If I come across a new idea or receive a suggestion that fits a VR video player 
 
 ---
 
-## Screenshots
+## Feature screenshots
 
-| Home | Player |
-| :---: | :---: |
-| ![Home screen](assets/screenshots/home-watched.png) | ![The control bar over a 360° video](assets/screenshots/player.jpg) |
-| **Cinema: the Luxe** | **Cinema: the Classic** |
-| ![Leather recliners under neon lights](assets/screenshots/cinema-luxe.jpg) | ![Red velvet seats and wall lamps](assets/screenshots/cinema-classic.jpg) |
-| **Video library** | **Jellyfin server** |
-| ![Video library](assets/screenshots/library.png) | ![Jellyfin server](assets/screenshots/jellyfin.png) |
-| **Up next queue** | **Controller settings** |
-| ![Up next queue](assets/screenshots/up-next.png) | ![Controller settings](assets/screenshots/settings-controller.png) |
+The CI preview build captures only the fork-specific screens: Nuvio details and
+source selection, plus the rendered cinema lighting and seating views. Download
+the `ui-preview` artifact from the [latest Actions run](https://github.com/JnKTechstuff/NuvioFrameX/actions) to see the current captures.
 
 ---
 
