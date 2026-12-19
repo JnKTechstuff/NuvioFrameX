@@ -35,16 +35,33 @@ pub(super) const ROW_PULL: f32 = 0.4;
 
 impl Cinema {
     /// The house lights `dt` seconds on (see [`lights_at`]).
-    fn lights_at(&mut self, state: PlayerState, has_frame: bool, dt: f32, dim_secs: f32) -> f32 {
-        self.lights = lights_at(self.lights, state, has_frame, dt, dim_secs);
+    fn lights_at(
+        &mut self,
+        state: PlayerState,
+        has_frame: bool,
+        dt: f32,
+        dim_secs: f32,
+        pre_show: bool,
+    ) -> f32 {
+        self.lights = lights_at(self.lights, state, has_frame, dt, dim_secs, pre_show);
         self.lights
     }
 }
 
 /// House lights at `lights` (0 down, 1 up) `dt` seconds on: going down over
-/// `dim_secs` while a video plays, up when it stops, held while it buffers.
-fn lights_at(lights: f32, state: PlayerState, has_frame: bool, dt: f32, dim_secs: f32) -> f32 {
+/// `dim_secs` after the pre-show, up when it stops, held while it buffers.
+fn lights_at(
+    lights: f32,
+    state: PlayerState,
+    has_frame: bool,
+    dt: f32,
+    dim_secs: f32,
+    pre_show: bool,
+) -> f32 {
     let dt = dt.max(0.0);
+    if pre_show {
+        return (lights + dt / 0.7).min(1.0);
+    }
     match state {
         PlayerState::Playing if has_frame => (lights - dt / dim_secs).max(0.0),
         PlayerState::Playing | PlayerState::Buffering => lights,
@@ -1345,7 +1362,7 @@ impl App {
         } else {
             PlayerState::Ended
         };
-        self.background_lights = lights_at(lit, between, false, input.dt, dim_secs);
+        self.background_lights = lights_at(lit, between, false, input.dt, dim_secs, false);
         if let Some(a) = &mut video.aurora {
             a.lights = self.background_lights;
         }
@@ -1353,8 +1370,14 @@ impl App {
             frame = p.player.current_frame();
             // They go down as a cinema's do while it plays.
             if video.aurora.is_some() || dims_room {
-                self.background_lights =
-                    lights_at(lit, p.player.state(), frame.is_some(), input.dt, dim_secs);
+                self.background_lights = lights_at(
+                    lit,
+                    p.player.state(),
+                    frame.is_some(),
+                    input.dt,
+                    dim_secs,
+                    p.request.pre_show,
+                );
             }
             if let Some(a) = &mut video.aurora {
                 a.lights = self.background_lights;
@@ -1387,6 +1410,7 @@ impl App {
                         frame.is_some(),
                         input.dt,
                         house.dim_secs,
+                        p.request.pre_show,
                     );
                     let curvature = room.curvature(p.cinema_curvature(&self.settings));
                     video.cinema = Some(CinemaParams {
@@ -2279,7 +2303,7 @@ mod tests {
     #[test]
     fn house_lights_dim_for_playback_hold_through_buffering_and_rise_on_pause() {
         let mut cinema = Cinema::default();
-        let at = |c: &mut Cinema, state, frame, dt| c.lights_at(state, frame, dt, 1.4);
+        let at = |c: &mut Cinema, state, frame, dt| c.lights_at(state, frame, dt, 1.4, false);
         assert_eq!(at(&mut cinema, PlayerState::Buffering, false, 0.5), 1.0);
         assert_eq!(at(&mut cinema, PlayerState::Playing, false, 0.7), 1.0);
         assert!((at(&mut cinema, PlayerState::Playing, true, 0.7) - 0.5).abs() < 1e-6);
@@ -2287,9 +2311,18 @@ mod tests {
         assert_eq!(at(&mut cinema, PlayerState::Playing, true, 0.7), 0.0);
         assert!((at(&mut cinema, PlayerState::Paused, true, 0.35) - 0.5).abs() < 1e-6);
         assert_eq!(at(&mut cinema, PlayerState::Ended, true, 1.0), 1.0);
+        assert_eq!(
+            cinema.lights_at(PlayerState::Playing, true, 2.0, 8.0, true),
+            1.0,
+            "pre-show keeps the house lights up"
+        );
         // Dimming over 8 s takes as long; coming back up doesn't change.
-        assert!((cinema.lights_at(PlayerState::Playing, true, 2.0, 8.0) - 0.75).abs() < 1e-6);
-        assert!((cinema.lights_at(PlayerState::Paused, true, 0.07, 8.0) - 0.85).abs() < 1e-6);
+        assert!(
+            (cinema.lights_at(PlayerState::Playing, true, 2.0, 8.0, false) - 0.75).abs() < 1e-6
+        );
+        assert!(
+            (cinema.lights_at(PlayerState::Paused, true, 0.07, 8.0, false) - 0.85).abs() < 1e-6
+        );
     }
 
     #[test]
