@@ -79,7 +79,11 @@ pub enum Body {
     /// A film, episode or video.
     Item { item: Box<CatalogItem> },
     /// Stream choices shown after Play on Nuvio details.
-    SourceChoices { item: Box<CatalogItem> },
+    SourceChoices {
+        item: Box<CatalogItem>,
+        provider: usize,
+        sort_smallest: bool,
+    },
     /// The server's Folders library, in the folder browser other sources
     /// get: `name` is the library's.
     Folders { name: String, browse: Box<Browse> },
@@ -544,7 +548,7 @@ impl CatalogView {
                 *selected_episode = es.first().map(|episode| episode.id.clone());
                 *episodes = es;
             }
-            (Body::Item { item } | Body::SourceChoices { item }, Loaded::Item(i)) => *item = i,
+            (Body::Item { item } | Body::SourceChoices { item, .. }, Loaded::Item(i)) => *item = i,
             _ => {}
         }
     }
@@ -583,7 +587,7 @@ impl CatalogView {
                 id: series.id.clone(),
                 season: season.clone(),
             },
-            Body::Item { item } | Body::SourceChoices { item } => Load::Item {
+            Body::Item { item, .. } | Body::SourceChoices { item, .. } => Load::Item {
                 id: item.id.clone(),
             },
             // Its folder is listed again as any source's is.
@@ -664,7 +668,7 @@ impl CatalogView {
                         set(n);
                     }
                 }
-                Body::Item { item } | Body::SourceChoices { item } => set(item),
+                Body::Item { item } | Body::SourceChoices { item, .. } => set(item),
                 _ => {}
             }
         }
@@ -752,7 +756,7 @@ impl CatalogView {
                 }
                 true
             }
-            Body::Item { item } | Body::SourceChoices { item } => {
+            Body::Item { item } | Body::SourceChoices { item, .. } => {
                 if matches(item) {
                     push_thumbs(item, &mut forgotten);
                     false
@@ -948,7 +952,11 @@ pub fn page(
                 choose_source,
             ),
             Body::Item { item } => details(ui, v, source, item, caps),
-            Body::SourceChoices { item } => source_choices(ui, item, loading),
+            Body::SourceChoices {
+                item,
+                provider,
+                sort_smallest,
+            } => source_choices(ui, item, loading, provider, sort_smallest),
             // Drawn by the folder browser before this.
             Body::Folders { .. } => None,
         };
@@ -1006,6 +1014,8 @@ fn follow(v: &mut View, source: &str, j: &mut CatalogView, go: Go) {
                 seq,
                 Body::SourceChoices {
                     item: Box::new(item),
+                    provider: 0,
+                    sort_smallest: false,
                 },
             );
         }
@@ -2479,18 +2489,40 @@ fn nuvio_details_hero(
     go
 }
 
-fn source_choices(ui: &mut egui::Ui, item: &CatalogItem, loading: bool) -> Option<Go> {
-    let room = ui.available_width();
-    widgets::title_line(
-        ui,
-        &item.name,
-        theme::font(Weight::Bold, 36.0),
-        Color32::WHITE,
-        room,
-    );
-    ui.add_space(12.0);
-    widgets::section_label(ui, "Choose a source");
-    ui.add_space(12.0);
+fn source_choices(
+    ui: &mut egui::Ui,
+    item: &CatalogItem,
+    loading: bool,
+    provider: &mut usize,
+    sort_smallest: &mut bool,
+) -> Option<Go> {
+    let width = ui.available_width().min(1240.0);
+    ui.set_max_width(width);
+    ui.add_space(4.0);
+    egui::Frame::new()
+        .fill(theme::SURFACE_2)
+        .stroke(egui::Stroke::new(1.0, theme::STROKE))
+        .corner_radius(egui::CornerRadius::same(16))
+        .inner_margin(egui::Margin::symmetric(22, 18))
+        .show(ui, |ui| {
+            widgets::section_label(
+                ui,
+                match item.kind {
+                    CatalogKind::Episode => "Episode sources",
+                    CatalogKind::Series => "Show sources",
+                    _ => "Movie sources",
+                },
+            );
+            widgets::title_line(
+                ui,
+                &item.name,
+                theme::font(Weight::Bold, 34.0),
+                Color32::WHITE,
+                ui.available_width(),
+            );
+            ui.label(RichText::new("Available streams").color(theme::TEXT_2));
+        });
+    ui.add_space(14.0);
     if item.versions.is_empty() {
         ui.label(if loading {
             "Loading sources…"
@@ -2499,23 +2531,67 @@ fn source_choices(ui: &mut egui::Ui, item: &CatalogItem, loading: bool) -> Optio
         });
         return None;
     }
-    let mut selected = None;
+    let mut providers = Vec::<String>::new();
     for version in &item.versions {
-        let width = ui.available_width().min(1100.0);
+        let name = source_provider(&version.name).to_owned();
+        if !providers.iter().any(|p| p == &name) {
+            providers.push(name);
+        }
+    }
+    if *provider >= providers.len() {
+        *provider = 0;
+    }
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
+        for (index, name) in providers.iter().enumerate() {
+            if widgets::chip(ui, name, index == *provider).clicked() {
+                *provider = index;
+            }
+        }
+    });
+    ui.add_space(12.0);
+    let provider_name = providers
+        .get(*provider)
+        .map(String::as_str)
+        .unwrap_or_default();
+    let mut versions: Vec<_> = item
+        .versions
+        .iter()
+        .filter(|version| source_provider(&version.name) == provider_name)
+        .collect();
+    if *sort_smallest {
+        versions.sort_by_key(|version| version.size.unwrap_or(u64::MAX));
+    }
+    ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            widgets::section_label(ui, "Available streams");
+            ui.label(RichText::new(format!("{} streams", versions.len())).color(theme::TEXT_2));
+        });
+        ui.add_space(16.0);
+        let label = if *sort_smallest {
+            "Recommended"
+        } else {
+            "Smallest size"
+        };
+        if widgets::button(ui, None, label, Kind::Secondary).clicked() {
+            *sort_smallest = !*sort_smallest;
+        }
+    });
+    ui.add_space(10.0);
+    let mut selected = None;
+    for version in versions {
+        let headline = source_headline(&version.name);
+        let width = ui.available_width();
         let mut text = egui::text::LayoutJob::default();
-        text.wrap.max_width = width - 36.0;
+        text.wrap.max_width = width - 92.0;
         text.wrap.max_rows = 5;
         text.wrap.overflow_character = Some('…');
         text.append(
-            &version.name,
+            headline,
             0.0,
-            egui::TextFormat::simple(theme::font(Weight::SemiBold, 17.0), theme::TEXT),
+            egui::TextFormat::simple(theme::font(Weight::Bold, 18.0), theme::TEXT),
         );
-        if let Some(description) = version
-            .description
-            .as_deref()
-            .filter(|value| !value.is_empty())
-        {
+        if let Some(description) = version.description.as_deref().filter(|v| !v.is_empty()) {
             text.append(
                 &format!("\n{description}"),
                 0.0,
@@ -2524,34 +2600,52 @@ fn source_choices(ui: &mut egui::Ui, item: &CatalogItem, loading: bool) -> Optio
         }
         if let Some(size) = version.size {
             text.append(
-                &format!("\n{:.1} GB", size as f64 / 1e9),
+                &format!("\n{:.2} GB", size as f64 / 1e9),
                 0.0,
                 egui::TextFormat::simple(theme::font(Weight::Regular, 14.0), theme::TEXT_2),
             );
         }
         let galley = ui.painter().layout_job(text);
         let (rect, response) = ui.allocate_exact_size(
-            Vec2::new(width, (galley.size().y + 26.0).max(72.0)),
+            Vec2::new(width, (galley.size().y + 26.0).max(76.0)),
             Sense::click(),
         );
-        let color = if response.hovered() {
-            theme::SURFACE_3
-        } else {
-            theme::SURFACE
-        };
-        ui.painter()
-            .rect_filled(rect, egui::CornerRadius::same(12), color);
+        ui.painter().rect_filled(
+            rect,
+            egui::CornerRadius::same(14),
+            if response.hovered() {
+                theme::SURFACE_3
+            } else {
+                theme::SURFACE
+            },
+        );
         ui.painter().galley(
             egui::pos2(rect.left() + 18.0, rect.center().y - galley.size().y / 2.0),
             galley,
             theme::TEXT,
         );
-        if response.clicked() {
+        let play = egui::Rect::from_center_size(
+            egui::pos2(rect.right() - 28.0, rect.center().y),
+            Vec2::splat(40.0),
+        );
+        let play_response = ui.interact(play, response.id.with("play"), Sense::click());
+        widgets::play_mark(ui.painter(), play.center(), 17.0, theme::TEXT);
+        if response.clicked() || play_response.clicked() {
             selected = Some(Go::PlayStream(item.clone(), version.id.clone()));
         }
         ui.add_space(8.0);
     }
     selected
+}
+
+fn source_provider(name: &str) -> &str {
+    name.split_once(" · ")
+        .map_or(name, |(provider, _)| provider)
+}
+
+fn source_headline(name: &str) -> &str {
+    name.split_once(" · ")
+        .map_or(name, |(_, headline)| headline)
 }
 
 /// The versions the server keeps of a film or video (4K and 1080p, a
