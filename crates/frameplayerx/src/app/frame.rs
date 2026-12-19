@@ -1167,7 +1167,7 @@ impl App {
         &mut self,
         renderer: &mut Renderer,
         input: &FrameInput,
-        kb_target: Option<usize>,
+        _kb_target: Option<usize>,
     ) -> Option<ui::player::SeekHover> {
         let mut actions = Vec::new();
         let mut hover = None;
@@ -1407,7 +1407,7 @@ impl App {
                 if let Some(room) = p.cinema_room(&self.settings, input.passthrough_available) {
                     showing = true;
                     let seat =
-                        room.seat(p.cinema_row(&self.settings), p.cinema_seat(&self.settings));
+                        room.seat_at(p.cinema_row(&self.settings), p.cinema_seat(&self.settings));
                     let pose = room.pose(player, seat);
                     let house = self.settings.house_lights;
                     let lights = self.cinema.lights_at(

@@ -12,7 +12,7 @@ impl App {
                 self.open_with_preshow(req);
             }
             Action::OpenTrailer(url) => {
-                let location = crate::app::preshow::resolve_url(&url).unwrap_or(url);
+                let location = preshow::resolve_url(&url).unwrap_or(url);
                 let req = OpenRequest {
                     location,
                     title: Some("Trailer preview".into()),

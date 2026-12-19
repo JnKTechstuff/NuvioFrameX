@@ -53,7 +53,6 @@ pub struct OpenRequest {
     /// Internal marker for clips in the automatic cinema pre-show queue.
     pub pre_show: bool,
     /// Number of automatically discovered trailers to play before this item.
-    #[serde(default)]
     pub pre_show_count: u8,
 }
 

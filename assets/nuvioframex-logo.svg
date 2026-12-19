@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 260" role="img" aria-labelledby="title desc">
+  <title id="title">FramePlayerX plus Nuvio</title>
+  <desc id="desc">The FramePlayerX play mark, a plus sign, and a Nuvio wordmark.</desc>
+  <defs>
+    <linearGradient id="frame" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5CA0FF"/><stop offset="1" stop-color="#AA6EFF"/>
+    </linearGradient>
+    <linearGradient id="nuvio" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#62E6D4"/><stop offset="1" stop-color="#4C8DFF"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(20 20)">
+    <rect width="220" height="220" rx="48" fill="#141A33"/>
+    <g fill="none" stroke-linecap="round" stroke-width="25">
+      <path stroke="#5CA0FF" d="M52 52l25 25m90 90l25 25"/>
+      <path stroke="#AA6EFF" d="M192 52l-25 25m-90 90l-25 25"/>
+    </g>
+    <path fill="#fff" d="M96 82v96l82-48z"/>
+  </g>
+  <text x="280" y="158" fill="#fff" font-family="sans-serif" font-size="94" font-weight="700">+</text>
+  <g transform="translate(390 42)">
+    <path fill="url(#nuvio)" d="M0 132V32h28l54 60V32h31v100H85L31 72v60z"/>
+    <circle cx="151" cy="52" r="16" fill="#62E6D4"/>
+    <path fill="url(#nuvio)" d="M138 132V74h27v58zm54 0V32h28v100zm51 0V32h28l44 58V32h28v100h-28l-44-58v58z"/>
+    <text x="138" y="190" fill="#A9B8D4" font-family="sans-serif" font-size="25" letter-spacing="7">STREAM YOUR WORLD</text>
+  </g>
+</svg>
