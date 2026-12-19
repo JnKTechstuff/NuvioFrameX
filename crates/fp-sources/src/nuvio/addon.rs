@@ -126,6 +126,8 @@ pub struct AddonStream {
     #[serde(default)]
     pub title: Option<String>,
     #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
     pub subtitles: Vec<AddonSubtitle>,
     #[serde(rename = "behaviorHints", default)]
     pub behavior_hints: StreamHints,

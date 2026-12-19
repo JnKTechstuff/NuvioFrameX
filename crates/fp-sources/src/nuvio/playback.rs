@@ -157,19 +157,29 @@ impl NuvioSource {
         let versions = choices
             .iter()
             .map(|choice| {
-                let title = choice
+                let headline = choice
                     .stream
-                    .title
+                    .name
                     .as_deref()
-                    .or(choice.stream.name.as_deref())
+                    .or(choice.stream.title.as_deref())
                     .unwrap_or(&choice.addon);
+                let details = [
+                    choice.stream.title.as_deref(),
+                    choice.stream.description.as_deref(),
+                ]
+                .into_iter()
+                .flatten()
+                .filter(|line| !line.trim().is_empty() && *line != headline)
+                .collect::<Vec<_>>()
+                .join("\n");
                 let name = match media_url(&choice.stream) {
-                    Ok(_) => format!("{} · {title}", choice.addon),
-                    Err(error) => format!("{} · {title} ({error})", choice.addon),
+                    Ok(_) => format!("{} · {headline}", choice.addon),
+                    Err(error) => format!("{} · {headline} ({error})", choice.addon),
                 };
                 CatalogVersion {
                     id: choice.id.clone(),
                     name,
+                    description: (!details.is_empty()).then_some(details),
                     size: choice.stream.behavior_hints.video_size,
                     ..Default::default()
                 }
@@ -452,7 +462,12 @@ mod tests {
                     ]
                 }}),
                 "/stream/series/show%3A1%3A2.json" => {
-                    serde_json::json!({"streams":[{"url":"https://media.test/addon.mp4"}]})
+                    serde_json::json!({"streams":[{
+                        "url":"https://media.test/addon.mp4",
+                        "name":"Test 4K",
+                        "title":"Second.Release.mkv\nHEVC · HDR",
+                        "description":"English audio"
+                    }]})
                 }
                 "/subtitles/series/show%3A1%3A2.json" => {
                     serde_json::json!({"subtitles":[{"url":"https://media.test/sub.srt","lang":"eng"}]})
@@ -518,6 +533,11 @@ mod tests {
         assert_eq!(second.community_rating, Some(8.4));
         let (versions, _) = source.versions_for(&second.location).unwrap();
         assert_eq!(versions.len(), 2);
+        assert_eq!(versions[1].name, "Test · Test 4K");
+        assert_eq!(
+            versions[1].description.as_deref(),
+            Some("Second.Release.mkv\nHEVC · HDR\nEnglish audio")
+        );
         let entry = second.to_entry();
         assert_eq!(source.subtitles_for(&entry).unwrap().subtitles.len(), 1);
         let session = source.start_watch(&entry).unwrap();
@@ -676,6 +696,7 @@ mod tests {
             yt_id: None,
             name: None,
             title: None,
+            description: None,
             subtitles: Vec::new(),
             behavior_hints: Default::default(),
         };

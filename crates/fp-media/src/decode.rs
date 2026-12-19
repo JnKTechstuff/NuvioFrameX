@@ -1066,6 +1066,7 @@ impl Decoder {
         };
         let start = native.startup.is_some() && start_failure(why);
         let capture_oom = capture_allocation_failed(why);
+        let retry_low_memory = capture_oom && start && native.dec.output_is_q10c();
         let others = if start {
             native.dec.other_programs()
         } else {
@@ -1123,6 +1124,29 @@ impl Decoder {
             return Err(Error::Unsupported("codec parameters copy".into()));
         }
         drop(native);
+        if retry_low_memory {
+            log::warn!(
+                "{}: Q10C capture ran out of memory; retrying hardware decode with lower-memory 8-bit NV12 output",
+                self.name
+            );
+            match crate::v4l2::V4l2Decoder::open_low_memory(par, self.time_base) {
+                Ok(dec) => {
+                    self.native = Some(Box::new(Native {
+                        dec,
+                        par,
+                        hw,
+                        startup: Some(Vec::new()),
+                        replay: startup,
+                        restarted: true,
+                    }));
+                    return Ok(());
+                }
+                Err(e) => log::warn!(
+                    "{}: lower-memory hardware output unavailable: {e}",
+                    self.name
+                ),
+            }
+        }
         if restart {
             std::thread::sleep(RESTART_WAIT);
             match crate::v4l2::V4l2Decoder::open(par, self.time_base) {

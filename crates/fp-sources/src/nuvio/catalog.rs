@@ -462,6 +462,7 @@ impl Catalog for NuvioSource {
     }
 
     fn home(&self) -> Result<CatalogHome> {
+        let started = std::time::Instant::now();
         self.refresh_sync()?;
         let addons = self.addons()?;
         let hidden = self.hidden_home_catalogs().unwrap_or_default();
@@ -520,6 +521,7 @@ impl Catalog for NuvioSource {
             home.libraries.push(parent.clone());
             home.latest.push((parent, folders));
         }
+        let mut home_catalogs = Vec::new();
         for (a, addon) in addons.iter().enumerate() {
             for (c, catalog) in addon.catalogs().iter().enumerate() {
                 if !matches!(catalog.content_type.as_str(), "movie" | "series")
@@ -530,15 +532,37 @@ impl Catalog for NuvioSource {
                 {
                     continue;
                 }
-                let parent = self.catalog_parent(a, c, catalog);
-                let items = self
-                    .catalog_items(addon, catalog, None, None, 0)
+                home_catalogs.push((a, c, addon, catalog));
+            }
+        }
+        for batch in home_catalogs.chunks(4) {
+            let results = std::thread::scope(|scope| {
+                let jobs: Vec<_> = batch
+                    .iter()
+                    .map(|(_, _, addon, catalog)| {
+                        scope.spawn(|| self.catalog_items(addon, catalog, None, None, 0))
+                    })
+                    .collect();
+                jobs.into_iter()
+                    .map(std::thread::ScopedJoinHandle::join)
+                    .collect::<Vec<_>>()
+            });
+            for ((a, c, _, catalog), result) in batch.iter().zip(results) {
+                let parent = self.catalog_parent(*a, *c, catalog);
+                let items = result
+                    .ok()
+                    .and_then(Result::ok)
                     .map(|(items, _)| items)
                     .unwrap_or_default();
                 home.libraries.push(parent.clone());
                 home.latest.push((parent, items));
             }
         }
+        log::info!(
+            "Nuvio home loaded {} sections in {:.2} s",
+            home.latest.len(),
+            started.elapsed().as_secs_f32()
+        );
         Ok(home)
     }
 

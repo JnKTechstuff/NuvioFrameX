@@ -297,6 +297,7 @@ impl NuvioSource {
     /// Enabled profile addons, in account order. Profiles sharing addons use
     /// the primary profile's list.
     pub fn addons(&self) -> Result<Arc<Vec<Addon>>> {
+        let started = std::time::Instant::now();
         let mut cache = self.addons.lock().unwrap();
         if let Some(addons) = cache.as_ref() {
             return Ok(addons.clone());
@@ -317,13 +318,32 @@ impl NuvioSource {
         );
         let bytes = self.account_get(&path)?;
         let rows: Vec<AddonRow> = serde_json::from_slice(&bytes)?;
+        let urls: Vec<_> = rows
+            .into_iter()
+            .filter(|row| row.enabled)
+            .map(|row| row.url)
+            .collect();
         let mut addons = Vec::new();
         let mut first_error = None;
-        for row in rows.into_iter().filter(|r| r.enabled) {
-            match Addon::load(row.url) {
-                Ok(addon) => addons.push(addon),
-                Err(error) if first_error.is_none() => first_error = Some(error),
-                Err(_) => {}
+        for batch in urls.chunks(4) {
+            let results = std::thread::scope(|scope| {
+                let jobs: Vec<_> = batch
+                    .iter()
+                    .map(|url| scope.spawn(|| Addon::load(url.clone())))
+                    .collect();
+                jobs.into_iter()
+                    .map(std::thread::ScopedJoinHandle::join)
+                    .collect::<Vec<_>>()
+            });
+            for result in results {
+                match result {
+                    Ok(Ok(addon)) => addons.push(addon),
+                    Ok(Err(error)) if first_error.is_none() => first_error = Some(error),
+                    Err(_) if first_error.is_none() => {
+                        first_error = Some(Error::Config("Nuvio addon load failed".into()));
+                    }
+                    _ => {}
+                }
             }
         }
         if addons.is_empty()
@@ -333,6 +353,11 @@ impl NuvioSource {
         }
         let addons = Arc::new(addons);
         *cache = Some(addons.clone());
+        log::info!(
+            "Nuvio loaded {} addon manifests in {:.2} s",
+            addons.len(),
+            started.elapsed().as_secs_f32()
+        );
         Ok(addons)
     }
 }

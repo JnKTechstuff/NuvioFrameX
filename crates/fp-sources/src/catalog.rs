@@ -150,6 +150,8 @@ pub struct CatalogVersion {
     pub id: String,
     /// The server's name for it ("2160p", "Director's Cut").
     pub name: String,
+    /// Optional source details shown below the name in a source picker.
+    pub description: Option<String>,
     /// Picture height in pixels.
     pub height: Option<u32>,
     /// Video codec ("hevc").

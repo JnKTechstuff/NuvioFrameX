@@ -2290,6 +2290,27 @@ mod linux {
             par: *const ff::AVCodecParameters,
             time_base: ff::AVRational,
         ) -> Result<V4l2Decoder> {
+            Self::open_with_output(par, time_base, false)
+        }
+
+        /// Retry a 10-bit stream with the smaller 8-bit capture format after
+        /// Q10C capture allocation runs out of decoder memory.
+        pub(crate) fn open_low_memory(
+            par: *const ff::AVCodecParameters,
+            time_base: ff::AVRational,
+        ) -> Result<V4l2Decoder> {
+            Self::open_with_output(par, time_base, true)
+        }
+
+        pub(crate) fn output_is_q10c(&self) -> bool {
+            self.pixelformat == Q10C
+        }
+
+        fn open_with_output(
+            par: *const ff::AVCodecParameters,
+            time_base: ff::AVRational,
+            low_memory: bool,
+        ) -> Result<V4l2Decoder> {
             // SAFETY: par belongs to an open stream.
             let p = unsafe { &*par };
             let codec = Codec::from_ffmpeg(p.codec_id)
@@ -2299,7 +2320,12 @@ mod linux {
                 ff::AV_PIX_FMT_YUV420P,
                 ff::AV_PIX_FMT_YUVJ420P,
             ];
-            let pixelformat = if eight_bit_420.contains(&p.format) {
+            let pixelformat = if low_memory
+                && p.format == ff::AV_PIX_FMT_YUV420P10LE
+                && matches!(codec, Codec::Hevc | Codec::Av1)
+            {
+                NV12
+            } else if eight_bit_420.contains(&p.format) {
                 NV12
             } else if p.format == ff::AV_PIX_FMT_YUV420P10LE
                 && matches!(codec, Codec::Hevc | Codec::Av1)

@@ -104,6 +104,7 @@ fn parse_versions(v: &Value) -> Vec<MbVersion> {
             Some(MbVersion {
                 id: text(ms, "Id")?,
                 name: text(ms, "Name").unwrap_or_default(),
+                description: None,
                 height: super::media_source_height(ms),
                 codec: video.and_then(|s| text(s, "Codec")),
                 range: video

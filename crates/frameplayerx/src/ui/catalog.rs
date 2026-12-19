@@ -2375,16 +2375,49 @@ fn nuvio_cast(ui: &mut egui::Ui, v: &mut View, cast: &[fp_sources::CatalogCastMe
     widgets::section_label(ui, tr!("jf-cast"));
     let show = |ui: &mut egui::Ui, members: &[fp_sources::CatalogCastMember], v: &mut View| {
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(10.0, 10.0);
             for member in members {
-                ui.group(|ui| {
-                    ui.set_width(145.0);
-                    let (rect, _) = ui.allocate_exact_size(Vec2::new(145.0, 96.0), Sense::hover());
-                    page::picture(ui, v.thumbs, member.photo.as_deref(), rect, 8, icons::USER);
-                    ui.label(&member.name);
-                    if let Some(character) = &member.character {
-                        ui.label(RichText::new(format!("as {character}")).color(theme::TEXT_2));
-                    }
-                });
+                let (card, response) =
+                    ui.allocate_exact_size(Vec2::new(150.0, 156.0), Sense::hover());
+                ui.painter()
+                    .rect_filled(card, egui::CornerRadius::same(10), theme::SURFACE);
+                let picture = egui::Rect::from_min_size(
+                    card.min + Vec2::new(6.0, 6.0),
+                    Vec2::new(138.0, 94.0),
+                );
+                page::picture(
+                    ui,
+                    v.thumbs,
+                    member.photo.as_deref(),
+                    picture,
+                    8,
+                    icons::USER,
+                );
+                let name = widgets::one_line(
+                    ui.painter(),
+                    member.name.clone(),
+                    theme::font(Weight::SemiBold, 15.0),
+                    theme::TEXT,
+                    136.0,
+                );
+                ui.painter()
+                    .galley(card.min + Vec2::new(7.0, 105.0), name, theme::TEXT);
+                if let Some(character) = &member.character {
+                    let role = widgets::one_line(
+                        ui.painter(),
+                        format!("as {character}"),
+                        theme::font(Weight::Regular, 13.0),
+                        theme::TEXT_2,
+                        136.0,
+                    );
+                    ui.painter()
+                        .galley(card.min + Vec2::new(7.0, 128.0), role, theme::TEXT_2);
+                }
+                let tooltip = member.character.as_ref().map_or_else(
+                    || member.name.clone(),
+                    |role| format!("{} as {role}", member.name),
+                );
+                response.tip(&tooltip);
             }
         });
     };
@@ -2468,10 +2501,37 @@ fn source_choices(ui: &mut egui::Ui, item: &CatalogItem, loading: bool) -> Optio
     }
     let mut selected = None;
     for version in &item.versions {
+        let mut text = egui::text::LayoutJob::default();
+        text.wrap.max_width = ui.available_width().min(1100.0) - 24.0;
+        text.wrap.max_rows = 5;
+        text.wrap.overflow_character = Some('…');
+        text.append(
+            &version.name,
+            0.0,
+            egui::TextFormat::simple(theme::font(Weight::SemiBold, 17.0), theme::TEXT),
+        );
+        if let Some(description) = version
+            .description
+            .as_deref()
+            .filter(|value| !value.is_empty())
+        {
+            text.append(
+                &format!("\n{description}"),
+                0.0,
+                egui::TextFormat::simple(theme::font(Weight::Regular, 14.0), theme::TEXT_2),
+            );
+        }
+        if let Some(size) = version.size {
+            text.append(
+                &format!("\n{:.1} GB", size as f64 / 1e9),
+                0.0,
+                egui::TextFormat::simple(theme::font(Weight::Regular, 14.0), theme::TEXT_2),
+            );
+        }
         if ui
             .add_sized(
-                [ui.available_width().min(1100.0), 54.0],
-                egui::Button::new(version.label()),
+                [ui.available_width().min(1100.0), 96.0],
+                egui::Button::new(text),
             )
             .clicked()
         {
