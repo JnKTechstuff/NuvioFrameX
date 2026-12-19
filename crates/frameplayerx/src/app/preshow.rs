@@ -323,6 +323,10 @@ fn ytdlp_stream(id: &str) -> Option<String> {
         return None;
     }
     let qjs = exe.with_file_name("qjs");
+    if !prepare_tool(&exe) {
+        return None;
+    }
+    let has_qjs = qjs.is_file() && prepare_tool(&qjs);
     let mut command = std::process::Command::new("timeout");
     command.arg("60s").arg(&exe).args([
         "--ignore-config",
@@ -337,7 +341,7 @@ fn ytdlp_stream(id: &str) -> Option<String> {
         "--format",
         "best[ext=mp4][vcodec!=none][acodec!=none]/best[vcodec!=none][acodec!=none]",
     ]);
-    if qjs.is_file() {
+    if has_qjs {
         command
             .arg("--no-js-runtimes")
             .arg("--js-runtimes")
@@ -351,7 +355,13 @@ fn ytdlp_stream(id: &str) -> Option<String> {
     if !output.status.success() {
         // Resolver output can contain signed URLs. Log only the failure category.
         let error = String::from_utf8_lossy(&output.stderr).to_ascii_lowercase();
-        let reason = if error.contains("javascript runtime") || error.contains("js runtime") {
+        let reason = if error.contains("permission denied") {
+            "permission denied launching resolver"
+        } else if error.contains("exec format") {
+            "incompatible resolver executable"
+        } else if output.status.code() == Some(126) {
+            "resolver could not be executed"
+        } else if error.contains("javascript runtime") || error.contains("js runtime") {
             "JavaScript runtime unavailable"
         } else if error.contains("sign in") || error.contains("bot") {
             "YouTube sign-in or bot check"
@@ -375,6 +385,34 @@ fn ytdlp_stream(id: &str) -> Option<String> {
     }
     log::info!("Trailer resolver selected a stream for {id}");
     Some(url.to_owned())
+}
+
+/// Some archive extractors discard executable bits when installing on Windows.
+fn prepare_tool(path: &std::path::Path) -> bool {
+    let Ok(metadata) = std::fs::symlink_metadata(path) else {
+        log::warn!("Trailer tool metadata unavailable: {}", path.display());
+        return false;
+    };
+    if !metadata.file_type().is_file() {
+        log::warn!("Trailer tool is not a regular file: {}", path.display());
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut permissions = metadata.permissions();
+        if permissions.mode() & 0o100 == 0 {
+            permissions.set_mode(permissions.mode() | 0o100);
+            if let Err(error) = std::fs::set_permissions(path, permissions) {
+                log::warn!(
+                    "Cannot enable trailer tool execution for {}: {error}",
+                    path.display()
+                );
+                return false;
+            }
+        }
+    }
+    true
 }
 
 fn playable_stream(json: &Value) -> Option<String> {

@@ -15,6 +15,7 @@ pub struct PlaybackTrack {
     /// Source-owned location for an external subtitle file.
     pub location: Option<String>,
     pub subtitle: bool,
+    pub language: Option<String>,
     pub title: String,
     pub codec: String,
     pub selected: bool,

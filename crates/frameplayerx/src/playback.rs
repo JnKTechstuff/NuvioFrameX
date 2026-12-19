@@ -628,6 +628,12 @@ pub fn open(
     // has only the tracks the server puts in it.
     if !source_tracks.is_empty() {
         use_saved_source_tracks(&mut req, &picked, &source_tracks);
+        if req.source_audio.is_none() {
+            req.source_audio = crate::audio_language::source_track(
+                &source_tracks,
+                settings.preferred_audio_language(),
+            );
+        }
     }
     // The video stream the file plays when none is picked.
     let own_video = std::cell::Cell::new(None);
@@ -645,6 +651,13 @@ pub fn open(
                     .and_then(|id| source_tracks.iter().find(|t| !t.subtitle && t.id == *id))
                     .and_then(|t| t.index)
                     .or(picked.audio)
+                    .filter(|i| info.audio_streams().any(|s| s.index == *i))
+                    .or_else(|| {
+                        crate::audio_language::media_track(
+                            info,
+                            settings.preferred_audio_language(),
+                        )
+                    })
             };
             pick = subtitles::starting(
                 picked.subtitles.as_ref(),
@@ -2787,6 +2800,7 @@ mod tests {
                 index: Some(2),
                 location: None,
                 subtitle: true,
+                language: None,
                 title: "Server subtitles".into(),
                 codec: "srt".into(),
                 selected: true,
@@ -3710,6 +3724,7 @@ mod tests {
                 index,
                 location: location.map(Into::into),
                 subtitle,
+                language: None,
                 title: String::new(),
                 codec: String::new(),
                 selected: false,

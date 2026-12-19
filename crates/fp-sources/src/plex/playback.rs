@@ -143,6 +143,7 @@ impl PlexSource {
                     index: num(s, "index").map(|n| n.max(0.0) as usize),
                     location: text(s, "key").and_then(|p| self.asset("subtitle", &p)),
                     subtitle: num(s, "streamType") == Some(3.0),
+                    language: text(s, "languageTag").or_else(|| text(s, "languageCode")),
                     title: text(s, "displayTitle")
                         .or_else(|| text(s, "language"))
                         .or_else(|| text(s, "codec"))

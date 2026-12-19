@@ -155,6 +155,8 @@ pub struct Settings {
     pub hardware_decoding: bool,
     /// ALSA device ("default" routes to PipeWire on SteamOS).
     pub audio_device: String,
+    /// ISO 639-1 language for automatic audio selection. None follows the system.
+    pub audio_language: Option<String>,
     pub volume: f32,
     pub subtitles: SubtitleMode,
     /// The language subtitles are wanted in (ISO 639-1).
@@ -419,6 +421,7 @@ impl Default for Settings {
         Settings {
             hardware_decoding: true,
             audio_device: "default".into(),
+            audio_language: None,
             volume: 1.0,
             subtitles: SubtitleMode::default(),
             subtitle_language: crate::i18n::system_language()
@@ -484,6 +487,24 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// The preferred audio language, following the system unless overridden.
+    pub fn preferred_audio_language(&self) -> &'static str {
+        self.audio_language
+            .as_deref()
+            .and_then(fp_core::language::from_locale)
+            .unwrap_or_else(Self::system_audio_language)
+    }
+
+    pub fn system_audio_language() -> &'static str {
+        ["LC_ALL", "LC_MESSAGES", "LANG"]
+            .into_iter()
+            .filter_map(|key| std::env::var(key).ok())
+            .find_map(|locale| fp_core::language::from_locale(&locale))
+            .or_else(|| {
+                crate::i18n::system_language().and_then(|l| fp_core::language::from_locale(&l))
+            })
+            .unwrap_or("en")
+    }
     /// What surrounds flat videos that follow Settings › Video position.
     pub fn environment(&self) -> BackgroundEnvironment {
         match self.default_view.environment {

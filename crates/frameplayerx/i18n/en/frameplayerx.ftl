@@ -197,6 +197,8 @@ settings-volume = Volume
 settings-audio-device = Audio device
 # "default" is the device's name: keep it as it is.
 settings-audio-device-desc = "default" follows the system output.
+settings-audio-language = Default audio language
+settings-audio-language-desc = Automatically selects a matching audio track when available. Saved and manually selected tracks take priority.
 settings-subtitles = Subtitles
 settings-subtitles-off-desc = Videos start without subtitles.
 settings-subtitles-automatic-desc = Subtitles in your language when a video's audio is in another one, forced subtitles for the parts in another language, and a subtitle file named like the video.

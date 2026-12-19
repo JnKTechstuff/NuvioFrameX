@@ -2669,15 +2669,16 @@ fn source_choices(
         let headline = source_headline(&version.name);
         let width = ui.available_width();
         let mut text = egui::text::LayoutJob::default();
-        text.wrap.max_width = width - 92.0;
-        text.wrap.max_rows = 5;
+        text.wrap.max_width = (width - 76.0).max(1.0);
+        text.wrap.max_rows = 3;
         text.wrap.overflow_character = Some('…');
         text.append(
-            headline,
+            &headline.split_whitespace().collect::<Vec<_>>().join(" "),
             0.0,
             egui::TextFormat::simple(theme::font(Weight::Bold, 18.0), theme::TEXT),
         );
         if let Some(description) = version.description.as_deref().filter(|v| !v.is_empty()) {
+            let description = description.split_whitespace().collect::<Vec<_>>().join(" ");
             text.append(
                 &format!("\n{description}"),
                 0.0,
@@ -2693,7 +2694,7 @@ fn source_choices(
         }
         let galley = ui.painter().layout_job(text);
         let (rect, response) = ui.allocate_exact_size(
-            Vec2::new(width, (galley.size().y + 26.0).max(76.0)),
+            Vec2::new(width, (galley.size().y + 14.0).max(54.0)),
             Sense::click(),
         );
         ui.painter().rect_filled(
@@ -2705,29 +2706,27 @@ fn source_choices(
                 theme::SURFACE
             },
         );
-        ui.painter().galley(
+        let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+        painter.galley(
             egui::pos2(rect.left() + 18.0, rect.center().y - galley.size().y / 2.0),
             galley,
             theme::TEXT,
         );
-        let play = egui::Rect::from_center_size(
-            egui::pos2(rect.right() - 28.0, rect.center().y),
-            Vec2::splat(40.0),
+        painter.text(
+            egui::pos2(rect.right() - 26.0, rect.center().y),
+            egui::Align2::CENTER_CENTER,
+            icons::PLAY,
+            theme::icon_fill(18.0),
+            theme::TEXT,
         );
-        let play_response = ui.put(
-            play,
-            egui::Button::new(RichText::new(icons::PLAY).size(18.0).color(Color32::WHITE))
-                .fill(theme::ACCENT)
-                .corner_radius(egui::CornerRadius::same(10)),
-        );
-        if response.clicked() || play_response.clicked() {
+        if response.clicked() {
             selected = Some(if pre_show_count > 0 && item.kind == CatalogKind::Movie {
                 Go::PlayStreamWithPreshow(item.clone(), version.id.clone(), pre_show_count)
             } else {
                 Go::PlayStream(item.clone(), version.id.clone())
             });
         }
-        ui.add_space(8.0);
+        ui.add_space(6.0);
     }
     selected
 }

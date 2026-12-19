@@ -854,6 +854,25 @@ fn sound(ui: &mut egui::Ui, v: &mut View) {
     let s = &mut *v.settings;
     heading(ui, tr!("settings-sound-heading"));
     widgets::rows(ui, |r| {
+        let name = fp_core::language::name(s.preferred_audio_language()).unwrap_or("English");
+        let shown = if s.audio_language.is_some() {
+            name.to_string()
+        } else {
+            tr!("settings-language-automatic", language = name)
+        };
+        let languages: Vec<_> = fp_core::language::LANGUAGES
+            .iter()
+            .map(|(code, name, _)| (*code, *name))
+            .collect();
+        language_row(
+            r,
+            tr!("settings-audio-language"),
+            &shown,
+            &mut v.state.audio_languages_open,
+            &mut s.audio_language,
+            &languages,
+            tr!("settings-audio-language-desc"),
+        );
         r.slider(
             tr!("settings-volume"),
             None,
