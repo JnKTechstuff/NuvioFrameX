@@ -327,6 +327,39 @@ fn title_row(
     ui.horizontal(|ui| {
         ui.set_height(30.0);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if pb.request.source_versions.len() > 1 {
+                let selected = pb
+                    .request
+                    .source_versions
+                    .iter()
+                    .find(|v| Some(v.id.as_str()) == pb.request.source_version.as_deref());
+                egui::ComboBox::from_id_salt("player-source-version")
+                    .selected_text(selected.map_or_else(
+                        || "Automatic".to_string(),
+                        fp_sources::CatalogVersion::label,
+                    ))
+                    .show_ui(ui, |ui| {
+                        if ui
+                            .selectable_label(selected.is_none(), "Automatic")
+                            .clicked()
+                        {
+                            actions.push(Action::SelectSourceVersion(None));
+                            ui.close();
+                        }
+                        for version in &pb.request.source_versions {
+                            if ui
+                                .selectable_label(
+                                    selected.is_some_and(|v| v.id == version.id),
+                                    version.label(),
+                                )
+                                .clicked()
+                            {
+                                actions.push(Action::SelectSourceVersion(Some(version.id.clone())));
+                                ui.close();
+                            }
+                        }
+                    });
+            }
             if format_pill(ui, &widgets::format_short(&pb.format))
                 .tip(tr!("player-change-format"))
                 .clicked()

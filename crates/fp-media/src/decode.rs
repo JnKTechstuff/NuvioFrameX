@@ -392,6 +392,14 @@ fn start_failure(why: &Error) -> bool {
     why.contains("memory") || why.contains("busy") || why.contains("no free")
 }
 
+/// Capture allocation failed on the native V4L2 decoder. A single delayed
+/// restart can recover once the driver's previous allocations are released.
+#[cfg(target_os = "linux")]
+fn capture_allocation_failed(why: &Error) -> bool {
+    let message = why.to_string().to_ascii_lowercase();
+    message.contains("reqbufs capture") && message.contains("cannot allocate memory")
+}
+
 #[cfg(target_os = "linux")]
 struct Native {
     dec: crate::v4l2::V4l2Decoder,
@@ -524,11 +532,13 @@ impl Decoder {
         // SAFETY: stream belongs to an open input.
         let (par, time_base) = unsafe { ((*stream).codecpar, (*stream).time_base) };
         if let Some(config) = crate::mvc::stream_config(input, index) {
+            log::info!("Video decoder: MVC stereo, hardware preference {hw:?}");
             let mut dec = Self::open_mvc(par, time_base, hw, &config)?;
             dec.origin = input.origin();
             return Ok(dec);
         }
         if crate::mv_hevc::stream(input, index) {
+            log::info!("Video decoder: MV-HEVC stereo, hardware preference {hw:?}");
             let mut dec = if hw == HwDecode::Stills {
                 Self::open_mv_hevc_software(par, time_base, true)?
             } else {
@@ -819,6 +829,13 @@ impl Decoder {
         let video = kind == ff::AVMEDIA_TYPE_VIDEO;
         // SAFETY: as above.
         let interlaced = video && crate::info::interlaced(unsafe { &*par });
+        if video {
+            // SAFETY: parameters belong to the caller for the duration of this call.
+            let (width, height) = unsafe { ((*par).width, (*par).height) };
+            log::info!(
+                "Video decoder selection: codec={codec_id} size={width}x{height} pixel_format={format} hardware={hw:?} interlaced={interlaced} native={native}"
+            );
+        }
         for cand in candidates(
             video,
             codec_id,
@@ -850,6 +867,9 @@ impl Decoder {
             };
             match r {
                 Ok(mut d) => {
+                    if video {
+                        log::info!("Video decoder selected: {} hardware={}", d.name, d.hardware);
+                    }
                     if !d.hardware {
                         d.hardware_error = hardware_error;
                         d.hardware_holders = hardware_holders;
@@ -857,7 +877,7 @@ impl Decoder {
                     return Ok(d);
                 }
                 Err(e) => {
-                    log::info!("decoder unavailable: {e}");
+                    log::info!("Decoder candidate (hardware={hardware}) unavailable: {e}");
                     // The first hardware failure says most (the wrapper
                     // tried next fails the same way, less clearly).
                     if hardware && hardware_error.is_none() {
@@ -1034,17 +1054,23 @@ impl Decoder {
 
     /// Replaces a failed native decoder with the next candidates (FFmpeg's
     /// V4L2 wrapper, then software), replaying startup packets into it.
-    /// One that failed to start with no other program on the driver wasn't
-    /// short of room: its firmware can refuse a session for a while after
-    /// crashing (Steam's store trailers have done that), so it is started
-    /// once more, [`RESTART_WAIT`] after its session closed, and then goes
-    /// to software.
+    /// One that failed to start with no other program on the driver is
+    /// started once more, [`RESTART_WAIT`] after its session closed. This
+    /// gives the driver time to release memory or recover from a refused
+    /// session before falling back to software.
     #[cfg(target_os = "linux")]
     fn fall_back(&mut self, why: &Error) -> Result<()> {
         let Some(mut native) = self.native.take() else {
             return Ok(());
         };
         let start = native.startup.is_some() && start_failure(why);
+        let capture_oom = capture_allocation_failed(why);
+        log::warn!(
+            "{}: decoder fallback details: capture_oom={}, start_failure={}",
+            self.name,
+            capture_oom,
+            start
+        );
         let others = if start {
             native.dec.other_programs()
         } else {
@@ -1068,6 +1094,10 @@ impl Decoder {
                 }
             );
         }
+        let startup_exhausted = native
+            .startup
+            .as_ref()
+            .is_some_and(|p| p.len() >= STARTUP_PACKETS);
         let mut startup: std::collections::VecDeque<Packet> =
             native.startup.take().unwrap_or_default().into();
         startup.append(&mut native.replay);
@@ -1075,7 +1105,11 @@ impl Decoder {
         // the hardware flags as broken goes straight to software, as does
         // one it couldn't start with nothing else on it: firmware refusing
         // a session refuses the wrapper's too, which has no fallback.
-        let hw = if native.dec.pictures_broken() || (start && others.is_empty()) {
+        let hw = if capture_oom
+            || native.dec.pictures_broken()
+            || startup_exhausted
+            || (start && others.is_empty())
+        {
             HwDecode::Off
         } else {
             native.hw
@@ -1200,6 +1234,17 @@ impl Decoder {
             let Some(n) = self.native.as_mut() else {
                 break;
             };
+            // A device can accept input indefinitely without producing a
+            // picture. Keep the startup packets until software takes over.
+            if n.startup
+                .as_ref()
+                .is_some_and(|p| p.len() >= STARTUP_PACKETS)
+            {
+                self.fall_back(&Error::Unsupported(
+                    "V4L2 produced no startup pictures".into(),
+                ))?;
+                continue;
+            }
             match n.dec.send(pkt) {
                 Ok(accepted) => {
                     if accepted
@@ -1211,6 +1256,13 @@ impl Decoder {
                             // SAFETY: adds a reference to the caller's packet.
                             if unsafe { ff::av_packet_ref(copy.as_ptr(), pkt) } >= 0 {
                                 s.push(copy);
+                                if matches!(s.len(), 1 | 30 | 60 | 120 | 240) {
+                                    log::info!(
+                                        "{}: {} packets accepted without a picture",
+                                        self.name,
+                                        s.len()
+                                    );
+                                }
                             }
                         } else {
                             n.startup = None;
@@ -1279,6 +1331,13 @@ impl Decoder {
             }) {
                 Ok(r) => {
                     if r == Some(true) {
+                        if let Some(packets) = n.startup.as_ref() {
+                            log::info!(
+                                "{}: first picture after {} packets",
+                                self.name,
+                                packets.len()
+                            );
+                        }
                         n.startup = None;
                         self.skip = None;
                         if let Some(rpus) = self.rpus.as_mut() {
@@ -1495,6 +1554,17 @@ impl Decoder {
 mod tests {
     use super::*;
     use crate::frame::{FrameConverter, PixelLayout};
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn capture_memory_failure_skips_the_v4l2_wrapper() {
+        assert!(capture_allocation_failed(&Error::Unsupported(
+            "V4L2 REQBUFS capture: Cannot allocate memory (os error 12)".into()
+        )));
+        assert!(!capture_allocation_failed(&Error::Unsupported(
+            "V4L2 REQBUFS output: Cannot allocate memory".into()
+        )));
+    }
     use crate::input::Input;
     use fp_core::ByteSource;
     use fp_core::source::FileSource;

@@ -303,6 +303,8 @@ pub enum Action {
     SelectAudio(usize),
     SelectSourceAudio(String),
     SelectSourceSubtitles(Option<String>),
+    /// Switches the catalog media source while the video is playing.
+    SelectSourceVersion(Option<String>),
     /// Shows these subtitles, and keeps them as this video's pick.
     SelectSubtitles(crate::subtitles::Pick),
     /// Moves the playing audio or the subtitles showing by this many
@@ -430,6 +432,15 @@ pub enum Action {
         address: String,
         secret: String,
         insecure_tls: bool,
+    },
+    NuvioSignIn {
+        email: String,
+        password: fp_sources::nuvio::Secret,
+        seq: u64,
+    },
+    NuvioResume {
+        config: fp_sources::NuvioConfig,
+        seq: u64,
     },
     PlexLinkStart,
     PlexLinkPoll {
@@ -888,6 +899,9 @@ pub struct SourceForm {
     pub use_quick_connect: bool,
     pub quick_connect: QuickConnect,
     pub plex: plex::Connect,
+    pub nuvio: NuvioConnect,
+    /// Nuvio: skip the source chooser and play the remembered source.
+    pub nuvio_skip_source_selection: bool,
     /// Remove source was pressed once: pressing again within 4 seconds
     /// removes the source.
     pub remove_armed: Option<std::time::Instant>,
@@ -937,9 +951,25 @@ impl Default for SourceForm {
             use_quick_connect: true,
             quick_connect: QuickConnect::Idle,
             plex: plex::Connect::default(),
+            nuvio: NuvioConnect::default(),
+            nuvio_skip_source_selection: false,
             remove_armed: None,
         }
     }
+}
+
+/// Temporary Nuvio sign-in state; passwords never enter SourceConfig.
+#[derive(Default)]
+pub enum NuvioConnect {
+    #[default]
+    Idle,
+    Loading(u64),
+    Ready {
+        session: fp_sources::nuvio::Session,
+        profiles: Vec<fp_sources::nuvio::Profile>,
+        selected: u8,
+    },
+    Failed(String),
 }
 
 /// Status of the update check, shown in settings.

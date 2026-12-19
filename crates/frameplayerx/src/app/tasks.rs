@@ -104,6 +104,10 @@ pub(super) enum Job {
     QuickConnectInitiated(u64, Result<fp_sources::QuickConnectState, String>),
     /// The answer to a poll with secret `.0`.
     QuickConnectPolled(String, Result<Option<(String, String)>, String>),
+    NuvioProfiles(
+        u64,
+        Result<(fp_sources::nuvio::Session, Vec<fp_sources::nuvio::Profile>), String>,
+    ),
     /// Whether the server of an NFS source being added, or saved when
     /// `.2`, exports `/`.
     NfsRootChecked(Box<fp_sources::NfsConfig>, Result<bool, String>, bool),
@@ -594,6 +598,33 @@ impl App {
             }
             Job::QuickConnectInitiated(seq, r) => self.quick_connect_code(seq, r),
             Job::QuickConnectPolled(secret, r) => self.quick_connect_answer(&secret, r),
+            Job::NuvioProfiles(seq, result) => {
+                if let Some(form) = self.ui.source_form.as_mut()
+                    && form.kind == fp_sources::SourceKind::Nuvio
+                    && matches!(&form.nuvio, ui::NuvioConnect::Loading(expected) if *expected == seq)
+                {
+                    form.nuvio = match result {
+                        Ok((session, profiles)) => {
+                            let saved = match &form.editing {
+                                Some(fp_sources::SourceConfig::Nuvio(c)) => c.profile_index,
+                                _ => 0,
+                            };
+                            let selected = if profiles.iter().any(|p| p.profile_index == saved) {
+                                saved
+                            } else {
+                                profiles.first().map_or(0, |p| p.profile_index)
+                            };
+                            ui::NuvioConnect::Ready {
+                                session,
+                                profiles,
+                                selected,
+                            }
+                        }
+                        Err(error) => ui::NuvioConnect::Failed(error),
+                    };
+                    self.panels[MAIN].request_repaint();
+                }
+            }
             Job::NfsRootChecked(c, r, saved) => self.nfs_root_checked(*c, r, saved),
             Job::PlexInitiated(generation, result) => self.plex_initiated(generation, result),
             Job::PlexPolled(generation, result) => self.plex_polled(generation, *result),
@@ -1150,6 +1181,33 @@ impl App {
             req.source_subtitle = Some(subtitle.unwrap_or_else(|| "0".into()));
         }
         self.open_request(req);
+    }
+
+    pub(super) fn play_source_version(&mut self, version: Option<String>) {
+        let Some(p) = &self.playback else { return };
+        if version.is_some()
+            && !p
+                .request
+                .source_versions
+                .iter()
+                .any(|v| Some(&v.id) == version.as_ref())
+        {
+            return;
+        }
+        let Some(source) = p.request.source_id.clone() else {
+            return;
+        };
+        if let Some(src) = self.services.opener.source(&source)
+            && let Some(catalog) = src.as_catalog()
+        {
+            catalog.set_version(&p.request.location, version.as_deref());
+        }
+        self.open_request(OpenRequest {
+            start_at: Some(p.player.position()),
+            paused: p.player.is_paused(),
+            source_version: version,
+            ..p.request.clone()
+        });
     }
 
     /// Asks the server for the series' next episode after an episode

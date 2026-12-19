@@ -81,6 +81,14 @@ pub struct CatalogItem {
     pub studios: Vec<String>,
     /// Cast and crew as (name, role), actors first (details only).
     pub people: Vec<(String, String)>,
+    /// Cast portraits and character names when the source provides them.
+    pub cast_members: Vec<CatalogCastMember>,
+    /// Link to a trailer supplied by the catalog, when available.
+    pub trailer_url: Option<String>,
+    /// Additional details supplied by the source, as label and value.
+    pub details: Vec<(String, String)>,
+    /// External information links supplied by the source, as name and URL.
+    pub links: Vec<(String, String)>,
     /// Series of an episode or season.
     pub series_id: Option<String>,
     /// Name of that series.
@@ -128,6 +136,13 @@ pub struct CatalogItem {
     pub can_download: bool,
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CatalogCastMember {
+    pub name: String,
+    pub character: Option<String>,
+    pub photo: Option<String>,
+}
+
 /// One version of a film or video: a media source of the item.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CatalogVersion {
@@ -135,6 +150,8 @@ pub struct CatalogVersion {
     pub id: String,
     /// The server's name for it ("2160p", "Director's Cut").
     pub name: String,
+    /// Optional source details shown below the name in a source picker.
+    pub description: Option<String>,
     /// Picture height in pixels.
     pub height: Option<u32>,
     /// Video codec ("hevc").

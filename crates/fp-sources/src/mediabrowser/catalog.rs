@@ -104,6 +104,7 @@ fn parse_versions(v: &Value) -> Vec<MbVersion> {
             Some(MbVersion {
                 id: text(ms, "Id")?,
                 name: text(ms, "Name").unwrap_or_default(),
+                description: None,
                 height: super::media_source_height(ms),
                 codec: video.and_then(|s| text(s, "Codec")),
                 range: video
@@ -476,6 +477,10 @@ pub(crate) fn parse_item(v: &Value, base: &str) -> Option<MbItem> {
             .filter_map(|s| text(s, "Name").or_else(|| s.as_str().map(str::to_string)))
             .collect(),
         people: people.into_iter().map(|(_, n, r)| (n, r)).collect(),
+        cast_members: Vec::new(),
+        trailer_url: None,
+        details: Vec::new(),
+        links: Vec::new(),
         series_id: text(v, "SeriesId"),
         series_name: text(v, "SeriesName"),
         season_id: text(v, "SeasonId"),
