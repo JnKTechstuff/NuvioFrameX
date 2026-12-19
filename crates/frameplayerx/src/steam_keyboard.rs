@@ -64,20 +64,6 @@ fn submitted_text(output: &str) -> Option<String> {
         .and_then(|json| serde_json::from_str(json).ok())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::submitted_text;
-
-    #[test]
-    fn reads_submitted_text_even_with_runtime_output() {
-        assert_eq!(
-            submitted_text("runtime message\nNUVIO_KEYBOARD_RESULT:\"hello\"\n"),
-            Some("hello".into())
-        );
-        assert_eq!(submitted_text("keyboard closed"), None);
-    }
-}
-
 impl Drop for Bridge {
     fn drop(&mut self) {
         self.stop();
@@ -169,5 +155,19 @@ pub fn helper() -> i32 {
         })();
         vr::VR_ShutdownInternal();
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::submitted_text;
+
+    #[test]
+    fn reads_submitted_text_even_with_runtime_output() {
+        assert_eq!(
+            submitted_text("runtime message\nNUVIO_KEYBOARD_RESULT:\"hello\"\n"),
+            Some("hello".into())
+        );
+        assert_eq!(submitted_text("keyboard closed"), None);
     }
 }

@@ -44,17 +44,14 @@ pub(crate) fn trailers_with_count(settings: &Settings, count: u8) -> Vec<String>
         return cached.urls;
     }
     let http = HttpClient::new(HttpOptions::default(), None);
-    let body = match tmdb_get(
+    let Ok(body) = tmdb_get(
         &http,
         key,
         "/movie/upcoming?language=en-US&region=US&page=1",
         2 << 20,
-    ) {
-        Ok(body) => body,
-        Err(_) => {
-            log::warn!("cinema pre-show: TMDb upcoming request failed");
-            return Vec::new();
-        }
+    ) else {
+        log::warn!("cinema pre-show: TMDb upcoming request failed");
+        return Vec::new();
     };
     log::debug!(
         "cinema pre-show: TMDb upcoming response bytes={}",
@@ -156,17 +153,14 @@ fn release_within_next_two_months(movie: &Value, today: i64) -> bool {
 }
 
 fn trailer_for(http: &HttpClient, key: &str, id: u64) -> Option<String> {
-    let body = match tmdb_get(
+    let Ok(body) = tmdb_get(
         http,
         key,
         &format!("/movie/{id}/videos?language=en-US"),
         512 << 10,
-    ) {
-        Ok(body) => body,
-        Err(_) => {
-            log::warn!("cinema pre-show: TMDb videos request failed for movie {id}");
-            return None;
-        }
+    ) else {
+        log::warn!("cinema pre-show: TMDb videos request failed for movie {id}");
+        return None;
     };
     let json: Value = serde_json::from_slice(&body).ok()?;
     let videos = json.get("results")?.as_array()?;

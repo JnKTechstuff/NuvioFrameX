@@ -433,10 +433,7 @@ impl App {
                 .toast("Set your TMDb API key in Settings to play the pre-show");
             return;
         }
-        if count > 0
-            && !req.pre_show
-            && !preshow::valid_tmdb_credential(&self.settings.tmdb_api_key)
-        {
+        if count > 0 && !req.pre_show && !valid_tmdb_credential(&self.settings.tmdb_api_key) {
             self.ui
                 .toast("Enter a 32-character TMDb API key or a TMDb read access token");
             return;
