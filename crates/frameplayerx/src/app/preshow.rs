@@ -4,12 +4,26 @@ use crate::settings::Settings;
 use fp_sources::http::{HttpClient, HttpOptions};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::Value;
+use std::collections::{HashSet, VecDeque};
+use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const TMDB: &str = "https://api.themoviedb.org/3";
 const YOUTUBE: &str = "https://www.youtube.com";
 pub(crate) const RANDOM_COUNT: u8 = u8::MAX;
 const THEME_ID: &str = "tZ-0p54MtqU";
+static RECENT_MOVIES: OnceLock<Mutex<VecDeque<u64>>> = OnceLock::new();
+
+fn recent_movies() -> &'static Mutex<VecDeque<u64>> {
+    RECENT_MOVIES.get_or_init(|| {
+        let path = Settings::path().with_file_name("cinema-recent.json");
+        let movies = std::fs::read(path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        Mutex::new(movies)
+    })
+}
 
 #[derive(Clone, Debug)]
 pub(crate) struct Clip {
@@ -62,49 +76,54 @@ pub(crate) fn trailers_with_count(settings: &Settings, count: u8) -> Vec<Clip> {
         return Vec::new();
     }
     let http = HttpClient::new(HttpOptions::default(), None);
-    let Ok(body) = tmdb_get(
-        &http,
-        key,
-        "/movie/upcoming?language=en-US&region=US&page=1",
-        2 << 20,
-    ) else {
-        log::warn!("cinema pre-show: TMDb upcoming request failed");
-        return Vec::new();
-    };
-    log::debug!(
-        "cinema pre-show: TMDb upcoming response bytes={}",
-        body.len()
-    );
-    let Ok(json) = serde_json::from_slice::<Value>(&body) else {
-        log::warn!("cinema pre-show: invalid TMDb response");
-        return Vec::new();
-    };
-    let Some(results) = json.get("results").and_then(Value::as_array) else {
-        log::warn!("cinema pre-show: TMDb response has no results array");
-        return Vec::new();
-    };
-    log::info!(
-        "cinema pre-show: TMDb returned {} upcoming entries",
-        results.len()
-    );
     let today = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |duration| duration.as_secs() as i64)
         .div_euclid(86_400);
-    let mut candidates = results
-        .iter()
-        .filter(|movie| release_within_next_two_months(movie, today))
-        .filter_map(|movie| {
-            let id = movie.get("id").and_then(Value::as_u64)?;
-            let title = movie
-                .get("title")
-                .and_then(Value::as_str)
-                .unwrap_or("<untitled>");
-            log::debug!("cinema pre-show candidate: id={id}, title={title}");
-            Some(id)
-        })
-        .collect::<Vec<_>>();
+    let date = |day| {
+        let (year, month, day) = fp_sources::timeutil::civil_from_days(day);
+        format!("{year:04}-{month:02}-{day:02}")
+    };
+    let mut ids = HashSet::new();
+    for page in 1..=5 {
+        // TMDb uses 2 for limited theatrical and 3 for theatrical releases.
+        let path = format!(
+            "/discover/movie?language=en-US&region=US&with_release_type=3%7C2&release_date.gte={}&release_date.lte={}&page={page}",
+            date(today),
+            date(today + 62)
+        );
+        let Ok(body) = tmdb_get(&http, key, &path, 2 << 20) else {
+            break;
+        };
+        let Ok(json) = serde_json::from_slice::<Value>(&body) else {
+            break;
+        };
+        let Some(results) = json.get("results").and_then(Value::as_array) else {
+            break;
+        };
+        ids.extend(
+            results
+                .iter()
+                .filter(|movie| release_within_next_two_months(movie, today))
+                .filter_map(|movie| movie.get("id").and_then(Value::as_u64)),
+        );
+        if json
+            .get("total_pages")
+            .and_then(Value::as_u64)
+            .is_some_and(|n| n <= page)
+        {
+            break;
+        }
+    }
+    let mut candidates = ids.into_iter().collect::<Vec<_>>();
     shuffle(&mut candidates);
+    if let Ok(recent) = recent_movies().lock() {
+        candidates.sort_by_key(|id| recent.contains(id));
+    }
+    log::info!(
+        "cinema pre-show: {} US theatrical candidates",
+        candidates.len()
+    );
     let mut urls = Vec::new();
     for id in candidates.into_iter().take(20) {
         if let Some(stream) = trailer_for(&http, key, id) {
@@ -115,6 +134,13 @@ pub(crate) fn trailers_with_count(settings: &Settings, count: u8) -> Vec<Clip> {
                 rating: movie_rating(&http, key, id),
                 theme: false,
             });
+            if let Ok(mut recent) = recent_movies().lock() {
+                recent.retain(|previous| *previous != id);
+                recent.push_back(id);
+                if recent.len() > 40 {
+                    recent.pop_front();
+                }
+            }
             if urls.len() == usize::from(count) {
                 break;
             }
@@ -124,6 +150,14 @@ pub(crate) fn trailers_with_count(settings: &Settings, count: u8) -> Vec<Clip> {
         "cinema pre-show: requested={count}, resolved={}",
         urls.len()
     );
+    if let Ok(recent) = recent_movies().lock()
+        && let Ok(bytes) = serde_json::to_vec(&*recent)
+    {
+        let path = Settings::path().with_file_name("cinema-recent.json");
+        if let Err(error) = std::fs::write(path, bytes) {
+            log::warn!("Could not save recent cinema selections: {error}");
+        }
+    }
     if !urls.is_empty() {
         match ytdlp_resolve(THEME_ID, false, true) {
             Some(stream) => urls.push(Clip {
@@ -230,6 +264,7 @@ fn trailer_for(http: &HttpClient, key: &str, id: u64) -> Option<Resolved> {
                 )
         })
         .collect::<Vec<_>>();
+    shuffle(&mut candidates);
     candidates.sort_by_key(|v| {
         (
             v.get("type").and_then(Value::as_str) != Some("Trailer"),

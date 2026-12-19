@@ -1,14 +1,15 @@
 //! SteamVR's keyboard runs in a separate OpenVR client so its initialization
 //! cannot change the application's OpenXR session.
-use std::io::Read;
-use std::mem::size_of_val;
+use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
 #[derive(Default)]
 pub struct Bridge {
     attempted: Option<egui::Id>,
     child: Option<Child>,
+    messages: Option<Receiver<String>>,
 }
 
 impl Bridge {
@@ -31,25 +32,47 @@ impl Bridge {
                         .map_err(|e| log::warn!("Steam keyboard helper: {e}"))
                         .ok()
                 });
+                if let Some(stdout) = self.child.as_mut().and_then(|child| child.stdout.take()) {
+                    let (tx, rx) = mpsc::channel();
+                    std::thread::spawn(move || {
+                        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                            if let Some(text) = submitted_text(&line)
+                                && tx.send(text).is_err()
+                            {
+                                break;
+                            }
+                        }
+                    });
+                    self.messages = Some(rx);
+                }
             }
         }
-        let status = self.child.as_mut()?.try_wait().ok()??;
-        let mut child = self.child.take()?;
-        if !status.success() {
-            log::warn!("SteamVR keyboard unavailable, helper exited {status}");
-            return None;
+        let mut latest = None;
+        if let Some(messages) = &self.messages {
+            loop {
+                match messages.try_recv() {
+                    Ok(text) => latest = Some(text),
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        self.messages = None;
+                        if let Some(mut child) = self.child.take() {
+                            if let Ok(Some(status)) = child.try_wait()
+                                && !status.success()
+                            {
+                                log::warn!("SteamVR keyboard helper exited {status}");
+                            }
+                            let _ = child.wait();
+                        }
+                        break;
+                    }
+                }
+            }
         }
-        let mut text = String::new();
-        child
-            .stdout
-            .take()?
-            .take(16_384)
-            .read_to_string(&mut text)
-            .ok()?;
-        submitted_text(&text)
+        latest
     }
 
     fn stop(&mut self) {
+        self.messages = None;
         if let Some(mut child) = self.child.take() {
             let _ = child.kill();
             let _ = child.wait();
@@ -73,7 +96,6 @@ impl Drop for Bridge {
 /// Runs only in the helper process. Stdout carries the submitted text.
 pub fn helper() -> i32 {
     use openvr_sys as vr;
-    use std::ffi::CStr;
     // SAFETY: OpenVR owns the checked function tables until shutdown. The
     // event and text buffers remain valid for each synchronous call.
     unsafe {
@@ -88,12 +110,18 @@ pub fn helper() -> i32 {
             if error != 0 || overlay.is_null() {
                 return 1;
             }
-            let (Some(create), Some(destroy), Some(show), Some(get_text), Some(poll)) = (
+            let system = vr::VR_GetGenericInterface(c"FnTable:IVRSystem_026".as_ptr(), &mut error)
+                as *const vr::VR_IVRSystem_FnTable;
+            if error != 0 || system.is_null() {
+                return 1;
+            }
+            let Some(poll_global) = (*system).PollNextEvent else {
+                return 1;
+            };
+            let (Some(create), Some(destroy), Some(show)) = (
                 (*overlay).CreateOverlay,
                 (*overlay).DestroyOverlay,
                 (*overlay).ShowKeyboardForOverlay,
-                (*overlay).GetKeyboardText,
-                (*overlay).PollNextOverlayEvent,
             ) else {
                 return 1;
             };
@@ -114,7 +142,7 @@ pub fn helper() -> i32 {
                 handle,
                 0,
                 0,
-                2,
+                3, // Modal and minimal: deliver input immediately.
                 description.as_mut_ptr().cast(),
                 4096,
                 existing.as_mut_ptr(),
@@ -125,22 +153,29 @@ pub fn helper() -> i32 {
                 return 1;
             }
             let mut event: vr::VREvent_t = std::mem::zeroed();
+            let mut value = String::new();
             for _ in 0..18_000 {
-                if poll(handle, &mut event, size_of_val(&event) as u32) {
+                let global_event =
+                    poll_global(&mut event, std::mem::size_of::<vr::VREvent_t>() as u32)
+                        && matches!(event.eventType, 1201 | 1202 | 1204)
+                        && event.data.keyboard.overlayHandle == handle;
+                if global_event {
                     match event.eventType {
-                        1202 => {
-                            let mut buf: [std::ffi::c_char; 16385] = [0; 16385];
-                            get_text(buf.as_mut_ptr(), buf.len() as u32);
-                            buf[16384] = 0;
-                            let value = CStr::from_ptr(buf.as_ptr()).to_string_lossy();
-                            if let Ok(json) = serde_json::to_string(&*value) {
+                        1201 => {
+                            let bytes = event.data.keyboard.cNewInput.map(|c| c as u8);
+                            apply_keyboard_input(&mut value, &bytes);
+                            if let Ok(json) = serde_json::to_string(&value) {
                                 println!("NUVIO_KEYBOARD_RESULT:{json}");
-                                destroy(handle);
-                                return 0;
+                                let _ = std::io::stdout().flush();
                             }
-                            return 1;
                         }
-                        1200 | 1204 => {
+                        1202 | 1204 => {
+                            if !value.is_empty()
+                                && let Ok(json) = serde_json::to_string(&value)
+                            {
+                                println!("NUVIO_KEYBOARD_RESULT:{json}");
+                                let _ = std::io::stdout().flush();
+                            }
                             destroy(handle);
                             return 0;
                         }
@@ -158,9 +193,32 @@ pub fn helper() -> i32 {
     }
 }
 
+fn apply_keyboard_input(value: &mut String, bytes: &[u8]) {
+    let end = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
+    if let Ok(text) = std::str::from_utf8(&bytes[..end]) {
+        for c in text.chars() {
+            match c {
+                '\u{8}' | '\u{7f}' => {
+                    value.pop();
+                }
+                c if !c.is_control() => value.push(c),
+                _ => {}
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::submitted_text;
+    use super::{apply_keyboard_input, submitted_text};
+
+    #[test]
+    fn keyboard_input_handles_unicode_and_backspace() {
+        let mut value = String::new();
+        apply_keyboard_input(&mut value, "é\0".as_bytes());
+        apply_keyboard_input(&mut value, b"\x08a\0");
+        assert_eq!(value, "a");
+    }
 
     #[test]
     fn reads_submitted_text_even_with_runtime_output() {

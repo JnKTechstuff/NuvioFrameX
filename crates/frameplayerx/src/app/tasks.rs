@@ -886,6 +886,12 @@ impl App {
                 {
                     scene.apply(&mut o.playback.settings);
                 }
+                if o.playback.request.pre_show {
+                    // Trailers and the theme always use the cinema screen.
+                    o.playback.format = Default::default();
+                    o.playback.settings.key_own = Some(true);
+                    o.playback.settings.chroma_key = false;
+                }
                 if o.playback.request.cinema_reveal {
                     self.cinema_scene = None;
                 }

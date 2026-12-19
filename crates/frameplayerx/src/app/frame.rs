@@ -84,12 +84,7 @@ fn lights_at(
 }
 
 fn preview_light_level(house: crate::settings::HouseLights) -> f32 {
-    let down = house.playing.clamp(0.0, 1.0);
-    if down >= 1.0 {
-        0.0
-    } else {
-        ((house.previews - down) / (1.0 - down)).clamp(0.0, 1.0)
-    }
+    house.previews.clamp(0.0, 1.0)
 }
 
 /// How opaque the black over your room is, dimmed by `dim` with the house
@@ -522,7 +517,30 @@ impl App {
             self.panels[panel]
                 .ctx
                 .memory_mut(|memory| memory.request_focus(id));
-            self.panels[panel].push(egui::Event::Text(text));
+            // The runtime sends the complete buffer on each change.
+            let modifiers = egui::Modifiers {
+                ctrl: true,
+                command: true,
+                ..Default::default()
+            };
+            self.panels[panel].push(egui::Event::Key {
+                key: egui::Key::A,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            });
+            if text.is_empty() {
+                self.panels[panel].push(egui::Event::Key {
+                    key: egui::Key::Backspace,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                });
+            } else {
+                self.panels[panel].push(egui::Event::Text(text));
+            }
         }
         if kb_target.is_none() {
             self.ui.keyboard_anyway = false;
@@ -1475,7 +1493,12 @@ impl App {
                         room,
                         pose,
                         lights,
-                        lights_down: house.playing,
+                        // Preview brightness has its own control, independent of the feature.
+                        lights_down: if p.request.pre_show {
+                            0.0
+                        } else {
+                            house.playing
+                        },
                         curvature,
                     });
                     video.screen_pose = pose * Mat4::from_translation(room.screen_centre());
@@ -1557,7 +1580,7 @@ impl App {
                     room,
                     pose,
                     lights: self.cinema.lights,
-                    lights_down: self.settings.house_lights.playing,
+                    lights_down: 0.0,
                     curvature: room.curvature(
                         view.cinema_curvature
                             .unwrap_or_else(|| self.settings.cinema_curvature()),
@@ -2463,6 +2486,19 @@ mod tests {
         assert!(
             (cinema.lights_at(PlayerState::Paused, true, 0.07, 8.0, false, 0.5) - 0.35).abs()
                 < 1e-6
+        );
+    }
+
+    #[test]
+    fn preview_brightness_is_independent_of_movie_brightness() {
+        let house = crate::settings::HouseLights {
+            playing: 1.0,
+            previews: 0.3,
+            ..Default::default()
+        };
+        assert_eq!(preview_light_level(house), 0.3);
+        assert!(
+            (lights_at(1.0, PlayerState::Paused, false, 2.0, 2.0, true, 0.3) - 0.3).abs() < 1e-6
         );
     }
 
