@@ -2320,16 +2320,11 @@ mod linux {
                 ff::AV_PIX_FMT_YUV420P,
                 ff::AV_PIX_FMT_YUVJ420P,
             ];
-            let pixelformat = if low_memory
-                && p.format == ff::AV_PIX_FMT_YUV420P10LE
-                && matches!(codec, Codec::Hevc | Codec::Av1)
-            {
+            let ten_bit_420 =
+                p.format == ff::AV_PIX_FMT_YUV420P10LE && matches!(codec, Codec::Hevc | Codec::Av1);
+            let pixelformat = if eight_bit_420.contains(&p.format) || (low_memory && ten_bit_420) {
                 NV12
-            } else if eight_bit_420.contains(&p.format) {
-                NV12
-            } else if p.format == ff::AV_PIX_FMT_YUV420P10LE
-                && matches!(codec, Codec::Hevc | Codec::Av1)
-            {
+            } else if ten_bit_420 {
                 Q10C
             } else {
                 return Err(Error::Unsupported(format!(

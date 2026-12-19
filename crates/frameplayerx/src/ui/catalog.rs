@@ -2501,8 +2501,9 @@ fn source_choices(ui: &mut egui::Ui, item: &CatalogItem, loading: bool) -> Optio
     }
     let mut selected = None;
     for version in &item.versions {
+        let width = ui.available_width().min(1100.0);
         let mut text = egui::text::LayoutJob::default();
-        text.wrap.max_width = ui.available_width().min(1100.0) - 24.0;
+        text.wrap.max_width = width - 36.0;
         text.wrap.max_rows = 5;
         text.wrap.overflow_character = Some('…');
         text.append(
@@ -2528,13 +2529,24 @@ fn source_choices(ui: &mut egui::Ui, item: &CatalogItem, loading: bool) -> Optio
                 egui::TextFormat::simple(theme::font(Weight::Regular, 14.0), theme::TEXT_2),
             );
         }
-        if ui
-            .add_sized(
-                [ui.available_width().min(1100.0), 96.0],
-                egui::Button::new(text),
-            )
-            .clicked()
-        {
+        let galley = ui.painter().layout_job(text);
+        let (rect, response) = ui.allocate_exact_size(
+            Vec2::new(width, (galley.size().y + 26.0).max(72.0)),
+            Sense::click(),
+        );
+        let color = if response.hovered() {
+            theme::SURFACE_3
+        } else {
+            theme::SURFACE
+        };
+        ui.painter()
+            .rect_filled(rect, egui::CornerRadius::same(12), color);
+        ui.painter().galley(
+            egui::pos2(rect.left() + 18.0, rect.center().y - galley.size().y / 2.0),
+            galley,
+            theme::TEXT,
+        );
+        if response.clicked() {
             selected = Some(Go::PlayStream(item.clone(), version.id.clone()));
         }
         ui.add_space(8.0);
