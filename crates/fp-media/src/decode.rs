@@ -1067,6 +1067,14 @@ impl Decoder {
         let start = native.startup.is_some() && start_failure(why);
         let capture_oom = capture_allocation_failed(why);
         let retry_low_memory = capture_oom && start && native.dec.output_is_q10c();
+        log::warn!(
+            "{}: decoder fallback details: capture_oom={}, q10c={}, start_failure={}, low_memory_retry={}",
+            self.name,
+            capture_oom,
+            native.dec.output_is_q10c(),
+            start,
+            retry_low_memory
+        );
         let others = if start {
             native.dec.other_programs()
         } else {

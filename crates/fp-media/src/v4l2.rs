@@ -2493,13 +2493,20 @@ mod linux {
         }
 
         fn request_output(&self) -> std::io::Result<u32> {
+            let asked = self.output_buffer_count();
+            log::info!(
+                "V4L2 output REQBUFS: asking for {asked} buffers at {}x{}",
+                self.stream_size.0,
+                self.stream_size.1
+            );
             let mut r = RequestBuffers {
-                count: self.output_buffer_count(),
+                count: asked,
                 type_: BUF_TYPE_OUTPUT_MPLANE,
                 memory: MEMORY_MMAP,
                 ..Default::default()
             };
             ioctl(&self.fd, VIDIOC_REQBUFS, &mut r)?;
+            log::info!("V4L2 output REQBUFS: driver granted {} of {asked}", r.count);
             Ok(r.count)
         }
 
@@ -2669,6 +2676,15 @@ mod linux {
                 self.out_bufs.push(m);
                 self.out_free.push(i);
             }
+            log::info!(
+                "V4L2 output pool: {} buffers, {} bytes each, {} bytes total",
+                count,
+                self.out_bufs.first().map_or(0, |buffer| buffer.len),
+                self.out_bufs
+                    .iter()
+                    .map(|buffer| buffer.len as u64)
+                    .sum::<u64>()
+            );
             self.out_free.reverse();
             Ok(())
         }
@@ -3071,6 +3087,21 @@ mod linux {
                     ),
                 );
             let lend = max_lent(&needs, share);
+            log::info!(
+                "V4L2 capture plan: {} {}x{} format={} size={} bytes, driver_min={}, dpb={:?}, reorder={}, keep={}, lend={}, shared={}, estimated_capture={} bytes",
+                self.device,
+                f.width(),
+                f.height(),
+                fourcc_str(f.pixelformat()),
+                f.sizeimage(0),
+                needs.control,
+                needs.dpb,
+                needs.reorder().0,
+                needs.keep(),
+                lend,
+                share,
+                u64::from(f.sizeimage(0)) * u64::from(CaptureCount::ask(&needs, lend))
+            );
             if adds_after_streamon(self.driver, f.sizeimage(0)) {
                 return self.setup_capture_adding(&f, layout, needs, lend);
             }
