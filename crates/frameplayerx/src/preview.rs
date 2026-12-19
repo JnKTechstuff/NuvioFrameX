@@ -623,12 +623,16 @@ impl Sim {
                 let choice = match parts.get(1).copied() {
                     Some("classic") => Classic,
                     Some("luxe") => Luxe,
+                    Some("drive-in-summer") => DriveInSummer,
+                    Some("drive-in-fall") => DriveInFall,
+                    Some("drive-in-winter") => DriveInWinter,
+                    Some("drive-in-spring") => DriveInSpring,
                     Some("dark") => Colour,
                     Some("aurora") => Aurora,
                     Some("global") if local => UseGlobal,
                     _ => {
                         return Err(
-                            "expected classic, luxe, dark, aurora, or global for a video".into(),
+                            "expected classic, luxe, drive-in-summer/fall/winter/spring, dark, aurora, or global for a video".into(),
                         );
                     }
                 };

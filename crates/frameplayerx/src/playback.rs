@@ -1440,6 +1440,10 @@ pub fn room_for(environment: BackgroundEnvironment) -> Option<fp_render::CinemaR
     let room = match environment {
         BackgroundEnvironment::Classic => fp_render::CinemaRoom::Classic,
         BackgroundEnvironment::Luxe => fp_render::CinemaRoom::Luxe,
+        BackgroundEnvironment::DriveInSummer => fp_render::CinemaRoom::DriveInSummer,
+        BackgroundEnvironment::DriveInFall => fp_render::CinemaRoom::DriveInFall,
+        BackgroundEnvironment::DriveInWinter => fp_render::CinemaRoom::DriveInWinter,
+        BackgroundEnvironment::DriveInSpring => fp_render::CinemaRoom::DriveInSpring,
         BackgroundEnvironment::Colour
         | BackgroundEnvironment::Aurora
         | BackgroundEnvironment::UseGlobal => return None,

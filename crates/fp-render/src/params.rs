@@ -265,10 +265,21 @@ static FAILED: [AtomicBool; CinemaRoom::ALL.len()] =
 pub enum CinemaRoom {
     Classic,
     Luxe,
+    DriveInSummer,
+    DriveInFall,
+    DriveInWinter,
+    DriveInSpring,
 }
 
 impl CinemaRoom {
-    pub const ALL: [CinemaRoom; 2] = [CinemaRoom::Classic, CinemaRoom::Luxe];
+    pub const ALL: [CinemaRoom; 6] = [
+        CinemaRoom::Classic,
+        CinemaRoom::Luxe,
+        CinemaRoom::DriveInSummer,
+        CinemaRoom::DriveInFall,
+        CinemaRoom::DriveInWinter,
+        CinemaRoom::DriveInSpring,
+    ];
 
     pub(crate) const fn slot(self) -> usize {
         self as usize
@@ -329,8 +340,25 @@ impl CinemaRoom {
         let mut seat = row_seat(self.asset().seats, row);
         // Room assets describe the centre seat of each row.  Seat spacing is
         // deliberately kept in room space so it works for both bundled rooms.
-        seat.x += f32::from(column.clamp(-3, 3)) * 0.62;
+        let spacing = if self.is_drive_in() { 3.0 } else { 0.62 };
+        seat.x += f32::from(column.clamp(-3, 3)) * spacing;
         seat
+    }
+
+    pub const fn is_drive_in(self) -> bool {
+        matches!(
+            self,
+            Self::DriveInSummer | Self::DriveInFall | Self::DriveInWinter | Self::DriveInSpring
+        )
+    }
+
+    pub const fn season_tint(self) -> [f32; 4] {
+        match self {
+            Self::DriveInFall => [1.12, 0.82, 0.62, 1.0],
+            Self::DriveInWinter => [0.72, 0.86, 1.12, 1.0],
+            Self::DriveInSpring => [0.82, 1.08, 0.84, 1.0],
+            _ => [1.0, 1.0, 1.0, 1.0],
+        }
     }
 
     /// Room metres to world space: `seat`'s eyes at `viewer`'s origin.

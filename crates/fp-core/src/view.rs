@@ -23,6 +23,10 @@ pub enum BackgroundEnvironment {
     Colour,
     Classic,
     Luxe,
+    DriveInSummer,
+    DriveInFall,
+    DriveInWinter,
+    DriveInSpring,
     /// A night sky with northern lights over a dark floor.
     Aurora,
 }

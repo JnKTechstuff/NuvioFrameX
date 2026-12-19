@@ -69,11 +69,19 @@ struct RoomParams {
 }
 
 fn prepare_cinema(out: &Path) {
-    let rooms = ["classic", "luxe"].map(cinema_asset);
+    let rooms = [
+        "classic",
+        "luxe",
+        "drivein-summer",
+        "drivein-fall",
+        "drivein-winter",
+        "drivein-spring",
+    ]
+    .map(cinema_asset);
     std::fs::write(
         out.join("cinema_assets.rs"),
         format!(
-            "const ASSETS: [Option<CinemaAsset>; 2] = [{}];\n",
+            "const ASSETS: [Option<CinemaAsset>; 6] = [{}];\n",
             rooms.join(", ")
         ),
     )
