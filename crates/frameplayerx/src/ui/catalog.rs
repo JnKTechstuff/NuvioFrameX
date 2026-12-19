@@ -2538,26 +2538,27 @@ fn source_choices(
             providers.push(name);
         }
     }
-    if *provider >= providers.len() {
+    if *provider > providers.len() {
         *provider = 0;
     }
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
+        if widgets::chip(ui, "All sources", *provider == 0).clicked() {
+            *provider = 0;
+        }
         for (index, name) in providers.iter().enumerate() {
-            if widgets::chip(ui, name, index == *provider).clicked() {
-                *provider = index;
+            if widgets::chip(ui, name, index + 1 == *provider).clicked() {
+                *provider = index + 1;
             }
         }
     });
     ui.add_space(12.0);
-    let provider_name = providers
-        .get(*provider)
-        .map(String::as_str)
-        .unwrap_or_default();
     let mut versions: Vec<_> = item
         .versions
         .iter()
-        .filter(|version| source_provider(&version.name) == provider_name)
+        .filter(|version| {
+            *provider == 0 || source_provider(&version.name) == providers[*provider - 1].as_str()
+        })
         .collect();
     if *sort_smallest {
         versions.sort_by_key(|version| version.size.unwrap_or(u64::MAX));
