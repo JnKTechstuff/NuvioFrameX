@@ -83,6 +83,10 @@ pub struct CatalogItem {
     pub people: Vec<(String, String)>,
     /// Link to a trailer supplied by the catalog, when available.
     pub trailer_url: Option<String>,
+    /// Additional details supplied by the source, as label and value.
+    pub details: Vec<(String, String)>,
+    /// External information links supplied by the source, as name and URL.
+    pub links: Vec<(String, String)>,
     /// Series of an episode or season.
     pub series_id: Option<String>,
     /// Name of that series.

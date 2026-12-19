@@ -394,6 +394,9 @@ mod tests {
                     "cast":["Alex Actor"], "director":"Dana Director",
                     "app_extras":{"writers":[{"name":"Wren Writer"}]},
                     "trailers":[{"source":"abc123DEF_0","type":"Trailer"}],
+                    "released":"2024-03-12", "country":"US", "language":"en",
+                    "status":"Continuing",
+                    "links":[{"name":"Official","category":"official","url":"https://example.test/show"}],
                     "videos":[
                         {"id":"show:1:1","title":"First","season":1,"episode":1},
                         {"id":"show:1:2","title":"Second","season":1,"episode":2,
@@ -448,6 +451,11 @@ mod tests {
         assert_eq!(
             details.trailer_url.as_deref(),
             Some("https://www.youtube.com/watch?v=abc123DEF_0")
+        );
+        assert!(details.details.contains(&("Country".into(), "US".into())));
+        assert_eq!(
+            details.links,
+            vec![("Official".into(), "https://example.test/show".into())]
         );
         let episodes = source.episodes(&series, None).unwrap();
         assert_eq!(episodes.len(), 2);

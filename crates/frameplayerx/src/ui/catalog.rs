@@ -2219,6 +2219,16 @@ fn details(
             .join(",  "),
     );
     line(ui, tr!("filter-studios"), item.studios.join("  ·  "));
+    for (label, value) in &item.details {
+        line(ui, label, value.clone());
+    }
+    if !item.links.is_empty() {
+        widgets::section_label(ui, "Links");
+        for (name, url) in &item.links {
+            ui.hyperlink_to(name, url);
+        }
+        ui.add_space(10.0);
+    }
     if caps.tags && !item.tags.is_empty() {
         widgets::section_label(ui, tr!("filter-tags"));
         ui.horizontal_wrapped(|ui| {

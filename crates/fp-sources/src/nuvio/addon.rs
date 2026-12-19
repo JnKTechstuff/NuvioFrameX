@@ -67,6 +67,16 @@ pub struct AddonMeta {
     pub app_extras: Option<Value>,
     #[serde(default)]
     pub trailers: Vec<Value>,
+    #[serde(default)]
+    pub released: Option<String>,
+    #[serde(default)]
+    pub country: Option<String>,
+    #[serde(default)]
+    pub language: Option<String>,
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub links: Vec<Value>,
     #[serde(skip)]
     pub videos: Vec<AddonVideo>,
 }

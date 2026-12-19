@@ -134,6 +134,37 @@ fn trailer_url(meta: &AddonMeta) -> Option<String> {
     })
 }
 
+fn details(meta: &AddonMeta) -> Vec<(String, String)> {
+    [
+        ("Released", meta.released.as_deref()),
+        ("Country", meta.country.as_deref()),
+        ("Language", meta.language.as_deref()),
+        ("Status", meta.status.as_deref()),
+    ]
+    .into_iter()
+    .filter_map(|(label, value)| {
+        value
+            .filter(|value| !value.trim().is_empty())
+            .map(|value| (label.to_owned(), value.to_owned()))
+    })
+    .collect()
+}
+
+fn links(meta: &AddonMeta) -> Vec<(String, String)> {
+    meta.links
+        .iter()
+        .filter_map(|link| {
+            let name = link.get("name")?.as_str()?.trim();
+            let url = link.get("url")?.as_str()?;
+            let parsed = url::Url::parse(url).ok()?;
+            if name.is_empty() || !matches!(parsed.scheme(), "http" | "https") {
+                return None;
+            }
+            Some((name.to_owned(), url.to_owned()))
+        })
+        .collect()
+}
+
 impl NuvioSource {
     fn collection_parent(&self, id: &str, title: &str) -> CatalogItem {
         let key = key(Key::Collection { id: id.into() });
@@ -245,7 +276,7 @@ impl NuvioSource {
             name: meta.name.clone(),
             kind,
             overview: meta.description.clone(),
-            year: year(meta.release_info.as_deref()),
+            year: year(meta.release_info.as_deref()).or_else(|| year(meta.released.as_deref())),
             runtime: seconds(meta.runtime.as_ref()),
             community_rating: meta
                 .imdb_rating
@@ -258,6 +289,8 @@ impl NuvioSource {
             genres: meta.genres.clone(),
             people: people(meta),
             trailer_url: trailer_url(meta),
+            details: details(meta),
+            links: links(meta),
             favorite,
             played,
             position,

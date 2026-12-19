@@ -477,6 +477,8 @@ pub(crate) fn parse_item(v: &Value, base: &str) -> Option<MbItem> {
             .collect(),
         people: people.into_iter().map(|(_, n, r)| (n, r)).collect(),
         trailer_url: None,
+        details: Vec::new(),
+        links: Vec::new(),
         series_id: text(v, "SeriesId"),
         series_name: text(v, "SeriesName"),
         season_id: text(v, "SeasonId"),
