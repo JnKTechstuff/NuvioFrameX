@@ -1,6 +1,7 @@
 //! Audio: resampling, time-stretch, ambisonic rendering and device output.
 
 pub mod ambisonic;
+pub(crate) mod cinema;
 pub mod output;
 pub mod resample;
 pub mod stretch;

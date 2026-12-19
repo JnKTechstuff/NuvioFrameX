@@ -2,25 +2,54 @@
 
 use crate::settings::Settings;
 use fp_sources::http::{HttpClient, HttpOptions};
+use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::Value;
-use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const TMDB: &str = "https://api.themoviedb.org/3";
 const YOUTUBE: &str = "https://www.youtube.com";
-const CACHE_TTL: Duration = Duration::from_secs(10 * 60);
+pub(crate) const RANDOM_COUNT: u8 = u8::MAX;
+const THEME_ID: &str = "tZ-0p54MtqU";
 
-#[derive(Clone)]
-struct CachedTrailers {
-    key: String,
-    count: u8,
-    fetched: Instant,
-    urls: Vec<String>,
+#[derive(Clone, Debug)]
+pub(crate) struct Clip {
+    pub location: String,
+    pub audio_location: Option<String>,
+    pub duration: Option<f64>,
+    pub rating: Option<String>,
+    pub theme: bool,
 }
 
-static CACHE: OnceLock<Mutex<Option<CachedTrailers>>> = OnceLock::new();
+struct Resolved {
+    location: String,
+    audio_location: Option<String>,
+    duration: Option<f64>,
+}
 
-pub(crate) fn trailers_with_count(settings: &Settings, count: u8) -> Vec<String> {
+fn random_u64() -> u64 {
+    let mut bytes = [0; 8];
+    if SystemRandom::new().fill(&mut bytes).is_ok() {
+        u64::from_ne_bytes(bytes)
+    } else {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos() as u64
+    }
+}
+
+fn shuffle<T>(items: &mut [T]) {
+    for i in (1..items.len()).rev() {
+        items.swap(i, (random_u64() % (i as u64 + 1)) as usize);
+    }
+}
+
+pub(crate) fn trailers_with_count(settings: &Settings, count: u8) -> Vec<Clip> {
+    let count = if count == RANDOM_COUNT {
+        2 + (random_u64() % 4) as u8
+    } else {
+        count.min(5)
+    };
     let key = settings.tmdb_api_key.trim();
     log::info!(
         "cinema pre-show discovery: requested_count={}, tmdb_key_configured={}, key_length={}",
@@ -31,17 +60,6 @@ pub(crate) fn trailers_with_count(settings: &Settings, count: u8) -> Vec<String>
     if !valid_tmdb_credential(key) || count == 0 {
         log::warn!("cinema pre-show: invalid or missing TMDb credential, or zero count");
         return Vec::new();
-    }
-    if let Some(cached) = CACHE
-        .get_or_init(|| Mutex::new(None))
-        .lock()
-        .ok()
-        .and_then(|cache| cache.clone())
-        .filter(|cached| {
-            cached.key == key && cached.count == count && cached.fetched.elapsed() < CACHE_TTL
-        })
-    {
-        return cached.urls;
     }
     let http = HttpClient::new(HttpOptions::default(), None);
     let Ok(body) = tmdb_get(
@@ -73,7 +91,7 @@ pub(crate) fn trailers_with_count(settings: &Settings, count: u8) -> Vec<String>
         .duration_since(UNIX_EPOCH)
         .map_or(0, |duration| duration.as_secs() as i64)
         .div_euclid(86_400);
-    let candidates = results
+    let mut candidates = results
         .iter()
         .filter(|movie| release_within_next_two_months(movie, today))
         .filter_map(|movie| {
@@ -85,12 +103,18 @@ pub(crate) fn trailers_with_count(settings: &Settings, count: u8) -> Vec<String>
             log::debug!("cinema pre-show candidate: id={id}, title={title}");
             Some(id)
         })
-        .take(12)
         .collect::<Vec<_>>();
+    shuffle(&mut candidates);
     let mut urls = Vec::new();
-    for id in candidates {
-        if let Some(url) = trailer_for(&http, key, id) {
-            urls.push(url);
+    for id in candidates.into_iter().take(20) {
+        if let Some(stream) = trailer_for(&http, key, id) {
+            urls.push(Clip {
+                location: stream.location,
+                audio_location: stream.audio_location,
+                duration: stream.duration,
+                rating: movie_rating(&http, key, id),
+                theme: false,
+            });
             if urls.len() == usize::from(count) {
                 break;
             }
@@ -100,17 +124,42 @@ pub(crate) fn trailers_with_count(settings: &Settings, count: u8) -> Vec<String>
         "cinema pre-show: requested={count}, resolved={}",
         urls.len()
     );
-    if !urls.is_empty()
-        && let Ok(mut cache) = CACHE.get_or_init(|| Mutex::new(None)).lock()
-    {
-        *cache = Some(CachedTrailers {
-            key: key.to_owned(),
-            count,
-            fetched: Instant::now(),
-            urls: urls.clone(),
-        });
+    if !urls.is_empty() {
+        match ytdlp_resolve(THEME_ID, false, true) {
+            Some(stream) => urls.insert(
+                0,
+                Clip {
+                    location: stream.location,
+                    audio_location: stream.audio_location,
+                    duration: stream.duration,
+                    rating: None,
+                    theme: true,
+                },
+            ),
+            None => log::warn!("Cinema theme unavailable; continuing with previews"),
+        }
     }
     urls
+}
+
+fn movie_rating(http: &HttpClient, key: &str, id: u64) -> Option<String> {
+    let body = tmdb_get(
+        http,
+        key,
+        &format!("/movie/{id}/release_dates?language=en-US"),
+        512 << 10,
+    )
+    .ok()?;
+    let json: Value = serde_json::from_slice(&body).ok()?;
+    json.get("results")?
+        .as_array()?
+        .iter()
+        .filter(|r| r.get("iso_3166_1").and_then(Value::as_str) == Some("US"))
+        .filter_map(|r| r.get("release_dates")?.as_array())
+        .flatten()
+        .filter_map(|r| r.get("certification")?.as_str())
+        .find(|r| matches!(*r, "G" | "PG" | "PG-13" | "R" | "NC-17"))
+        .map(str::to_owned)
 }
 
 /// Resolve a YouTube watch URL or id to a directly playable stream.
@@ -152,7 +201,7 @@ fn release_within_next_two_months(movie: &Value, today: i64) -> bool {
     (today..=today + 62).contains(&release)
 }
 
-fn trailer_for(http: &HttpClient, key: &str, id: u64) -> Option<String> {
+fn trailer_for(http: &HttpClient, key: &str, id: u64) -> Option<Resolved> {
     let Ok(body) = tmdb_get(
         http,
         key,
@@ -168,20 +217,26 @@ fn trailer_for(http: &HttpClient, key: &str, id: u64) -> Option<String> {
         "cinema pre-show: movie {id} returned {} video entries",
         videos.len()
     );
-    let candidate = videos.iter().find(|video| {
-        video.get("site").and_then(Value::as_str) == Some("YouTube")
-            && matches!(
-                video.get("type").and_then(Value::as_str),
-                Some("Trailer") | Some("Teaser")
-            )
-    })?;
-    let id = candidate.get("key")?.as_str()?;
-    log::debug!("cinema pre-show: resolving YouTube trailer id={id} for movie={id}");
-    let resolved = resolve_youtube(http, id);
-    if resolved.is_none() {
-        log::warn!("cinema pre-show: TMDb trailer {id} has no playable YouTube stream");
-    }
-    resolved
+    let mut candidates = videos
+        .iter()
+        .filter(|video| {
+            video.get("site").and_then(Value::as_str) == Some("YouTube")
+                && matches!(
+                    video.get("type").and_then(Value::as_str),
+                    Some("Trailer") | Some("Teaser")
+                )
+        })
+        .collect::<Vec<_>>();
+    candidates.sort_by_key(|v| {
+        (
+            v.get("type").and_then(Value::as_str) != Some("Trailer"),
+            v.get("official").and_then(Value::as_bool) != Some(true),
+        )
+    });
+    candidates.into_iter().take(4).find_map(|candidate| {
+        let video_id = candidate.get("key")?.as_str()?;
+        ytdlp_resolve(video_id, true, true)
+    })
 }
 
 pub(crate) fn valid_tmdb_credential(key: &str) -> bool {
@@ -309,6 +364,10 @@ fn resolve_youtube(http: &HttpClient, id: &str) -> Option<String> {
 }
 
 fn ytdlp_stream(id: &str) -> Option<String> {
+    ytdlp_resolve(id, false, false).map(|stream| stream.location)
+}
+
+fn ytdlp_resolve(id: &str, trailer: bool, high_quality: bool) -> Option<Resolved> {
     // Never pass arbitrary URLs or command-line options to the resolver.
     if id.len() != 11
         || !id
@@ -338,8 +397,14 @@ fn ytdlp_stream(id: &str) -> Option<String> {
         "--retries",
         "1",
         "--dump-json",
+        "--format-sort",
+        "res,fps,br",
         "--format",
-        "best[ext=mp4][vcodec!=none][acodec!=none]/best[vcodec!=none][acodec!=none]",
+        if high_quality {
+            "bestvideo[height=2160]+bestaudio/bestvideo[width=3840]+bestaudio/bestvideo+bestaudio/best"
+        } else {
+            "best[ext=mp4][vcodec!=none][acodec!=none]/best[vcodec!=none][acodec!=none]"
+        },
     ]);
     if has_qjs {
         command
@@ -379,12 +444,94 @@ fn ytdlp_stream(id: &str) -> Option<String> {
         return None;
     }
     let json: Value = serde_json::from_slice(&output.stdout).ok()?;
-    let url = json.get("url")?.as_str()?;
+    if trailer && !is_feature_trailer(&json) {
+        log::info!("Skipping short or non-landscape YouTube video {id}");
+        return None;
+    }
+    let formats = json.get("requested_formats").and_then(Value::as_array);
+    let video = formats.and_then(|formats| {
+        formats.iter().find(|f| {
+            f.get("vcodec")
+                .and_then(Value::as_str)
+                .is_some_and(|codec| codec != "none")
+        })
+    });
+    let audio = formats.and_then(|formats| {
+        formats.iter().find(|f| {
+            f.get("vcodec").and_then(Value::as_str) == Some("none")
+                && f.get("acodec")
+                    .and_then(Value::as_str)
+                    .is_some_and(|codec| codec != "none")
+        })
+    });
+    let url = video.unwrap_or(&json).get("url")?.as_str()?;
     if !url.starts_with("https://") {
         return None;
     }
-    log::info!("Trailer resolver selected a stream for {id}");
-    Some(url.to_owned())
+    let audio_location = if let Some(audio) = audio {
+        let url = audio.get("url")?.as_str()?;
+        if !url.starts_with("https://") {
+            return None;
+        }
+        Some(url.to_owned())
+    } else {
+        None
+    };
+    log::info!(
+        "Trailer resolver selected stream for {id}: {}p",
+        json.get("height").and_then(Value::as_u64).unwrap_or(0)
+    );
+    Some(Resolved {
+        location: url.to_owned(),
+        audio_location,
+        duration: json
+            .get("duration")
+            .and_then(Value::as_f64)
+            .filter(|d| *d > 0.0),
+    })
+}
+
+fn is_feature_trailer(json: &Value) -> bool {
+    let width = json.get("width").and_then(Value::as_u64).unwrap_or(0);
+    let height = json.get("height").and_then(Value::as_u64).unwrap_or(0);
+    let duration = json.get("duration").and_then(Value::as_f64).unwrap_or(0.0);
+    let title = json
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let page = json
+        .get("webpage_url")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    width > height
+        && height > 0
+        && duration > 60.0
+        && !title.contains("#shorts")
+        && !page.contains("/shorts/")
+        && json.get("is_live").and_then(Value::as_bool) != Some(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn rejects_shorts_and_live_video() {
+        let trailer =
+            json!({"width": 1920, "height": 1080, "duration": 140, "title": "Official Trailer"});
+        assert!(is_feature_trailer(&trailer));
+        for short in [
+            json!({"width": 1080, "height": 1920, "duration": 140}),
+            json!({"width": 1920, "height": 1080, "duration": 45}),
+            json!({"width": 1920, "height": 1080, "duration": 140, "title": "#Shorts"}),
+            json!({"width": 1920, "height": 1080, "duration": 140, "webpage_url": "https://youtube.com/shorts/example"}),
+            json!({"width": 1920, "height": 1080, "duration": 140, "is_live": true}),
+        ] {
+            assert!(!is_feature_trailer(&short));
+        }
+    }
 }
 
 /// Some archive extractors discard executable bits when installing on Windows.

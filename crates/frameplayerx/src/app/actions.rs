@@ -481,7 +481,7 @@ impl App {
         self.ui_visible = true;
     }
 
-    pub(super) fn preshow_resolved(&mut self, req: OpenRequest, urls: Vec<String>) {
+    pub(super) fn preshow_resolved(&mut self, req: OpenRequest, urls: Vec<preshow::Clip>) {
         let count = req.pre_show_count;
         log::info!(
             "cinema pre-show: opening title={:?}, requested={}, resolved={}, already_preshow={}",
@@ -514,17 +514,31 @@ impl App {
         }
         let mut queue = urls
             .into_iter()
-            .map(|location| OpenRequest {
-                title: Some("Cinema pre-show".into()),
-                location,
+            .enumerate()
+            .map(|(index, clip)| OpenRequest {
+                title: Some(
+                    if clip.theme {
+                        "Cinema intro"
+                    } else {
+                        "Cinema pre-show"
+                    }
+                    .into(),
+                ),
+                location: clip.location,
+                audio_location: clip.audio_location,
+                preview_duration: clip.duration,
                 start_at: Some(0.0),
                 pre_show: true,
+                preview_rating: (!clip.theme).then(|| clip.rating.unwrap_or_else(|| "NR".into())),
+                intro_black: index == 0,
+                paused: true,
                 ..Default::default()
             })
             .collect::<Vec<_>>();
         let mut req = req;
         req.start_at = Some(0.0);
         req.pre_show_count = 0;
+        req.cinema_reveal = true;
         queue.push(req);
         let first = queue[0].clone();
         self.queue.set(queue, 0);

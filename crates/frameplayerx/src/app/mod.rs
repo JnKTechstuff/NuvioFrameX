@@ -2,6 +2,7 @@
 //! turns controller input into UI events and playback commands each frame.
 
 mod actions;
+mod cinema_intro;
 mod diagnostics;
 mod downloads;
 mod frame;
@@ -240,6 +241,10 @@ pub struct App {
     panels: [Panel; 9],
     seek_preview: Option<seek_preview::SeekPreview>,
     subs: Panel,
+    cinema_card: Panel,
+    cinema_intro: Option<Instant>,
+    cinema_hold: Option<VideoParams>,
+    cinema_card_painted: Option<String>,
     /// Beside each of [`SCROLLED`], in that order.
     scroll_strips: [Panel; 3],
     /// The performance overlay, its sampler and readings while it shows, and
@@ -489,6 +494,8 @@ impl App {
         panels[CLOCK].refresh = Some(Duration::from_millis(1000));
         panels[MAIN].refresh = Some(Duration::from_millis(1000));
         let subs = panel([1600, 320], 1.6, 1.0);
+        let mut cinema_card = panel([1600, 900], 1.6, 1.0);
+        cinema_card.display_only = true;
         let perf = perf_panel();
         let scroll_strips = SCROLLED.map(|owner| scroll_strip_panel(&panels[owner]));
         subs.ctx
@@ -508,6 +515,10 @@ impl App {
             panels,
             seek_preview: None,
             subs,
+            cinema_card,
+            cinema_intro: None,
+            cinema_hold: None,
+            cinema_card_painted: None,
             scroll_strips,
             perf,
             perf_monitor: None,

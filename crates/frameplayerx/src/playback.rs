@@ -25,6 +25,9 @@ use std::time::{Duration, Instant};
 #[derive(Clone, Debug, Default)]
 pub struct OpenRequest {
     pub location: String,
+    /// Separate audio for a high-resolution cinema preview.
+    pub audio_location: Option<String>,
+    pub preview_duration: Option<f64>,
     pub source_id: Option<String>,
     /// Catalog media sources available for this request (Nuvio exposes these).
     pub source_versions: Vec<fp_sources::CatalogVersion>,
@@ -52,6 +55,12 @@ pub struct OpenRequest {
     pub paused: bool,
     /// Internal marker for clips in the automatic cinema pre-show queue.
     pub pre_show: bool,
+    /// Rating displayed before an automatically selected trailer.
+    pub preview_rating: Option<String>,
+    /// Begin the pre-show with a short black screen.
+    pub intro_black: bool,
+    /// Fade in the feature after the last preview.
+    pub cinema_reveal: bool,
     /// Number of automatically discovered trailers to play before this item.
     pub pre_show_count: u8,
 }
@@ -794,6 +803,16 @@ pub fn open(
                 .map(Some),
             }
             .map_err(failed)?;
+            let src =
+                if let (Some(video), Some(audio)) = (src.as_ref(), req.audio_location.as_ref()) {
+                    let audio = opener.open_in(None, audio).map_err(failed)?;
+                    Some(
+                        fp_media::mux::stream(video.clone(), audio)
+                            .map_err(|e| failed(e.to_string()))?,
+                    )
+                } else {
+                    src
+                };
             streams = src.as_ref().is_none_or(|s| s.remote());
             match src.map(|src| open_player(src, player_config(settings, start_at, user_format))) {
                 Some(Ok((p, pick))) => (p, pick, None),

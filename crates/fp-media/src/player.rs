@@ -263,6 +263,9 @@ struct Control {
 }
 
 struct Shared {
+    cinema_surround: AtomicBool,
+    cinema_fades: AtomicBool,
+    cinema_duration: AtomicU64,
     quit: Arc<AtomicBool>,
     clock: Clock,
     ctl: Mutex<Control>,
@@ -367,6 +370,7 @@ impl Player {
         let started = Instant::now();
         let config = config.for_source(&*src);
         let net = src.net();
+        let streamed = src.streamed();
         let quit = Arc::new(AtomicBool::new(false));
         let mut input = Input::open(src, name, quit.clone())?;
         input.set_frame_sequential(config.frame_sequential);
@@ -411,6 +415,9 @@ impl Player {
             .filter(|i| info.audio_streams().any(|s| s.index == *i))
             .or(info.audio);
         let shared = Arc::new(Shared {
+            cinema_surround: AtomicBool::new(false),
+            cinema_fades: AtomicBool::new(false),
+            cinema_duration: AtomicU64::new(0),
             quit,
             clock: Clock::default(),
             ctl: Mutex::new(Control {
@@ -461,7 +468,10 @@ impl Player {
                 .map(|v| v.fps)
                 .filter(|f| *f > 0.0)
                 .unwrap_or(30.0),
-            seekable: config.timeline.as_ref().is_none_or(|t| t.restart.is_some()),
+            seekable: config
+                .timeline
+                .as_ref()
+                .map_or(!streamed, |t| t.restart.is_some()),
         });
 
         let video_dec = video_dec.map(|mut d| {
@@ -673,6 +683,17 @@ impl Player {
 
     pub fn volume(&self) -> f32 {
         *lock(&self.shared.volume)
+    }
+
+    /// Enable subtle headphone room reflections and pre-show audio fades.
+    pub fn set_cinema_audio(&self, surround: bool, fades: bool, duration: Option<f64>) {
+        self.shared
+            .cinema_surround
+            .store(surround, Ordering::Relaxed);
+        self.shared.cinema_fades.store(fades, Ordering::Relaxed);
+        self.shared
+            .cinema_duration
+            .store(duration.unwrap_or(0.0).to_bits(), Ordering::Relaxed);
     }
 
     pub fn set_volume(&self, v: f32) {
@@ -1986,6 +2007,8 @@ fn audio_thread(
         Resampler::new(current.filter(|i| ambisonic_streams.contains(i)).map(|_| 4));
     let mut stretch = Stretch::new(2, audio::RATE);
     let mut timing = Timing::default();
+    let mut room = audio::cinema::CinemaRoom::new();
+    let mut surround_was_on = false;
     let mut frame = Frame::new();
     let mut was_paused = false;
     // The timing the sound plays with so far, seconds: a change is put in
@@ -2050,6 +2073,7 @@ fn audio_thread(
             resampler.reset();
             stretch.reset();
             timing.reset();
+            room.reset();
             sink.flush();
             applied = 0.0;
         }
@@ -2078,6 +2102,34 @@ fn audio_thread(
                 } else {
                     samples
                 };
+                let surround =
+                    sh.cinema_surround.load(Ordering::Relaxed) && resampler.out_channels != 4;
+                if surround {
+                    room.process(&mut out);
+                } else if surround_was_on {
+                    room.reset();
+                }
+                surround_was_on = surround;
+                if sh.cinema_fades.load(Ordering::Relaxed) {
+                    let rate = f64::from(audio::RATE);
+                    let duration = if sh.duration > 0.0 {
+                        sh.duration
+                    } else {
+                        f64::from_bits(sh.cinema_duration.load(Ordering::Relaxed))
+                    };
+                    for (i, frame) in out.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+                        let t = pts + i as f64 / rate;
+                        let fade_in = (t / 0.6).clamp(0.0, 1.0);
+                        let fade_out = if duration > 0.0 {
+                            ((duration - t) / 0.6).clamp(0.0, 1.0)
+                        } else {
+                            1.0
+                        };
+                        let gain = fade_in.min(fade_out) as f32;
+                        frame[0] *= gain;
+                        frame[1] *= gain;
+                    }
+                }
                 let volume = *lock(&sh.volume);
                 if (volume - 1.0).abs() > 1e-3 {
                     out.iter_mut().for_each(|s| *s *= volume);

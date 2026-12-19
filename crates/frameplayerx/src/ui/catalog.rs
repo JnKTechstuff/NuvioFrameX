@@ -2549,13 +2549,16 @@ fn preshow_section(
     ui.label("Play upcoming theatrical trailers before this movie, then start the movie from the beginning.");
     ui.horizontal(|ui| {
         egui::ComboBox::from_id_salt(("details-preshow", &item.id))
-            .selected_text(if *pre_show_count == 0 {
+            .selected_text(if *pre_show_count == u8::MAX {
+                "Random (2–5 trailers)".to_owned()
+            } else if *pre_show_count == 0 {
                 "Off".to_owned()
             } else {
                 format!("{} trailers", *pre_show_count)
             })
             .show_ui(ui, |ui| {
                 ui.selectable_value(pre_show_count, 0, "Off");
+                ui.selectable_value(pre_show_count, u8::MAX, "Random (2–5 trailers)");
                 for count in 1..=5 {
                     ui.selectable_value(pre_show_count, count, format!("{count} trailers"));
                 }

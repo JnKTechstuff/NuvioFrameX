@@ -107,6 +107,8 @@ impl ScreenGlow {
 #[serde(default)]
 pub struct HouseLights {
     pub playing: f32,
+    /// Brightness while cinema previews play.
+    pub previews: f32,
     pub dim_secs: f32,
 }
 
@@ -134,7 +136,8 @@ impl Default for HouseLights {
             // A playing movie should be fully dimmed unless the user asks
             // for a house-light level.  Keeping this at 1 made the room
             // appear permanently lit when the dimmer reached zero.
-            playing: 0.0,
+            playing: 0.05,
+            previews: 0.5,
             dim_secs: DEFAULT_HOUSE_LIGHTS_DIM_SECS,
         }
     }
@@ -639,6 +642,7 @@ impl Settings {
                     );
                     s.room_dim = s.room_dim.clamp(0.0, 1.0);
                     s.house_lights.playing = s.house_lights.playing.clamp(0.0, 1.0);
+                    s.house_lights.previews = s.house_lights.previews.clamp(0.0, 1.0);
                     s.house_lights.dim_secs = s
                         .house_lights
                         .dim_secs
@@ -849,12 +853,12 @@ mod tests {
         assert_eq!(s.room_dim, 1.0);
         assert_eq!(s.house_lights.playing, 1.0);
         assert_eq!(s.house_lights.dim_secs, *HOUSE_LIGHTS_DIM_SECS.start());
-        // New installs default to fully dimmed cinema lighting.
+        // New installs use low lighting during movies and half during previews.
         std::fs::write(&path, "{}").unwrap();
         let s = Settings::load(&path);
         assert_eq!(
             (s.house_lights.playing, s.house_lights.dim_secs),
-            (0.0, 1.4)
+            (0.05, 1.4)
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

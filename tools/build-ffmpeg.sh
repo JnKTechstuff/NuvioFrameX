@@ -194,6 +194,7 @@ INI
     --enable-avfilter --enable-filter=buffer,buffersink,bwdif \
     --enable-protocol=file \
     --enable-demuxer=mov,matroska,mpegts,mpegps,mpegvideo,avi,asf,flv,ogg,mp3,aac,wav,flac,srt,ass,webvtt,sup,hls,image2,mjpeg \
+    --enable-muxer=matroska \
     --enable-decoder=h264,hevc,vp8,vp9,av1,libdav1d,mpeg4,mpeg2video,mpeg1video,vc1,wmv3,wmv2,wmv1,prores,mjpeg,png \
     --enable-decoder=h264_v4l2m2m,hevc_v4l2m2m,vp8_v4l2m2m,vp9_v4l2m2m,mpeg4_v4l2m2m \
     --enable-decoder=aac,aac_latm,ac3,eac3,mp3,mp3float,mp2,opus,vorbis,flac,alac,dca,truehd \

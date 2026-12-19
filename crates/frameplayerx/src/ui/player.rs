@@ -2648,17 +2648,29 @@ pub(super) fn dim_room(r: &mut widgets::Rows, dim: &mut f32) {
 pub(super) fn house_lights(ui: &mut egui::Ui, lights: &mut crate::settings::HouseLights) {
     use crate::settings::{DEFAULT_HOUSE_LIGHTS_DIM_SECS, HOUSE_LIGHTS_DIM_SECS};
     let mut percent = lights.playing * 100.0;
+    let mut previews = lights.previews * 100.0;
     widgets::rows(ui, |r| {
         if r.slider(
             tr!("settings-lights-playing"),
             Some(tr!("settings-lights-playing-desc")),
             &mut percent,
             0.0..=100.0,
-            100.0,
+            5.0,
             "%",
             0,
         ) {
             lights.playing = percent / 100.0;
+        }
+        if r.slider(
+            "Lights during previews",
+            Some("House light brightness during cinema previews."),
+            &mut previews,
+            0.0..=100.0,
+            50.0,
+            "%",
+            0,
+        ) {
+            lights.previews = previews / 100.0;
         }
         r.slider(
             tr!("settings-dimming-time"),

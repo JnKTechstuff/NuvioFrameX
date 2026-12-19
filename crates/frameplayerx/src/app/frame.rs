@@ -42,8 +42,17 @@ impl Cinema {
         dt: f32,
         dim_secs: f32,
         pre_show: bool,
+        preview_level: f32,
     ) -> f32 {
-        self.lights = lights_at(self.lights, state, has_frame, dt, dim_secs, pre_show);
+        self.lights = lights_at(
+            self.lights,
+            state,
+            has_frame,
+            dt,
+            dim_secs,
+            pre_show,
+            preview_level,
+        );
         self.lights
     }
 }
@@ -57,10 +66,13 @@ fn lights_at(
     dt: f32,
     dim_secs: f32,
     pre_show: bool,
+    preview_level: f32,
 ) -> f32 {
     let dt = dt.max(0.0);
+    let dim_secs = dim_secs.max(0.001);
     if pre_show {
-        return (lights + dt / 0.7).min(1.0);
+        return lights
+            + (preview_level.clamp(0.0, 1.0) - lights).clamp(-dt / dim_secs, dt / dim_secs);
     }
     match state {
         PlayerState::Playing if has_frame => (lights - dt / dim_secs).max(0.0),
@@ -68,6 +80,15 @@ fn lights_at(
         PlayerState::Paused | PlayerState::Ended | PlayerState::Failed => {
             (lights + dt / 0.7).min(1.0)
         }
+    }
+}
+
+fn preview_light_level(house: crate::settings::HouseLights) -> f32 {
+    let down = house.playing.clamp(0.0, 1.0);
+    if down >= 1.0 {
+        0.0
+    } else {
+        ((house.previews - down) / (1.0 - down)).clamp(0.0, 1.0)
     }
 }
 
@@ -552,6 +573,7 @@ impl App {
     /// Background work, remote commands and saving the open video's state.
     fn update(&mut self) {
         self.poll_jobs();
+        self.advance_cinema_intro();
         if Instant::now() >= self.battery_due {
             self.battery_due = Instant::now() + BATTERY_EVERY;
             let battery = crate::battery::read();
@@ -568,7 +590,9 @@ impl App {
             .as_ref()
             .is_some_and(|p| p.player.state() == PlayerState::Ended)
         {
-            if self.settings.loop_video {
+            if self.settings.loop_video
+                && self.playback.as_ref().is_none_or(|p| !p.request.pre_show)
+            {
                 self.play_again();
             } else if let Some(i) = self.queue.up_next(
                 self.settings.autoplay
@@ -1383,7 +1407,7 @@ impl App {
         } else {
             PlayerState::Ended
         };
-        self.background_lights = lights_at(lit, between, false, input.dt, dim_secs, false);
+        self.background_lights = lights_at(lit, between, false, input.dt, dim_secs, false, 1.0);
         if let Some(a) = &mut video.aurora {
             a.lights = self.background_lights;
         }
@@ -1398,6 +1422,7 @@ impl App {
                     input.dt,
                     dim_secs,
                     p.request.pre_show,
+                    preview_light_level(self.settings.house_lights),
                 );
             }
             if let Some(a) = &mut video.aurora {
@@ -1433,6 +1458,7 @@ impl App {
                         input.dt,
                         house.dim_secs,
                         p.request.pre_show,
+                        preview_light_level(house),
                     );
                     let curvature = room.curvature(p.cinema_curvature(&self.settings));
                     video.cinema = Some(CinemaParams {
@@ -1451,6 +1477,11 @@ impl App {
                     s.subtitle_distance = s.subtitle_distance.min(flat);
                 }
             }
+            p.player.set_cinema_audio(
+                showing || p.request.pre_show,
+                p.request.pre_show || p.request.cinema_reveal,
+                p.request.preview_duration,
+            );
             video.settings = s;
             if let Some((_, rot)) = input.head {
                 let rel = anchor_rot.inverse() * rot;
@@ -1463,6 +1494,13 @@ impl App {
         }
         if dims_room {
             video.background[3] = room_shade(self.settings.room_dim, self.background_lights);
+        }
+        if self.playback.is_none()
+            && self.ui.opening.is_some()
+            && let Some(hold) = self.cinema_hold
+        {
+            video = hold;
+            showing = hold.cinema.is_some();
         }
         if !showing {
             self.cinema = Cinema::default();
@@ -1478,6 +1516,15 @@ impl App {
                 p.backdrop.start(self.services.opener.clone(), duration);
             }
         }
+        if let Some(p) = &self.playback {
+            self.cinema_hold = p.request.pre_show.then_some(video);
+        } else if self.ui.opening.is_none() {
+            self.cinema_hold = None;
+        }
+        self.paint_cinema_card(renderer, input.time, video);
+        if self.cinema_card.visible {
+            self.subs.visible = false;
+        }
         (frame, video, passthrough)
     }
 
@@ -1485,6 +1532,11 @@ impl App {
     /// as quads in the eyes or (when it can) layers of their own.
     fn compose(&mut self, input: &FrameInput, eye: Vec3) -> (Vec<QuadDraw>, Vec<LayerDraw>) {
         let mut quads = Vec::new();
+        if self.cinema_card.visible
+            && let Some(q) = self.cinema_card.quad()
+        {
+            quads.push(q);
+        }
         // Subtitles fade in like the panels (a panel that never fades in is
         // never drawn).
         self.subs.update_fade(input.dt);
@@ -2325,7 +2377,7 @@ mod tests {
     #[test]
     fn house_lights_dim_for_playback_hold_through_buffering_and_rise_on_pause() {
         let mut cinema = Cinema::default();
-        let at = |c: &mut Cinema, state, frame, dt| c.lights_at(state, frame, dt, 1.4, false);
+        let at = |c: &mut Cinema, state, frame, dt| c.lights_at(state, frame, dt, 1.4, false, 0.5);
         assert_eq!(at(&mut cinema, PlayerState::Buffering, false, 0.5), 1.0);
         assert_eq!(at(&mut cinema, PlayerState::Playing, false, 0.7), 1.0);
         assert!((at(&mut cinema, PlayerState::Playing, true, 0.7) - 0.5).abs() < 1e-6);
@@ -2334,16 +2386,18 @@ mod tests {
         assert!((at(&mut cinema, PlayerState::Paused, true, 0.35) - 0.5).abs() < 1e-6);
         assert_eq!(at(&mut cinema, PlayerState::Ended, true, 1.0), 1.0);
         assert_eq!(
-            cinema.lights_at(PlayerState::Playing, true, 2.0, 8.0, true),
-            1.0,
-            "pre-show keeps the house lights up"
+            cinema.lights_at(PlayerState::Playing, true, 8.0, 8.0, true, 0.5),
+            0.5,
+            "pre-show uses the preview level"
         );
         // Dimming over 8 s takes as long; coming back up doesn't change.
         assert!(
-            (cinema.lights_at(PlayerState::Playing, true, 2.0, 8.0, false) - 0.75).abs() < 1e-6
+            (cinema.lights_at(PlayerState::Playing, true, 2.0, 8.0, false, 0.5) - 0.25).abs()
+                < 1e-6
         );
         assert!(
-            (cinema.lights_at(PlayerState::Paused, true, 0.07, 8.0, false) - 0.85).abs() < 1e-6
+            (cinema.lights_at(PlayerState::Paused, true, 0.07, 8.0, false, 0.5) - 0.35).abs()
+                < 1e-6
         );
     }
 

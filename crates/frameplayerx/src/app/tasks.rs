@@ -10,7 +10,7 @@ type PlexLink = Option<(
 pub(super) enum Job {
     Opened(u64, Box<Result<Opened, String>>),
     TrailerResolved(u64, Option<String>),
-    PreshowResolved(u64, Box<OpenRequest>, Vec<String>),
+    PreshowResolved(u64, Box<OpenRequest>, Vec<super::preshow::Clip>),
     TmdbVerified(String, Result<(), String>),
     Listed {
         source: String,
@@ -886,6 +886,10 @@ impl App {
                 if let Some(h) = self.services.haptics() {
                     h.load(o.scripts);
                 }
+                self.cinema_intro = (o.playback.request.intro_black
+                    || o.playback.request.preview_rating.is_some())
+                .then(Instant::now);
+                self.cinema_card.visible = false;
                 self.playback = Some(o.playback);
                 if let Some(r) = &mut self.perf_readings {
                     r.new_video();
@@ -1262,6 +1266,9 @@ impl App {
     }
 
     pub(super) fn open_request(&mut self, mut req: OpenRequest) {
+        if !req.pre_show && !req.cinema_reveal {
+            self.cinema_hold = None;
+        }
         // A file on a card goes by the card's ID, as the library has it.
         req.location = fp_core::volume::stable(&req.location).into_owned();
         if let Some(e) = req.entry.as_mut() {
