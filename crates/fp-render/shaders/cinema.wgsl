@@ -108,6 +108,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let ambient = 0.025 * pc.lights_down + 0.15 * pc.lights;
     let direct = screen_light * (0.35 * pc.lights_down + 0.65 * pc.lights)
         + 0.35 * pc.lights * ceiling_light;
-    let exposure = max(ambient + direct + exit_light, 0.08 + 0.82 * glow);
+    let lit_floor = select(0.0, 0.08, pc.lights_down + pc.lights > 0.0);
+    let exposure = max(ambient + direct + exit_light, lit_floor + 0.82 * glow);
     return vec4<f32>(base * grain * exposure, 1.0);
 }
