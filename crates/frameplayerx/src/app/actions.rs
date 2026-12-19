@@ -410,24 +410,21 @@ impl App {
     }
 
     fn open_with_preshow(&mut self, req: OpenRequest) {
-        let urls = self
-            .settings
-            .pre_show
-            .enabled
-            .then(|| {
-                self.settings
-                    .pre_show
-                    .trailers
-                    .iter()
-                    .filter(|url| {
-                        fp_sources::urlutil::is_http_url(url)
-                            && !url.to_ascii_lowercase().contains("youtube.com")
-                            && !url.to_ascii_lowercase().contains("youtu.be")
-                    })
-                    .cloned()
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+        let urls = if self.settings.pre_show.enabled {
+            self.settings
+                .pre_show
+                .trailers
+                .iter()
+                .filter(|url| {
+                    fp_sources::urlutil::is_http_url(url)
+                        && !url.to_ascii_lowercase().contains("youtube.com")
+                        && !url.to_ascii_lowercase().contains("youtu.be")
+                })
+                .cloned()
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
         if req.pre_show || urls.is_empty() {
             self.queue.set(vec![req.clone()], 0);
             self.open_request(req);
