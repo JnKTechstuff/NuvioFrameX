@@ -512,28 +512,6 @@ fn is_feature_trailer(json: &Value) -> bool {
         && json.get("is_live").and_then(Value::as_bool) != Some(true)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn rejects_shorts_and_live_video() {
-        let trailer =
-            json!({"width": 1920, "height": 1080, "duration": 140, "title": "Official Trailer"});
-        assert!(is_feature_trailer(&trailer));
-        for short in [
-            json!({"width": 1080, "height": 1920, "duration": 140}),
-            json!({"width": 1920, "height": 1080, "duration": 45}),
-            json!({"width": 1920, "height": 1080, "duration": 140, "title": "#Shorts"}),
-            json!({"width": 1920, "height": 1080, "duration": 140, "webpage_url": "https://youtube.com/shorts/example"}),
-            json!({"width": 1920, "height": 1080, "duration": 140, "is_live": true}),
-        ] {
-            assert!(!is_feature_trailer(&short));
-        }
-    }
-}
-
 /// Some archive extractors discard executable bits when installing on Windows.
 fn prepare_tool(path: &std::path::Path) -> bool {
     let Ok(metadata) = std::fs::symlink_metadata(path) else {
@@ -604,4 +582,26 @@ fn playable_stream(json: &Value) -> Option<String> {
                 url.to_owned()
             })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn rejects_shorts_and_live_video() {
+        let trailer =
+            json!({"width": 1920, "height": 1080, "duration": 140, "title": "Official Trailer"});
+        assert!(is_feature_trailer(&trailer));
+        for short in [
+            json!({"width": 1080, "height": 1920, "duration": 140}),
+            json!({"width": 1920, "height": 1080, "duration": 45}),
+            json!({"width": 1920, "height": 1080, "duration": 140, "title": "#Shorts"}),
+            json!({"width": 1920, "height": 1080, "duration": 140, "webpage_url": "https://youtube.com/shorts/example"}),
+            json!({"width": 1920, "height": 1080, "duration": 140, "is_live": true}),
+        ] {
+            assert!(!is_feature_trailer(&short));
+        }
+    }
 }
