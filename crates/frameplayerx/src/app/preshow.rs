@@ -114,7 +114,7 @@ pub(crate) fn trailers_with_count(settings: &Settings, count: u8) -> Vec<Clip> {
     for page in 1..=3 {
         // Type 3 is theatrical. Limit discovery to the most popular results.
         let path = format!(
-            "/discover/movie?language=en-US&region=US&with_release_type=3&sort_by=popularity.desc&release_date.gte={}&release_date.lte={}&page={page}",
+            "/discover/movie?language=en-US&region=US&with_original_language=en&with_release_type=3&sort_by=popularity.desc&release_date.gte={}&release_date.lte={}&page={page}",
             date(today - 30),
             date(today + 62)
         );
@@ -296,6 +296,7 @@ fn trailer_for(http: &HttpClient, key: &str, id: u64) -> Option<Resolved> {
             video.get("site").and_then(Value::as_str) == Some("YouTube")
                 && video.get("type").and_then(Value::as_str) == Some("Trailer")
                 && video.get("official").and_then(Value::as_bool) == Some(true)
+                && video.get("iso_639_1").and_then(Value::as_str) == Some("en")
         })
         .collect::<Vec<_>>();
     shuffle(&mut candidates);
@@ -530,6 +531,18 @@ fn ytdlp_resolve(id: &str, trailer: bool, high_quality: bool) -> Option<Resolved
                     .is_some_and(|codec| codec != "none")
         })
     });
+    if trailer
+        && let Some(language) = audio
+            .unwrap_or(&json)
+            .get("language")
+            .and_then(Value::as_str)
+        && !language.is_empty()
+        && language != "und"
+        && !matches!(language.split(['-', '_']).next(), Some("en" | "eng"))
+    {
+        log::info!("Skipping non-English trailer audio: id={id}, language={language}");
+        return None;
+    }
     let url = video.unwrap_or(&json).get("url")?.as_str()?;
     if !direct_media_url(url) {
         return None;
