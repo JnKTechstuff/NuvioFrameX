@@ -781,10 +781,7 @@ mod tests {
             let ahead = viewer
                 .inverse()
                 .transform_point3(pose.transform_point3(CENTRE));
-            assert!(
-                ahead.x.abs_diff_eq(-seat.x, 1e-5) && ahead.z < 0.0,
-                "{ahead}"
-            );
+            assert!((ahead.x + seat.x).abs() < 1e-5 && ahead.z < 0.0, "{ahead}");
             // Level: the room's up is the viewer's.
             assert!(pose.transform_vector3(Vec3::Y).abs_diff_eq(Vec3::Y, 1e-5));
         }
