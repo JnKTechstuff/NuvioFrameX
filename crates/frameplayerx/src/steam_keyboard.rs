@@ -1,6 +1,7 @@
 //! SteamVR's keyboard runs in a separate OpenVR client so its initialization
 //! cannot change the application's OpenXR session.
 use std::io::Read;
+use std::mem::size_of_val;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
@@ -62,7 +63,8 @@ impl Drop for Bridge {
 pub fn helper() -> i32 {
     use openvr_sys as vr;
     use std::ffi::CStr;
-    // OpenVR owns the function tables until VR_ShutdownInternal.
+    // SAFETY: OpenVR owns the checked function tables until shutdown. The
+    // event and text buffers remain valid for each synchronous call.
     unsafe {
         let mut error: vr::EVRInitError = 0;
         vr::VR_InitInternal(&mut error, 2);
@@ -113,7 +115,7 @@ pub fn helper() -> i32 {
             }
             let mut event: vr::VREvent_t = std::mem::zeroed();
             for _ in 0..18_000 {
-                if poll(handle, &mut event, std::mem::size_of_val(&event) as u32) {
+                if poll(handle, &mut event, size_of_val(&event) as u32) {
                     match event.eventType {
                         1202 => {
                             let mut buf: [std::ffi::c_char; 16385] = [0; 16385];

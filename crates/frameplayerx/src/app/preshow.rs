@@ -200,11 +200,10 @@ fn resolve_youtube(http: &HttpClient, id: &str) -> Option<String> {
                 .next()?
                 .ok()
         })
+        && let Some(url) = playable_stream(&initial)
     {
-        if let Some(url) = playable_stream(&initial) {
-            log::info!("YouTube resolved watch-page stream: id={id}");
-            return Some(url);
-        }
+        log::info!("YouTube resolved watch-page stream: id={id}");
+        return Some(url);
     }
     let marker = r#""INNERTUBE_API_KEY":""#;
     let Some(key) = page
