@@ -800,6 +800,15 @@ pub fn page(
         .opener
         .source(source)
         .is_some_and(|src| src.kind() == fp_sources::SourceKind::Nuvio);
+    let choose_source = prefer_source_selection
+        && !v
+            .services
+            .source_config(source)
+            .and_then(|config| match config {
+                fp_sources::SourceConfig::Nuvio(config) => Some(config.skip_source_selection),
+                _ => None,
+            })
+            .unwrap_or(false);
     let Some(p) = j.pages.last_mut() else {
         return Some(page::Go::Back);
     };
@@ -917,6 +926,7 @@ pub fn page(
                 next_up.as_deref(),
                 caps,
                 prefer_source_selection,
+                choose_source,
             ),
             Body::Item { item } => details(ui, v, source, item, caps),
             Body::SourceChoices { item } => source_choices(ui, item, loading),
@@ -1813,7 +1823,8 @@ fn series_page(
     episodes: &[CatalogItem],
     next_up: Option<&CatalogItem>,
     caps: CatalogCapabilities,
-    prefer_source_selection: bool,
+    nuvio: bool,
+    choose_source: bool,
 ) -> Option<Go> {
     let mut go = None;
     ui.add_space(4.0);
@@ -1837,7 +1848,7 @@ fn series_page(
             f.push(tr!("count-seasons", count = seasons.len()));
         }
         page::facts(inner, &f);
-        if let Some(o) = &series.overview {
+        if !nuvio && let Some(o) = &series.overview {
             inner.add_space(4.0);
             page::prose(inner, &clip(o, 220));
         }
@@ -1852,8 +1863,8 @@ fn series_page(
                     tr!("jf-play-episode", episode = ep.as_str())
                 };
                 if widgets::button(ui, Some(icons::PLAY), &label, Kind::Primary).clicked() {
-                    go = Some(if prefer_source_selection {
-                        Go::Details(n.clone())
+                    go = Some(if choose_source {
+                        Go::Sources(n.clone())
                     } else {
                         Go::Play(n.clone(), false)
                     });
@@ -1863,7 +1874,30 @@ fn series_page(
         });
     });
     ui.add_space(18.0);
-    if seasons.len() > 1 {
+    if nuvio {
+        if let Some(overview) = &series.overview {
+            ui.group(|ui| {
+                widgets::section_label(ui, "Synopsis");
+                page::prose(ui, overview);
+            });
+            ui.add_space(14.0);
+        }
+        if !series.cast_members.is_empty() {
+            nuvio_cast(ui, v, &series.cast_members);
+        }
+        let crew: Vec<_> = series
+            .people
+            .iter()
+            .filter(|(_, role)| matches!(role.as_str(), "Director" | "Writer" | "Producer"))
+            .map(|(name, role)| format!("{name} ({role})"))
+            .collect();
+        if !crew.is_empty() {
+            widgets::section_label(ui, tr!("jf-crew"));
+            ui.label(crew.join("  ·  "));
+            ui.add_space(14.0);
+        }
+    }
+    if !seasons.is_empty() {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
             for s in seasons {
@@ -1882,8 +1916,8 @@ fn series_page(
     for e in episodes {
         let (play, more) = episode_row(ui, v, e);
         if play {
-            go = Some(if prefer_source_selection {
-                Go::Details(e.clone())
+            go = Some(if choose_source {
+                Go::Sources(e.clone())
             } else {
                 Go::Play(e.clone(), false)
             });
