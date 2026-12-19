@@ -7,6 +7,7 @@ mod downloads;
 mod frame;
 mod input;
 mod plex;
+mod preshow;
 mod remote;
 mod seek_preview;
 mod sources;

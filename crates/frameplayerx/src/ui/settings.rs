@@ -650,23 +650,20 @@ fn playback(ui: &mut egui::Ui, v: &mut View) {
     });
     if s.pre_show.enabled {
         ui.add_space(6.0);
-        ui.label(RichText::new(tr!("settings-preshow-urls")).color(theme::TEXT_2));
-        let mut urls = s.pre_show.trailers.join("\n");
+        let mut count = f32::from(s.pre_show.max_trailers);
         if ui
-            .add(
-                egui::TextEdit::multiline(&mut urls)
-                    .desired_rows(3)
-                    .hint_text(tr!("settings-preshow-urls-hint")),
-            )
+            .add(egui::Slider::new(&mut count, 1.0..=5.0).text(tr!("settings-preshow-count")))
+            .on_hover_text(tr!("settings-preshow-count-desc"))
             .changed()
         {
-            s.pre_show.trailers = urls
-                .lines()
-                .map(str::trim)
-                .filter(|line| !line.is_empty())
-                .map(str::to_owned)
-                .collect();
+            s.pre_show.max_trailers = count.round() as u8;
         }
+        ui.label(RichText::new(tr!("settings-tmdb-key")).color(theme::TEXT_2));
+        ui.add(
+            egui::TextEdit::singleline(&mut s.tmdb_api_key)
+                .password(true)
+                .hint_text(tr!("settings-tmdb-key-hint")),
+        );
     }
     heading(ui, tr!("settings-default-format"));
     note(ui, tr!("settings-default-format-desc"));

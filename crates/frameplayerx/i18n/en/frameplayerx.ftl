@@ -37,8 +37,10 @@ settings-general = General
 settings-playback = Playback
 settings-preshow = Play a cinema pre-show
 settings-preshow-desc = Play direct trailer clips before a movie, then dim the theater for the feature.
-settings-preshow-urls = Trailer clips (one direct video URL per line)
-settings-preshow-urls-hint = https://example.com/trailer.mp4
+settings-preshow-count = Upcoming trailers
+settings-preshow-count-desc = Automatically choose theatrical releases in the next two months.
+settings-tmdb-key = TMDb API key
+settings-tmdb-key-hint = Optional; required for automatic upcoming trailers
 # Short: a tab.
 settings-video-position = Video position
 settings-picture = Picture

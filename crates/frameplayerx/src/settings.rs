@@ -110,13 +110,22 @@ pub struct HouseLights {
     pub dim_secs: f32,
 }
 
-/// Optional clips played before a movie, like a cinema pre-show. URLs must
-/// point at directly playable media (MP4/WebM/etc.); web pages are ignored.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+/// Automatically selected theatrical trailers played before a movie.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PreShow {
     pub enabled: bool,
-    pub trailers: Vec<String>,
+    /// Number of upcoming theatrical trailers to include.
+    pub max_trailers: u8,
+}
+
+impl Default for PreShow {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            max_trailers: 3,
+        }
+    }
 }
 
 impl Default for HouseLights {
@@ -171,6 +180,9 @@ pub struct Settings {
     pub house_lights: HouseLights,
     /// Direct trailer URLs to play before a movie.
     pub pre_show: PreShow,
+    /// Optional TMDb v3 key used for the automatic theatrical pre-show.
+    /// This is supplied at runtime in Settings and is never embedded in code.
+    pub tmdb_api_key: String,
     /// What is played is kept in Watch history, where it was left with it,
     /// and Home shows Continue watching. Off, nothing is kept, and videos
     /// resume only from their server's resume points.
@@ -421,6 +433,7 @@ impl Default for Settings {
             crop_bars: false,
             house_lights: HouseLights::default(),
             pre_show: PreShow::default(),
+            tmdb_api_key: String::new(),
             watch_history: true,
             resume: true,
             default_format: fp_core::format::VideoFormat::FALLBACK,
