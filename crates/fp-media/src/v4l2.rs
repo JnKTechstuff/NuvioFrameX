@@ -2482,9 +2482,19 @@ mod linux {
 
         /// REQBUFS on the OUTPUT queue for the size declared last: how many
         /// buffers it gave.
+        fn output_buffer_count(&self) -> u32 {
+            // Large NV12 frames need most of the decoder's address space for
+            // CAPTURE. Four bitstream buffers still keep packet submission
+            // pipelined while leaving room for the driver's minimum capture
+            // pool.
+            (u64::from(self.stream_size.0) * u64::from(self.stream_size.1) >= 20_000_000)
+                .then_some(4)
+                .unwrap_or(OUTPUT_BUFFERS)
+        }
+
         fn request_output(&self) -> std::io::Result<u32> {
             let mut r = RequestBuffers {
-                count: OUTPUT_BUFFERS,
+                count: self.output_buffer_count(),
                 type_: BUF_TYPE_OUTPUT_MPLANE,
                 memory: MEMORY_MMAP,
                 ..Default::default()
