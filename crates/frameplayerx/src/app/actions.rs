@@ -19,6 +19,7 @@ impl App {
                 self.open_with_preshow(req);
             }
             Action::OpenTrailer(url) => {
+                self.cinema_waiting = false;
                 log::info!("trailer preview requested: url={url}");
                 self.open_seq += 1;
                 let seq = self.open_seq;
@@ -455,6 +456,19 @@ impl App {
         }
         self.open_seq += 1;
         let seq = self.open_seq;
+        self.cinema_waiting = true;
+        self.cinema_hold = None;
+        self.ui.opening = None;
+        self.ui_visible = false;
+        self.show_browser = false;
+        self.open_hidden = true;
+        if let Some(p) = self.playback.take() {
+            self.close_video(p);
+        }
+        if let Some(h) = self.services.haptics() {
+            h.clear();
+        }
+        self.ui.invalidate();
         let settings = self.settings.clone();
         self.ui.toast("Preparing cinema pre-show…");
         self.jobs.spawn("preshow-resolve", move || {
@@ -466,13 +480,14 @@ impl App {
         });
     }
 
-    pub(super) fn trailer_resolved(&mut self, location: Option<String>) {
-        let Some(location) = location else {
+    pub(super) fn trailer_resolved(&mut self, stream: Option<preshow::Resolved>) {
+        let Some(stream) = stream else {
             self.ui.toast("Trailer could not be resolved for playback");
             return;
         };
         self.open_request(OpenRequest {
-            location,
+            location: stream.location,
+            audio_location: stream.audio_location,
             title: Some("Trailer preview".into()),
             start_at: Some(0.0),
             ..Default::default()
@@ -492,6 +507,9 @@ impl App {
         );
         if req.pre_show || count == 0 || urls.is_empty() {
             if count > 0 && !req.pre_show && urls.is_empty() {
+                self.cinema_waiting = false;
+                self.ui_visible = true;
+                self.show_browser = true;
                 self.ui.toast(
                     "No playable pre-show trailers found. Check the TMDb key and connection.",
                 );
@@ -707,6 +725,9 @@ impl App {
 
     /// Closes the video, and drops one still opening.
     pub(super) fn close_playback(&mut self) {
+        if std::mem::take(&mut self.cinema_waiting) {
+            self.open_seq += 1;
+        }
         self.cancel_folder_play_all();
         self.close_subtitle_search();
         self.reopen_tracks = false;

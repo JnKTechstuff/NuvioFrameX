@@ -886,7 +886,8 @@ impl App {
         // Woken while it opens (Menu, say), the library shows as for any
         // other open.
         let opening_hidden = self.open_hidden && !self.ui_visible && self.ui.opening.is_some();
-        let browser = (!playing && !opening_hidden) || (self.ui_visible && self.show_browser);
+        let browser = (!playing && !opening_hidden && !self.cinema_waiting)
+            || (self.ui_visible && self.show_browser);
         self.panels[MAIN].visible = browser;
         // Said where it can be acted on, on the library panel.
         if browser && let Some(notice) = self.update_notice.take() {
@@ -1365,8 +1366,9 @@ impl App {
                 .playback
                 .as_ref()
                 .is_some_and(|p| p.format.alpha_pack_scale().is_some());
-        let passthrough =
-            input.passthrough_available && ((self.settings.passthrough && flat_or_none) || keyed);
+        let passthrough = !self.cinema_waiting
+            && input.passthrough_available
+            && ((self.settings.passthrough && flat_or_none) || keyed);
         // Round a flat video your room dims as a cinema does while it plays;
         // behind a keyed or masked one it is the scene.
         let dims_room = passthrough && !keyed;
@@ -1502,6 +1504,35 @@ impl App {
             video = hold;
             showing = hold.cinema.is_some();
         }
+        if self.cinema_waiting && self.playback.is_none() {
+            let room = playback::room_for(self.settings.environment())
+                .or_else(|| {
+                    fp_render::CinemaRoom::Classic
+                        .is_available()
+                        .then_some(fp_render::CinemaRoom::Classic)
+                })
+                .or_else(|| {
+                    fp_render::CinemaRoom::Luxe
+                        .is_available()
+                        .then_some(fp_render::CinemaRoom::Luxe)
+                });
+            if let Some(room) = room {
+                renderer.load_cinema(room);
+                let seat = room.seat_at(self.settings.cinema_row(), self.settings.cinema_seat());
+                let pose = room.pose(player, seat);
+                video.aurora = None;
+                video.settings = self.settings.default_view;
+                video.cinema = Some(CinemaParams {
+                    room,
+                    pose,
+                    lights: self.cinema.lights,
+                    lights_down: self.settings.house_lights.playing,
+                    curvature: room.curvature(self.settings.cinema_curvature()),
+                });
+                video.screen_pose = pose * Mat4::from_translation(room.screen_centre());
+                showing = true;
+            }
+        }
         if !showing {
             self.cinema = Cinema::default();
         }
@@ -1518,7 +1549,7 @@ impl App {
         }
         if let Some(p) = &self.playback {
             self.cinema_hold = p.request.pre_show.then_some(video);
-        } else if self.ui.opening.is_none() {
+        } else if self.ui.opening.is_none() && !self.cinema_waiting {
             self.cinema_hold = None;
         }
         self.paint_cinema_card(renderer, input.time, video);

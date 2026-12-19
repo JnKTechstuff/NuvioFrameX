@@ -20,10 +20,10 @@ pub(crate) struct Clip {
     pub theme: bool,
 }
 
-struct Resolved {
-    location: String,
-    audio_location: Option<String>,
-    duration: Option<f64>,
+pub(crate) struct Resolved {
+    pub location: String,
+    pub audio_location: Option<String>,
+    pub duration: Option<f64>,
 }
 
 fn random_u64() -> u64 {
@@ -163,7 +163,7 @@ fn movie_rating(http: &HttpClient, key: &str, id: u64) -> Option<String> {
 }
 
 /// Resolve a YouTube watch URL or id to a directly playable stream.
-pub(crate) fn resolve_url(url: &str) -> Option<String> {
+pub(crate) fn resolve_url(url: &str) -> Option<Resolved> {
     let id = url
         .split("v=")
         .nth(1)
@@ -175,7 +175,13 @@ pub(crate) fn resolve_url(url: &str) -> Option<String> {
         .filter(|id| !id.is_empty())?;
     log::debug!("YouTube URL parse: input={url}, video_id={id}");
     let http = HttpClient::new(HttpOptions::default(), None);
-    let resolved = resolve_youtube(&http, id);
+    let resolved = ytdlp_resolve(id, false, true).or_else(|| {
+        resolve_youtube(&http, id).map(|location| Resolved {
+            location,
+            audio_location: None,
+            duration: None,
+        })
+    });
     if resolved.is_none() {
         log::warn!("YouTube trailer could not be resolved: id={id} url={url}");
     }
@@ -401,9 +407,9 @@ fn ytdlp_resolve(id: &str, trailer: bool, high_quality: bool) -> Option<Resolved
         "res,fps,br",
         "--format",
         if high_quality {
-            "bestvideo[height=2160]+bestaudio/bestvideo[width=3840]+bestaudio/bestvideo+bestaudio/best"
+            "bestvideo[protocol=https][height=2160]+bestaudio[protocol=https]/bestvideo[protocol=https][width=3840]+bestaudio[protocol=https]/bestvideo[protocol=https]+bestaudio[protocol=https]/best[protocol=https]"
         } else {
-            "best[ext=mp4][vcodec!=none][acodec!=none]/best[vcodec!=none][acodec!=none]"
+            "best[protocol=https][ext=mp4][vcodec!=none][acodec!=none]/best[protocol=https][vcodec!=none][acodec!=none]"
         },
     ]);
     if has_qjs {
@@ -465,12 +471,12 @@ fn ytdlp_resolve(id: &str, trailer: bool, high_quality: bool) -> Option<Resolved
         })
     });
     let url = video.unwrap_or(&json).get("url")?.as_str()?;
-    if !url.starts_with("https://") {
+    if !direct_media_url(url) {
         return None;
     }
     let audio_location = if let Some(audio) = audio {
         let url = audio.get("url")?.as_str()?;
-        if !url.starts_with("https://") {
+        if !direct_media_url(url) {
             return None;
         }
         Some(url.to_owned())
@@ -489,6 +495,16 @@ fn ytdlp_resolve(id: &str, trailer: bool, high_quality: bool) -> Option<Resolved
             .and_then(Value::as_f64)
             .filter(|d| *d > 0.0),
     })
+}
+
+fn direct_media_url(url: &str) -> bool {
+    url.starts_with("https://")
+        && !url
+            .split(['?', '#'])
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .ends_with(".m3u8")
 }
 
 fn is_feature_trailer(json: &Value) -> bool {
@@ -553,7 +569,7 @@ fn playable_stream(json: &Value) -> Option<String> {
                 .filter_map(|format| {
                     let mime = format.get("mimeType")?.as_str()?;
                     let url = format.get("url")?.as_str()?;
-                    if !mime.starts_with("video/mp4") {
+                    if !mime.starts_with("video/mp4") || !direct_media_url(url) {
                         return None;
                     }
                     let height = format.get("height").and_then(Value::as_u64).unwrap_or(0);
@@ -571,23 +587,24 @@ fn playable_stream(json: &Value) -> Option<String> {
     } else {
         log::debug!("YouTube has no progressive MP4 formats");
     }
-    best.or_else(|| {
-        // If YouTube does not expose a muxed MP4, retain the adaptive HLS
-        // playlist as a fallback; the player can still negotiate a playable
-        // stream rather than failing the entire pre-show.
-        json.pointer("/streamingData/hlsManifestUrl")
-            .and_then(Value::as_str)
-            .map(|url| {
-                log::debug!("YouTube resolved HLS manifest");
-                url.to_owned()
-            })
-    })
+    best
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn rejects_manifests_as_direct_media() {
+        assert!(direct_media_url(
+            "https://example.com/videoplayback?itag=137"
+        ));
+        assert!(!direct_media_url(
+            "https://example.com/index.m3u8?token=abc"
+        ));
+        assert!(!direct_media_url("https://example.com/INDEX.M3U8"));
+    }
 
     #[test]
     fn rejects_shorts_and_live_video() {

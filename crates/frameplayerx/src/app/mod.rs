@@ -243,6 +243,7 @@ pub struct App {
     subs: Panel,
     cinema_card: Panel,
     cinema_intro: Option<Instant>,
+    cinema_waiting: bool,
     cinema_hold: Option<VideoParams>,
     cinema_card_painted: Option<String>,
     /// Beside each of [`SCROLLED`], in that order.
@@ -517,6 +518,7 @@ impl App {
             subs,
             cinema_card,
             cinema_intro: None,
+            cinema_waiting: false,
             cinema_hold: None,
             cinema_card_painted: None,
             scroll_strips,

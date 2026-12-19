@@ -9,7 +9,7 @@ type PlexLink = Option<(
 
 pub(super) enum Job {
     Opened(u64, Box<Result<Opened, String>>),
-    TrailerResolved(u64, Option<String>),
+    TrailerResolved(u64, Option<preshow::Resolved>),
     PreshowResolved(u64, Box<OpenRequest>, Vec<preshow::Clip>),
     TmdbVerified(String, Result<(), String>),
     Listed {
@@ -874,9 +874,11 @@ impl App {
         match r {
             // Its source was locked while it opened.
             Ok(o) if self.locked_source_of(&o.playback.request).is_some() => {
+                self.cinema_waiting = false;
                 o.playback.close(&self.services.library);
             }
             Ok(o) => {
+                self.cinema_waiting = false;
                 if retried && o.playback.player.stats().hardware {
                     self.ui.toast(tr!("toast-decoder-started"));
                 }
@@ -916,6 +918,19 @@ impl App {
             }
             Err(e) => {
                 log::warn!("open failed: {e}");
+                if (self.cinema_waiting || self.cinema_hold.is_some())
+                    && self
+                        .queue
+                        .items
+                        .get(self.queue.pos)
+                        .is_some_and(|r| r.pre_show)
+                    && let Some(next) = self.queue.up_next(true, false)
+                {
+                    log::warn!("Skipping unavailable cinema preview");
+                    self.play_queued(next);
+                    return;
+                }
+                self.cinema_waiting = false;
                 self.ui.open_error = Some(e);
             }
         }
@@ -1267,6 +1282,9 @@ impl App {
 
     pub(super) fn open_request(&mut self, mut req: OpenRequest) {
         if !req.pre_show && !req.cinema_reveal {
+            self.cinema_waiting = false;
+        }
+        if !req.pre_show && !req.cinema_reveal {
             self.cinema_hold = None;
         }
         // A file on a card goes by the card's ID, as the library has it.
@@ -1286,7 +1304,9 @@ impl App {
         // A second Next while the first video still opens keeps the controls
         // hidden too.
         self.open_hidden = !self.ui_visible
-            && (self.playback.is_some() || (self.open_hidden && self.ui.opening.is_some()));
+            && (self.playback.is_some()
+                || self.cinema_waiting
+                || (self.open_hidden && self.ui.opening.is_some()));
         // Close the current video first: it holds a hardware decoder session,
         // and with Steam holding others the new video could not get one, fell
         // back to software and stuttered ("Hardware decoder busy"). It
@@ -1321,6 +1341,10 @@ impl App {
             return;
         }
         let title = self.ui.opening.take().unwrap_or_default();
+        if std::mem::take(&mut self.cinema_waiting) {
+            self.ui_visible = true;
+            self.show_browser = true;
+        }
         log::warn!("gave up opening {title} after {} s", OPEN_TIMEOUT.as_secs());
         self.open_seq += 1;
         let seconds = OPEN_TIMEOUT.as_secs();

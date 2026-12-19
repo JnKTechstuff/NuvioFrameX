@@ -34,7 +34,9 @@ impl App {
     ) {
         let mut opacity = 0.0_f32;
         let mut rating = None;
-        if self.playback.is_none() && self.ui.opening.is_some() && self.cinema_hold.is_some() {
+        if self.cinema_waiting
+            || (self.playback.is_none() && self.ui.opening.is_some() && self.cinema_hold.is_some())
+        {
             opacity = 1.0;
         } else if let Some(p) = &self.playback {
             if let Some(start) = self.cinema_intro {
