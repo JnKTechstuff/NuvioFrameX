@@ -828,12 +828,12 @@ mod tests {
         assert_eq!(s.room_dim, 1.0);
         assert_eq!(s.house_lights.playing, 1.0);
         assert_eq!(s.house_lights.dim_secs, *HOUSE_LIGHTS_DIM_SECS.start());
-        // Saved before they existed: as the room was lit then.
+        // New installs default to fully dimmed cinema lighting.
         std::fs::write(&path, "{}").unwrap();
         let s = Settings::load(&path);
         assert_eq!(
             (s.house_lights.playing, s.house_lights.dim_secs),
-            (1.0, 1.4)
+            (0.0, 1.4)
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

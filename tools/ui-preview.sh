@@ -422,26 +422,11 @@ panel main local-hover
 point main 0.12 0.63
 frames 8
 panel main local-hover-title
-# The keyboard, from the search field.
+# Focus a search field. The Steam Frame system keyboard is outside the app
+# preview, so there is no custom keyboard panel to capture here.
 point main 0.12 0.32
 click
 frames 8
-panel keyboard keyboard
-# Its symbols page (the #+= key), then back to letters.
-point keyboard 0.195 0.80
-click
-frames 8
-panel keyboard keyboard-symbols
-click
-frames 3
-# Another language's, and one that offers characters for what is typed.
-keyboard fr
-panel keyboard keyboard-french
-keyboard zh-CN ni_hao 你好 你 拟 尼 呢 泥 妳 妮
-panel keyboard keyboard-suggestions
-keyboard en
-button secondary
-frames 3
 # The player.
 open $home/Videos/Sunset Beach Walk.mp4
 wait-playing
