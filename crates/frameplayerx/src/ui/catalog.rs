@@ -2068,103 +2068,107 @@ fn details(
         .clone()
         .or_else(|| item.landscape.clone())
         .or_else(|| item.poster.clone());
-    page::banner(ui, v.thumbs, key.as_deref(), BANNER, |inner| {
-        inner.add_space(14.0);
-        if let (Some(series), Some(ep)) = (&item.series_name, item.episode_label()) {
-            widgets::section_label(inner, &format!("{series} · {ep}"));
-        }
-        let room = inner.available_width();
-        widgets::title_line(
-            inner,
-            &item.name,
-            theme::font(Weight::Bold, 40.0),
-            Color32::WHITE,
-            room,
-        );
-        page::facts(inner, &item_facts(item));
-        inner.add_space(16.0);
-        inner.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 12.0;
-            let resume = item.position > 1.0;
-            let label = if resume {
-                tr!("jf-resume-from", time = fmt_time(item.position))
-            } else {
-                tr!("player-play").to_string()
-            };
-            if widgets::button(ui, Some(icons::PLAY), &label, Kind::Primary).clicked() {
-                go = Some(if select_source {
-                    Go::Sources(item.clone())
-                } else {
-                    Go::Play(item.clone(), false)
-                });
+    if nuvio {
+        go = nuvio_details_hero(ui, v, item, caps, select_source, key.as_deref());
+    } else {
+        page::banner(ui, v.thumbs, key.as_deref(), BANNER, |inner| {
+            inner.add_space(14.0);
+            if let (Some(series), Some(ep)) = (&item.series_name, item.episode_label()) {
+                widgets::section_label(inner, &format!("{series} · {ep}"));
             }
-            if resume
-                && widgets::button(
-                    ui,
-                    Some(icons::ARROW_COUNTER_CLOCKWISE),
-                    tr!("jf-start-over"),
-                    Kind::Secondary,
-                )
-                .clicked()
-            {
-                go = Some(if select_source {
-                    Go::Sources(item.clone())
-                } else {
-                    Go::Play(item.clone(), true)
-                });
-            }
-        });
-        if matches!(
-            item.kind,
-            CatalogKind::Movie
-                | CatalogKind::Episode
-                | CatalogKind::Video
-                | CatalogKind::MusicVideo
-        ) {
-            inner.add_space(8.0);
+            let room = inner.available_width();
+            widgets::title_line(
+                inner,
+                &item.name,
+                theme::font(Weight::Bold, 40.0),
+                Color32::WHITE,
+                room,
+            );
+            page::facts(inner, &item_facts(item));
+            inner.add_space(16.0);
             inner.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 12.0;
-                let button = |ui: &mut egui::Ui, icon, label| {
-                    widgets::button(ui, Some(icon), label, Kind::Secondary).clicked()
+                let resume = item.position > 1.0;
+                let label = if resume {
+                    tr!("jf-resume-from", time = fmt_time(item.position))
+                } else {
+                    tr!("player-play").to_string()
                 };
-                if button(ui, icons::SKIP_FORWARD, tr!("jf-play-next")) {
-                    go = Some(Go::Queue(item.clone(), true));
+                if widgets::button(ui, Some(icons::PLAY), &label, Kind::Primary).clicked() {
+                    go = Some(if select_source {
+                        Go::Sources(item.clone())
+                    } else {
+                        Go::Play(item.clone(), false)
+                    });
                 }
-                if button(ui, icons::QUEUE, tr!("jf-add-to-queue")) {
-                    go = Some(Go::Queue(item.clone(), false));
-                }
-                if button(ui, icons::PLAYLIST, tr!("jf-add-to-playlist")) {
-                    go = Some(Go::AddToPlaylist(item.clone()));
-                }
-                let parts = super::downloads::Parts {
-                    state: v.state,
-                    services: v.services,
-                    actions: v.actions,
-                };
-                super::downloads::button(ui, parts, &request(source, item, false), &item.name);
-                if item.can_delete && super::delete_button(ui, v.state, &item.location) {
-                    go = Some(Go::Delete(item.clone()));
+                if resume
+                    && widgets::button(
+                        ui,
+                        Some(icons::ARROW_COUNTER_CLOCKWISE),
+                        tr!("jf-start-over"),
+                        Kind::Secondary,
+                    )
+                    .clicked()
+                {
+                    go = Some(if select_source {
+                        Go::Sources(item.clone())
+                    } else {
+                        Go::Play(item.clone(), true)
+                    });
                 }
             });
-        }
-        inner.add_space(8.0);
-        inner.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            go = go.take().or(mark_chips(ui, item, caps));
-            if item.kind == CatalogKind::Episode
-                && let Some(id) = &item.series_id
-                && widgets::chip_icon(ui, Some(icons::MONITOR_PLAY), tr!("jf-series"), false)
-                    .clicked()
-            {
-                go = Some(Go::Open(CatalogItem {
-                    id: id.clone(),
-                    name: item.series_name.clone().unwrap_or_default(),
-                    kind: CatalogKind::Series,
-                    ..CatalogItem::default()
-                }));
+            if matches!(
+                item.kind,
+                CatalogKind::Movie
+                    | CatalogKind::Episode
+                    | CatalogKind::Video
+                    | CatalogKind::MusicVideo
+            ) {
+                inner.add_space(8.0);
+                inner.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 12.0;
+                    let button = |ui: &mut egui::Ui, icon, label| {
+                        widgets::button(ui, Some(icon), label, Kind::Secondary).clicked()
+                    };
+                    if button(ui, icons::SKIP_FORWARD, tr!("jf-play-next")) {
+                        go = Some(Go::Queue(item.clone(), true));
+                    }
+                    if button(ui, icons::QUEUE, tr!("jf-add-to-queue")) {
+                        go = Some(Go::Queue(item.clone(), false));
+                    }
+                    if button(ui, icons::PLAYLIST, tr!("jf-add-to-playlist")) {
+                        go = Some(Go::AddToPlaylist(item.clone()));
+                    }
+                    let parts = super::downloads::Parts {
+                        state: v.state,
+                        services: v.services,
+                        actions: v.actions,
+                    };
+                    super::downloads::button(ui, parts, &request(source, item, false), &item.name);
+                    if item.can_delete && super::delete_button(ui, v.state, &item.location) {
+                        go = Some(Go::Delete(item.clone()));
+                    }
+                });
             }
+            inner.add_space(8.0);
+            inner.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                go = go.take().or(mark_chips(ui, item, caps));
+                if item.kind == CatalogKind::Episode
+                    && let Some(id) = &item.series_id
+                    && widgets::chip_icon(ui, Some(icons::MONITOR_PLAY), tr!("jf-series"), false)
+                        .clicked()
+                {
+                    go = Some(Go::Open(CatalogItem {
+                        id: id.clone(),
+                        name: item.series_name.clone().unwrap_or_default(),
+                        kind: CatalogKind::Series,
+                        ..CatalogItem::default()
+                    }));
+                }
+            });
         });
-    });
+    }
     ui.add_space(20.0);
     ui.set_max_width(1100.0);
     if !nuvio && item.versions.len() > 1 {
@@ -2174,12 +2178,27 @@ fn details(
         }
         ui.add_space(14.0);
     }
-    if let Some(o) = &item.overview {
+    if nuvio {
+        ui.columns(2, |columns| {
+            columns[0].group(|ui| {
+                widgets::section_label(ui, "Synopsis");
+                if let Some(overview) = &item.overview {
+                    page::prose(ui, overview);
+                }
+            });
+            columns[1].group(|ui| {
+                widgets::section_label(ui, "Ratings");
+                if let Some(rating) = item.community_rating {
+                    ui.label(format!("IMDb  {rating:.1} / 10"));
+                }
+                if let Some(rating) = &item.official_rating {
+                    ui.label(format!("Age rating  {rating}"));
+                }
+            });
+        });
+        ui.add_space(18.0);
+    } else if let Some(o) = &item.overview {
         page::prose(ui, o);
-        ui.add_space(14.0);
-    }
-    if let Some(url) = &item.trailer_url {
-        ui.hyperlink_to("Watch trailer in browser", url);
         ui.add_space(14.0);
     }
     let line = |ui: &mut egui::Ui, label: &str, text: String| {
@@ -2244,13 +2263,65 @@ fn details(
     go
 }
 
+fn nuvio_details_hero(
+    ui: &mut egui::Ui,
+    v: &mut View,
+    item: &CatalogItem,
+    caps: CatalogCapabilities,
+    select_source: bool,
+    art: Option<&str>,
+) -> Option<Go> {
+    let mut go = None;
+    let image_width = (ui.available_width() * 0.42).clamp(280.0, 600.0);
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(
+            Vec2::new(image_width, image_width * 9.0 / 16.0),
+            Sense::hover(),
+        );
+        page::picture(ui, v.thumbs, art, rect, 16, icons::FILM_STRIP);
+        ui.add_space(22.0);
+        ui.vertical(|ui| {
+            if let (Some(series), Some(ep)) = (&item.series_name, item.episode_label()) {
+                widgets::section_label(ui, &format!("{series} · {ep}"));
+            }
+            let room = ui.available_width();
+            widgets::title_line(
+                ui,
+                &item.name,
+                theme::font(Weight::Bold, 40.0),
+                Color32::WHITE,
+                room,
+            );
+            page::facts(ui, &item_facts(item));
+            ui.add_space(20.0);
+            ui.horizontal_wrapped(|ui| {
+                if widgets::button(ui, Some(icons::PLAY), tr!("player-play"), Kind::Primary)
+                    .clicked()
+                {
+                    go = Some(if select_source {
+                        Go::Sources(item.clone())
+                    } else {
+                        Go::Play(item.clone(), false)
+                    });
+                }
+                if let Some(url) = &item.trailer_url {
+                    ui.hyperlink_to("Trailer", url);
+                }
+                go = go.take().or(mark_chips(ui, item, caps));
+            });
+        });
+    });
+    go
+}
+
 fn source_choices(ui: &mut egui::Ui, item: &CatalogItem, loading: bool) -> Option<Go> {
+    let room = ui.available_width();
     widgets::title_line(
         ui,
         &item.name,
         theme::font(Weight::Bold, 36.0),
         Color32::WHITE,
-        ui.available_width(),
+        room,
     );
     ui.add_space(12.0);
     widgets::section_label(ui, "Choose a source");
