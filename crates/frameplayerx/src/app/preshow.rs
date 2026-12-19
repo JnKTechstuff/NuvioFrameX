@@ -20,12 +20,6 @@ struct CachedTrailers {
 
 static CACHE: OnceLock<Mutex<Option<CachedTrailers>>> = OnceLock::new();
 
-/// Finds a few upcoming US theatrical trailers and resolves them to media
-/// playlists/URLs. Nothing is downloaded; the player reads the returned URL.
-pub(crate) fn trailers(settings: &Settings) -> Vec<String> {
-    trailers_with_count(settings, settings.pre_show.max_trailers)
-}
-
 pub(crate) fn trailers_with_count(settings: &Settings, count: u8) -> Vec<String> {
     let key = settings.tmdb_api_key.trim();
     if key.is_empty() || count == 0 {

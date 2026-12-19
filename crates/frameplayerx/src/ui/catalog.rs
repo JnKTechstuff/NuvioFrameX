@@ -2268,12 +2268,11 @@ fn details(
                             }
                         });
                 }
-                if let Some(url) = &item.trailer_url {
-                    if widgets::button(ui, Some(icons::PLAY), "Trailer preview", Kind::Secondary)
+                if let Some(url) = &item.trailer_url
+                    && widgets::button(ui, Some(icons::PLAY), "Trailer preview", Kind::Secondary)
                         .clicked()
-                    {
-                        go = Some(Go::Trailer(url.clone()));
-                    }
+                {
+                    go = Some(Go::Trailer(url.clone()));
                 }
                 if resume
                     && widgets::button(
@@ -2561,12 +2560,11 @@ fn nuvio_details_hero(
                             }
                         });
                 }
-                if let Some(url) = &item.trailer_url {
-                    if widgets::button(ui, Some(icons::PLAY), "Trailer preview", Kind::Secondary)
+                if let Some(url) = &item.trailer_url
+                    && widgets::button(ui, Some(icons::PLAY), "Trailer preview", Kind::Secondary)
                         .clicked()
-                    {
-                        go = Some(Go::Trailer(url.clone()));
-                    }
+                {
+                    go = Some(Go::Trailer(url.clone()));
                 }
                 go = go.take().or(mark_chips(ui, item, caps));
             });

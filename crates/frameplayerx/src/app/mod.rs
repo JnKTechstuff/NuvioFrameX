@@ -13,6 +13,7 @@ mod seek_preview;
 mod sources;
 mod subtitle_search;
 mod tasks;
+#[allow(dead_code)]
 mod typing;
 
 use frame::{escape, key};
@@ -270,8 +271,10 @@ pub struct App {
     evdev: Option<crate::evdev::EvdevReader>,
     injected_km: Vec<crate::evdev::KmEvent>,
     /// Composes Chinese or Japanese typed on the on-screen keyboard.
+    #[allow(dead_code)]
     ime: Option<crate::ime::Ime>,
     /// One that couldn't start: its keyboard is the English one from then on.
+    #[allow(dead_code)]
     ime_failed: Option<crate::ime::Method>,
     mouse: crate::mouse::MousePointer,
     km_controls: crate::mouse::KmControls,

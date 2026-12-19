@@ -12,7 +12,9 @@ pub mod errors;
 pub mod feeds;
 pub mod folders;
 pub mod icons;
+#[allow(dead_code)]
 pub mod keyboard;
+#[allow(dead_code)]
 pub mod keyboard_layouts;
 pub mod km_settings;
 pub mod library;
@@ -1154,6 +1156,7 @@ pub struct UiState {
     pub scrub: Option<f64>,
     /// The volume before muting from the control bar.
     pub unmute_volume: Option<f32>,
+    #[allow(dead_code)]
     pub keyboard: keyboard::Keyboard,
     /// Show keyboard was pressed while a keyboard with letter keys is
     /// connected: the floating keyboard shows anyway, until no text field

@@ -138,6 +138,7 @@ impl App {
     /// The floating keyboard shows under a text field being typed in, unless
     /// a keyboard with letter keys is connected to type with and Show
     /// keyboard, in its place, wasn't pressed.
+    #[allow(dead_code)]
     pub(super) fn floating_keyboard_wanted(&self) -> bool {
         // Steam Frame owns the on-screen keyboard.  Do not render a second
         // app keyboard over it; this also preserves the system clipboard and
