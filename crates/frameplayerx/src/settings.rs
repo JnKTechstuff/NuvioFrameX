@@ -186,6 +186,8 @@ pub struct Settings {
     /// A flat video's black bars are cropped off its screen.
     pub crop_bars: bool,
     pub house_lights: HouseLights,
+    /// Headphone virtual surround in cinema rooms and previews.
+    pub cinema_surround: bool,
     /// Direct trailer URLs to play before a movie.
     pub pre_show: PreShow,
     /// Optional TMDb v3 key used for the automatic theatrical pre-show.
@@ -441,6 +443,7 @@ impl Default for Settings {
             screen_glow: ScreenGlow::default(),
             crop_bars: false,
             house_lights: HouseLights::default(),
+            cinema_surround: true,
             pre_show: PreShow::default(),
             tmdb_api_key: String::new(),
             watch_history: true,

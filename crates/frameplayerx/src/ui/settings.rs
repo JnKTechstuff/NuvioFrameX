@@ -882,6 +882,11 @@ fn sound(ui: &mut egui::Ui, v: &mut View) {
             "",
             2,
         );
+        r.switch(
+            "Cinema virtual surround",
+            Some("Head-tracked virtual speakers for stereo, 5.1 and 7.1 sound in cinema rooms and previews. Use headphones with other surround effects disabled."),
+            &mut s.cinema_surround,
+        );
         r.row(
             tr!("settings-audio-device"),
             Some(tr!("settings-audio-device-desc")),
