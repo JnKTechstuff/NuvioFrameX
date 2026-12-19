@@ -1,8 +1,13 @@
 name: ci
 
+run-name: >-
+  ${{ github.event_name == 'pull_request' && format('PR: {0}', github.event.pull_request.title)
+      || github.event_name == 'workflow_dispatch' && 'Manual build'
+      || format('Build: {0}', github.event.head_commit.message) }}
+
 on:
   push:
-    branches: [main]
+    branches: [main, codex/cinema-features]
     tags: ['v*']
   pull_request:
   # Run from the Actions tab: on main it publishes a stable release, on any
@@ -238,6 +243,7 @@ jobs:
         env:
           LD_LIBRARY_PATH: ${{ github.workspace }}/third_party/ffmpeg/x86_64/lib
           VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
+          UI_PREVIEW_FEATURES_ONLY: 1
         run: tools/ui-preview.sh ui-preview
       - uses: actions/upload-artifact@v7
         if: always()
@@ -392,6 +398,7 @@ jobs:
   release:
     if: >-
       !cancelled()
+      && github.repository == 'remotesojourner/frameplayerx'
       && needs.version.outputs.is_release == 'true'
       && needs.check.result == 'success'
       && needs.installer-cache.result == 'success'

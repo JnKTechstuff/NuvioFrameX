@@ -628,4 +628,13 @@ cargo build -p frameplayerx
 HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/.local/share" \
   XDG_CACHE_HOME="$home/.cache" \
   "${CARGO_TARGET_DIR:-target}/debug/frameplayerx" --preview "$out" --script "$script" --size 1400
+if [ "${UI_PREVIEW_FEATURES_ONLY:-0}" = 1 ]; then
+  # Publish only captures for fork-specific Nuvio and cinema features.
+  for shot in "$out"/*.png; do
+    case "$(basename "$shot")" in
+      details.png|sources.png|cinema-playing.png|cinema-paused.png|cinema-curved.png|cinema-aisle.png|cinema-rear.png|cinema-classic.png) ;;
+      *) rm -f "$shot" ;;
+    esac
+  done
+fi
 ls -l "$out"
