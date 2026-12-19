@@ -35,6 +35,10 @@ nav-settings = Settings
 settings-general = General
 # Short: a tab.
 settings-playback = Playback
+settings-preshow = Play a cinema pre-show
+settings-preshow-desc = Play direct trailer clips before a movie, then dim the theater for the feature.
+settings-preshow-urls = Trailer clips (one direct video URL per line)
+settings-preshow-urls-hint = https://example.com/trailer.mp4
 # Short: a tab.
 settings-video-position = Video position
 settings-picture = Picture
@@ -499,6 +503,7 @@ adjust-screen = Screen
 # Short: a slider's name. Which row of the cinema you sit in.
 adjust-row = Row
 adjust-row-desc = Row 1 is the front row, { $rows } the back row.
+adjust-row-layout = Choose your seat row
 adjust-cinema-curvature-desc = 0 is flat. At 1 the screen's edges come 0.8 m towards you.
 adjust-distance = Distance
 adjust-width = Width

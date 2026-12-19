@@ -50,6 +50,8 @@ pub struct OpenRequest {
     pub picked: fp_library::PickedTracks,
     /// Keep the current pause state while changing quality or server tracks.
     pub paused: bool,
+    /// Internal marker for clips in the automatic cinema pre-show queue.
+    pub pre_show: bool,
 }
 
 /// How far a track can be moved either way, in milliseconds.

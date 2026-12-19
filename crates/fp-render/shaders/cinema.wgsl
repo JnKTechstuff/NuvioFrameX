@@ -1,5 +1,4 @@
-// A cinema room's meshes with their textures, darkened as the house lights go
-// down.
+// A cinema room's meshes with textured materials and dynamic house lighting.
 
 struct PushConstants {
     view_proj_model: mat4x4<f32>,
@@ -30,6 +29,9 @@ struct VsOut {
     @location(1) shade: vec2<f32>,
     // The pattern, then bit 6 for plain white.
     @location(2) @interpolate(flat) pattern: u32,
+    // Room-space position, used for the cinema's dynamic light falloff.
+    @location(3) world_pos: vec3<f32>,
+    @location(4) @interpolate(flat) light_flags: u32,
 };
 
 // `packed` is cinema_mesh::Vertex's flags, strength and tile; `place` is
@@ -58,22 +60,15 @@ fn vs_main(
     }
     var out: VsOut;
     out.pos = pc.view_proj_model * vec4<f32>(pos, 1.0);
+    out.world_pos = pos;
+    out.light_flags = flags;
     // The pattern lies across the axis the face mostly faces, in the mesh's
     // own metres.
     let axis = (flags >> 3u) & 3u;
     let across = select(select(local.xy, local.xz, axis == 1u), local.yz, axis == 0u);
     out.uv = vec4<f32>(uv, across * (100.0 / max(f32(packed.z), 1.0)));
     out.pattern = ((flags >> 1u) & 3u) | (flags & 64u);
-    // With the lights down, the screen's light still reaches what is low and
-    // near it. Step lights and the exit signs at the back stay lit; lights by
-    // the screen go out. All of it keeps only lights_down of that.
-    let sc = pc.screen;
-    let spill = (1.0 - smoothstep(sc.x - 0.39 * sc.w, sc.x + 0.53 * sc.w, pos.y))
-        * (1.0 - smoothstep(sc.y + 0.18 * sc.z, sc.y + 1.43 * sc.z, pos.z));
-    let glow = f32(flags & 1u) * mix(pc.lights_down, 1.0, pc.lights);
-    let dimmed = pc.lights_down * select(0.042 + 0.041 * spill, 0.0, (flags & 32u) != 0u);
-    let exposure = max(mix(dimmed, 0.95, pc.lights), 0.95 * glow);
-    out.shade = vec2<f32>(exposure, f32(packed.y) / 255.0);
+    out.shade = vec2<f32>(0.0, f32(packed.y) / 255.0);
     return out;
 }
 
@@ -86,5 +81,30 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let pick = select(vec4<f32>(0.0), vec4<f32>(1.0),
         vec4<u32>(0u, 1u, 2u, 3u) == vec4<u32>(in.pattern & 3u));
     let grain = max(1.0 + 2.0 * in.shade.y * dot(patterns, pick), 0.0);
-    return vec4<f32>(base * grain * in.shade.x, 1.0);
+    // The screen is an actual light source in the room. The atlas still
+    // supplies material colour and baked detail, while these terms provide
+    // directional falloff as the house lights change.
+    let sc = pc.screen;
+    let pos = in.world_pos;
+    let spill = (1.0 - smoothstep(sc.x - 0.39 * sc.w, sc.x + 0.53 * sc.w, pos.y))
+        * (1.0 - smoothstep(sc.y + 0.18 * sc.z, sc.y + 1.43 * sc.z, pos.z));
+    let normal = normalize(cross(dpdx(pos), dpdy(pos)));
+    let screen_pos = vec3<f32>(pc.screen_x, sc.x, sc.y);
+    let screen_to_surface = normalize(pos - screen_pos);
+    let screen_facing = abs(dot(normal, screen_to_surface));
+    let screen_distance = distance(pos, screen_pos);
+    let screen_falloff = 1.0 / (1.0 + 0.035 * screen_distance * screen_distance);
+    let screen_light = screen_facing * screen_falloff;
+    let ceiling_pos = vec3<f32>(0.0, sc.x + 3.5, sc.y * 0.45);
+    let ceiling_to_surface = normalize(pos - ceiling_pos);
+    let ceiling_facing = abs(dot(normal, ceiling_to_surface));
+    let ceiling_distance = distance(pos, ceiling_pos);
+    let ceiling_light = ceiling_facing / (1.0 + 0.02 * ceiling_distance * ceiling_distance);
+    let house = mix(pc.lights_down, 1.0, pc.lights);
+    let glow = f32(in.light_flags & 1u) * house;
+    let exit_light = pc.lights_down * select(0.02 + 0.035 * spill, 0.0, (in.light_flags & 32u) != 0u);
+    let ambient = 0.025 + 0.12 * house;
+    let direct = house * (0.75 * screen_light + 0.35 * ceiling_light);
+    let exposure = max(ambient + direct + exit_light, 0.08 + 0.82 * glow);
+    return vec4<f32>(base * grain * exposure, 1.0);
 }

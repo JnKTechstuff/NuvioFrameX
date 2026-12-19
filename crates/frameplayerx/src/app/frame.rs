@@ -529,10 +529,11 @@ impl App {
         {
             if self.settings.loop_video {
                 self.play_again();
-            } else if let Some(i) = self
-                .queue
-                .up_next(self.settings.autoplay, self.settings.loop_playlist)
-            {
+            } else if let Some(i) = self.queue.up_next(
+                self.settings.autoplay
+                    || self.playback.as_ref().is_some_and(|p| p.request.pre_show),
+                self.settings.loop_playlist,
+            ) {
                 self.play_queued(i);
             }
         }

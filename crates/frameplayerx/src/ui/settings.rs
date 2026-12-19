@@ -642,7 +642,32 @@ fn playback(ui: &mut egui::Ui, v: &mut View) {
             Some(tr!("settings-seek-previews-live-desc")),
             &mut s.seek_previews,
         );
+        r.switch(
+            tr!("settings-preshow"),
+            Some(tr!("settings-preshow-desc")),
+            &mut s.pre_show.enabled,
+        );
     });
+    if s.pre_show.enabled {
+        ui.add_space(6.0);
+        ui.label(RichText::new(tr!("settings-preshow-urls")).color(theme::TEXT_2));
+        let mut urls = s.pre_show.trailers.join("\n");
+        if ui
+            .add(
+                egui::TextEdit::multiline(&mut urls)
+                    .desired_rows(3)
+                    .hint_text(tr!("settings-preshow-urls-hint")),
+            )
+            .changed()
+        {
+            s.pre_show.trailers = urls
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .map(str::to_owned)
+                .collect();
+        }
+    }
     heading(ui, tr!("settings-default-format"));
     note(ui, tr!("settings-default-format-desc"));
     ui.add_space(6.0);

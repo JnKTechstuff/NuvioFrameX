@@ -9,8 +9,7 @@ impl App {
             // Up next is this video alone.
             Action::Open(req) => {
                 self.cancel_folder_play_all();
-                self.queue.set(vec![req.clone()], 0);
-                self.open_request(req);
+                self.open_with_preshow(req);
             }
             Action::PlayAll(list, pos) => self.play_all(list, pos),
             Action::FolderPlayAll {
@@ -408,6 +407,46 @@ impl App {
     /// The open video's player.
     pub(super) fn player(&self) -> Option<&fp_media::Player> {
         self.playback.as_ref().map(|p| &p.player)
+    }
+
+    fn open_with_preshow(&mut self, req: OpenRequest) {
+        let urls = self
+            .settings
+            .pre_show
+            .enabled
+            .then(|| {
+                self.settings
+                    .pre_show
+                    .trailers
+                    .iter()
+                    .filter(|url| {
+                        fp_sources::urlutil::is_http_url(url)
+                            && !url.to_ascii_lowercase().contains("youtube.com")
+                            && !url.to_ascii_lowercase().contains("youtu.be")
+                    })
+                    .cloned()
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        if req.pre_show || urls.is_empty() {
+            self.queue.set(vec![req.clone()], 0);
+            self.open_request(req);
+            return;
+        }
+        let mut queue = urls
+            .into_iter()
+            .map(|location| OpenRequest {
+                title: Some("Cinema pre-show".into()),
+                location,
+                start_at: Some(0.0),
+                pre_show: true,
+                ..Default::default()
+            })
+            .collect::<Vec<_>>();
+        queue.push(req);
+        let first = queue[0].clone();
+        self.queue.set(queue, 0);
+        self.open_request(first);
     }
 
     fn play_all(&mut self, list: Vec<OpenRequest>, pos: usize) {

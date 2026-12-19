@@ -2513,7 +2513,6 @@ pub(super) fn global_background(ui: &mut egui::Ui, settings: &mut crate::setting
         ui.label(RichText::new(tr!("background-room-desc")).color(theme::TEXT_3));
         let seat = Seat {
             row: settings.cinema_row(),
-            row_default: crate::settings::DEFAULT_CINEMA_ROW,
             curvature: settings.cinema_curvature(),
             curvature_default: 0.0,
         };
@@ -2670,31 +2669,49 @@ pub(super) fn house_lights(ui: &mut egui::Ui, lights: &mut crate::settings::Hous
 /// and when reset.
 struct Seat {
     row: u8,
-    row_default: u8,
     curvature: f32,
     curvature_default: f32,
 }
 
-/// The row of `room` to sit in and how much its screen curves; what was
-/// changed.
+/// The seat layout of `room` and how much its screen curves; what was changed.
 fn seat_sliders(ui: &mut egui::Ui, room: CinemaRoom, seat: Seat) -> (Option<u8>, Option<f32>) {
     let rows = room.rows();
-    let mut row = f32::from(seat.row.clamp(1, rows));
     let mut curvature = seat.curvature;
-    let desc = tr!("adjust-row-desc", rows = rows);
     let (mut new_row, mut new_curvature) = (None, None);
-    widgets::rows(ui, |r| {
-        if r.slider(
-            tr!("adjust-row"),
-            Some(&desc),
-            &mut row,
-            1.0..=f32::from(rows),
-            f32::from(seat.row_default.clamp(1, rows)),
-            "",
-            0,
-        ) {
-            new_row = Some(row.round() as u8);
+    ui.label(RichText::new(tr!("adjust-row-layout")).color(theme::TEXT_2));
+    ui.add_space(4.0);
+    ui.vertical(|ui| {
+        // The screen is at the top; each row is a clickable line of seats.
+        for row in 1..=rows {
+            ui.horizontal(|ui| {
+                ui.add_sized([48.0, 28.0], egui::Label::new(format!("{row}")));
+                for _ in 0..7 {
+                    let selected = row == seat.row.clamp(1, rows);
+                    let fill = if selected {
+                        theme::ACCENT
+                    } else {
+                        theme::SURFACE_3
+                    };
+                    if ui
+                        .add(
+                            egui::Button::new(RichText::new("●").color(if selected {
+                                Color32::WHITE
+                            } else {
+                                theme::TEXT_2
+                            }))
+                            .min_size(Vec2::splat(28.0))
+                            .fill(fill),
+                        )
+                        .clicked()
+                    {
+                        new_row = Some(row);
+                    }
+                }
+            });
         }
+    });
+    ui.add_space(6.0);
+    widgets::rows(ui, |r| {
         if r.slider(
             tr!("adjust-curvature"),
             Some(tr!("adjust-cinema-curvature-desc")),
@@ -2736,7 +2753,6 @@ fn video_background(
     if let Some(room) = crate::playback::room_for(environment).filter(|_| rooms) {
         let seat = Seat {
             row: view.cinema_row.unwrap_or_else(|| settings.cinema_row()),
-            row_default: settings.cinema_row(),
             curvature: view
                 .cinema_curvature
                 .unwrap_or_else(|| settings.cinema_curvature()),

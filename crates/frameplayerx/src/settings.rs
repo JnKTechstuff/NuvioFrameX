@@ -110,6 +110,15 @@ pub struct HouseLights {
     pub dim_secs: f32,
 }
 
+/// Optional clips played before a movie, like a cinema pre-show. URLs must
+/// point at directly playable media (MP4/WebM/etc.); web pages are ignored.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PreShow {
+    pub enabled: bool,
+    pub trailers: Vec<String>,
+}
+
 impl Default for HouseLights {
     fn default() -> Self {
         HouseLights {
@@ -160,6 +169,8 @@ pub struct Settings {
     /// A flat video's black bars are cropped off its screen.
     pub crop_bars: bool,
     pub house_lights: HouseLights,
+    /// Direct trailer URLs to play before a movie.
+    pub pre_show: PreShow,
     /// What is played is kept in Watch history, where it was left with it,
     /// and Home shows Continue watching. Off, nothing is kept, and videos
     /// resume only from their server's resume points.
@@ -409,6 +420,7 @@ impl Default for Settings {
             screen_glow: ScreenGlow::default(),
             crop_bars: false,
             house_lights: HouseLights::default(),
+            pre_show: PreShow::default(),
             watch_history: true,
             resume: true,
             default_format: fp_core::format::VideoFormat::FALLBACK,
