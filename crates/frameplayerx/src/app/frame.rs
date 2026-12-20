@@ -1466,7 +1466,7 @@ impl App {
                 }
             }
             p.player.set_cinema_audio(
-                self.settings.cinema_surround && (showing || p.request.pre_show),
+                showing || p.request.pre_show,
                 p.request.pre_show || p.request.cinema_reveal,
                 p.request.preview_end.or(p.request.preview_duration),
             );

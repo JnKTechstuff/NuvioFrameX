@@ -2008,7 +2008,6 @@ fn audio_thread(
     let mut stretch = Stretch::new(2, audio::RATE);
     let mut timing = Timing::default();
     let mut room = audio::cinema::CinemaRoom::new();
-    let mut spatial = audio::spatial::Spatial::new();
     let mut surround_was_on = false;
     let mut frame = Frame::new();
     let mut was_paused = false;
@@ -2025,9 +2024,6 @@ fn audio_thread(
             if c.audio_changed {
                 c.audio_changed = false;
                 current = c.audio_stream;
-                spatial.reset();
-                room.reset();
-                timing.reset();
                 resampler =
                     Resampler::new(current.filter(|i| ambisonic_streams.contains(i)).map(|_| 4));
                 if let Some((_, d)) = decoders.iter().find(|(i, _)| Some(*i) == current) {
@@ -2078,7 +2074,6 @@ fn audio_thread(
             stretch.reset();
             timing.reset();
             room.reset();
-            spatial.reset();
             sink.flush();
             applied = 0.0;
         }
@@ -2091,21 +2086,6 @@ fn audio_thread(
             continue;
         }
         'packet: while let Ok(Some(true)) = dec.receive(&mut frame) {
-            let surround = sh.cinema_surround.load(Ordering::Relaxed)
-                && !current.is_some_and(|i| ambisonic_streams.contains(&i));
-            let channels = if current.is_some_and(|i| ambisonic_streams.contains(&i)) {
-                4
-            } else if surround {
-                8
-            } else {
-                2
-            };
-            if resampler.out_channels != channels {
-                resampler = Resampler::new(Some(channels));
-                timing.reset();
-                room.reset();
-                spatial.reset();
-            }
             let mut samples = Vec::new();
             if let Err(e) = resampler.convert(&frame, &mut samples) {
                 log::warn!("{e}");
@@ -2119,11 +2099,11 @@ fn audio_thread(
                 let mut out = if resampler.out_channels == 4 {
                     let head = *lock(&sh.head);
                     ambisonic::render_stereo(&samples, head)
-                } else if resampler.out_channels == 8 {
-                    spatial.render(&samples, *lock(&sh.head))
                 } else {
                     samples
                 };
+                let surround =
+                    sh.cinema_surround.load(Ordering::Relaxed) && resampler.out_channels != 4;
                 if surround {
                     room.process(&mut out);
                 } else if surround_was_on {
