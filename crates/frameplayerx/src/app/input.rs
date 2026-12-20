@@ -605,7 +605,7 @@ impl App {
             && (self.ui.screen == Screen::Sources
                 || (self.ui.screen == Screen::Nuvio
                     && matches!(self.ui.source.as_ref().map(|s| &s.page),
-                        Some(crate::ui::SourcePage::Catalog(j)) if j.pages.len() > 1)))
+                        Some(SourcePage::Catalog(j)) if j.pages.len() > 1)))
             && self.ui.source.is_some()
         {
             // Up a folder, back a page, or out of the source.
