@@ -449,6 +449,50 @@ impl NuvioSource {
         Ok((items, count))
     }
 
+    fn search_catalog(
+        &self,
+        addon: &Addon,
+        catalog: &AddonCatalog,
+        text: &str,
+        limit: usize,
+    ) -> Vec<CatalogItem> {
+        let genres: Vec<Option<&str>> = match catalog
+            .extra
+            .iter()
+            .find(|e| e.name == "genre" && e.required)
+        {
+            Some(extra) => extra.options.iter().map(|g| Some(g.as_str())).collect(),
+            None => vec![None],
+        };
+        let paginated = catalog.extra.iter().any(|e| e.name == "skip");
+        let mut results = Vec::new();
+        let mut seen = HashSet::new();
+        for genre in genres {
+            let mut start = 0usize;
+            let mut page_seen = HashSet::new();
+            while let Ok((items, count)) =
+                self.catalog_items(addon, catalog, Some(text), genre, start)
+            {
+                let mut progressed = false;
+                for item in items {
+                    progressed |= page_seen.insert(item.id.clone());
+                    if seen.insert(item.id.clone()) {
+                        results.push(item);
+                        if results.len() >= limit {
+                            return results;
+                        }
+                    }
+                }
+                // Some addons advertise skip but return the first page again.
+                if !paginated || count == 0 || !progressed {
+                    break;
+                }
+                start = start.saturating_add(count);
+            }
+        }
+        results
+    }
+
     fn resume_item(&self, row: &Value) -> Option<CatalogItem> {
         let content_id = row.get("content_id").and_then(Value::as_str)?;
         let item = match row.get("content_type").and_then(Value::as_str) {
@@ -582,8 +626,12 @@ impl Catalog for NuvioSource {
         Ok(home)
     }
 
+    fn search_all(&self, text: &str) -> Result<Vec<(&'static str, Vec<CatalogItem>)>> {
+        self.search(text, usize::MAX)
+    }
+
     fn search(&self, text: &str, limit: usize) -> Result<Vec<(&'static str, Vec<CatalogItem>)>> {
-        if text.trim().is_empty() {
+        if text.trim().is_empty() || limit == 0 {
             return Ok(Vec::new());
         }
         let addons = self.addons()?;
@@ -591,25 +639,20 @@ impl Catalog for NuvioSource {
         let mut seen = HashSet::new();
         for addon in addons.iter() {
             for catalog in addon.catalogs() {
-                if !matches!(catalog.content_type.as_str(), "movie" | "series")
-                    || !catalog.extra.iter().any(|e| e.name == "search")
+                if !catalog.extra.iter().any(|e| e.name == "search")
                     || catalog
                         .extra
                         .iter()
-                        .any(|e| e.required && e.name != "search")
+                        .any(|e| e.required && e.name != "search" && e.name != "genre")
                 {
                     continue;
                 }
-                for item in self
-                    .catalog_items(addon, catalog, Some(text), None, 0)
-                    .map(|(items, _)| items)
-                    .unwrap_or_default()
-                {
+                for item in self.search_catalog(addon, catalog, text, limit) {
                     if seen.insert(item.id.clone()) {
                         results.push(item);
-                    }
-                    if results.len() >= limit {
-                        return Ok(vec![("Nuvio", results)]);
+                        if results.len() >= limit {
+                            return Ok(vec![("Nuvio", results)]);
+                        }
                     }
                 }
             }
@@ -668,6 +711,11 @@ impl Catalog for NuvioSource {
                 .folders
                 .iter()
                 .map(|folder| self.collection_folder(&id, folder))
+                .filter(|item| {
+                    item.name
+                        .to_lowercase()
+                        .contains(&query.search.to_lowercase())
+                })
                 .collect();
             let total = items.len();
             return Ok(CatalogPage {
@@ -714,6 +762,11 @@ impl Catalog for NuvioSource {
                                 })
                         })
                 })
+                .filter(|item| {
+                    item.name
+                        .to_lowercase()
+                        .contains(&query.search.to_lowercase())
+                })
                 .collect();
             let total = items.len();
             return Ok(CatalogPage {
@@ -737,7 +790,8 @@ impl Catalog for NuvioSource {
             .catalogs()
             .get(catalog)
             .ok_or_else(|| Error::NotFound("Nuvio catalog".into()))?;
-        let search = (!query.search.is_empty()).then_some(query.search.as_str());
+        let supports_search = catalog.extra.iter().any(|e| e.name == "search");
+        let search = (supports_search && !query.search.is_empty()).then_some(query.search.as_str());
         let genre = query.genres.first().map(String::as_str).or_else(|| {
             catalog
                 .extra
@@ -746,12 +800,32 @@ impl Catalog for NuvioSource {
                 .and_then(|e| e.options.first())
                 .map(String::as_str)
         });
-        let (items, count) = self.catalog_items(addon, catalog, search, genre, query.start)?;
+        let paginated = catalog.extra.iter().any(|e| e.name == "skip");
+        let local_search = !supports_search && !query.search.is_empty();
+        let needle = query.search.to_lowercase();
+        let mut start = query.start;
+        let mut seen = HashSet::new();
+        let (items, count) = loop {
+            let (mut items, count) = self.catalog_items(addon, catalog, search, genre, start)?;
+            if !local_search {
+                break (items, count);
+            }
+            // Scan past pages without matches, advancing by the raw result count.
+            let mut progressed = false;
+            for item in &items {
+                progressed |= seen.insert(item.id.clone());
+            }
+            items.retain(|item| item.name.to_lowercase().contains(&needle));
+            if !items.is_empty() || !paginated || count == 0 || !progressed {
+                break (items, if progressed { count } else { 0 });
+            }
+            start = start.saturating_add(count);
+        };
         // Addons may return fewer items than our requested page size. Keep
         // asking until they return an empty page, advancing by raw results.
-        let more = catalog.extra.iter().any(|e| e.name == "skip") && count > 0;
-        let next_start = more.then_some(query.start + count);
-        let total = query.start + items.len() + usize::from(more);
+        let more = paginated && count > 0;
+        let next_start = more.then_some(start.saturating_add(count));
+        let total = start + items.len() + usize::from(more);
         Ok(CatalogPage {
             items,
             total,
@@ -1084,5 +1158,97 @@ impl Catalog for NuvioSource {
     fn id_of(&self, location: &str) -> Option<String> {
         let decoded = location::decode(location)?;
         (decoded.source_id == self.id && decoded.kind == "nuvio").then_some(decoded.key)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_server::{TestServer, resp};
+    use std::sync::Arc;
+
+    #[test]
+    fn searches_all_pages_and_filters_within_a_category() {
+        let server = TestServer::start(|req| {
+            let path = req.path();
+            if path == "/manifest.json" {
+                return resp(
+                    200,
+                    serde_json::json!({
+                        "id":"test","name":"Test","version":"1",
+                        "types":["movie"],"resources":["catalog"],
+                        "catalogs":[
+                            {"type":"movie","id":"search","name":"Search",
+                             "extra":[{"name":"search"},{"name":"genre"},{"name":"skip"}]},
+                            {"type":"movie","id":"local","name":"Local",
+                             "extra":[{"name":"genre"},{"name":"skip"}]}
+                        ]
+                    })
+                    .to_string(),
+                    &[],
+                );
+            }
+            let start = if path.contains("skip=60") {
+                60
+            } else if path.contains("skip=30") {
+                30
+            } else if path.contains("skip=2") {
+                2
+            } else if path.contains("skip=") {
+                90
+            } else {
+                0
+            };
+            let items: Vec<_> = if path.starts_with("/catalog/movie/search/") && start < 75 {
+                (start..(start + 30).min(75)).map(|i| {
+                    serde_json::json!({"id":format!("m{i}"),"type":"movie","name":format!("Movie {i}")})
+                }).collect()
+            } else if path.starts_with("/catalog/movie/local/") && start < 2 {
+                vec![
+                    serde_json::json!({"id":"other","type":"movie","name":"Other"}),
+                    serde_json::json!({"id":"other2","type":"movie","name":"Other 2"}),
+                ]
+            } else if path.starts_with("/catalog/movie/local/") && start == 2 {
+                vec![serde_json::json!({"id":"target","type":"movie","name":"Target"})]
+            } else {
+                Vec::new()
+            };
+            resp(200, serde_json::json!({"metas":items}).to_string(), &[])
+        });
+        let config = crate::NuvioConfig {
+            id: "test".into(),
+            name: "Test".into(),
+            email: String::new(),
+            access_token: String::new(),
+            refresh_token: String::new(),
+            profile_index: 0,
+            profile_name: "Main".into(),
+            skip_source_selection: false,
+        };
+        let source = NuvioSource::new(&config);
+        *source.addons.lock().unwrap() = Some(Arc::new(vec![
+            Addon::load(server.url("/manifest.json")).unwrap(),
+        ]));
+        let results = source.search_all("Movie").unwrap();
+        assert_eq!(results[0].1.len(), 75);
+        let page = source
+            .items(&CatalogQuery {
+                parent: Some(key(Key::Catalog {
+                    addon: 0,
+                    catalog: 1,
+                })),
+                search: "target".into(),
+                genres: vec!["Drama".into()],
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].name, "Target");
+        assert!(
+            server
+                .requests()
+                .iter()
+                .any(|r| r.path().contains("genre=Drama&skip=2"))
+        );
     }
 }

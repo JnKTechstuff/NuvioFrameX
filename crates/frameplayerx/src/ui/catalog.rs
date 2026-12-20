@@ -28,8 +28,6 @@ const RESOLUTIONS: [(CatalogWidth, &str); 5] = [
     (CatalogWidth::AtLeast(5760), "6K"),
     (CatalogWidth::AtLeast(7680), "8K"),
 ];
-/// Matches shown per section of a search.
-const SEARCH_LIMIT: usize = 50;
 /// Height of the banners of series and details pages.
 const BANNER: f32 = 320.0;
 
@@ -339,7 +337,7 @@ pub fn run(src: &dyn Catalog, load: &Load) -> fp_sources::Result<Loaded> {
         Load::Home => Loaded::Home(src.home()?),
         Load::Search(text) => Loaded::Search {
             text: text.clone(),
-            results: src.search(text, SEARCH_LIMIT)?,
+            results: src.search_all(text)?,
         },
         // A page of a shuffle: those items, wherever the listing starts.
         Load::Grid(q) if !q.ids.is_empty() => Loaded::Grid {
@@ -931,10 +929,24 @@ pub fn page(
     page::status(ui, p.loading && !has_content(&p.body), p.error.as_deref());
     let loading = p.loading;
     // Above what scrolls, so they stay in reach.
+    let mut scoped_search = None;
     let discover = if prefer_source_selection && matches!(p.body, Body::Home { .. } | Body::Grid(_))
     {
-        let query = match &p.body {
-            Body::Grid(g) => Some(&g.query),
+        let query = match &mut p.body {
+            Body::Grid(g) => {
+                if page::search_field(ui, &mut g.query.search, "Search this category", 260.0) {
+                    g.typed = Some(Instant::now());
+                }
+                if let Some(t) = g.typed {
+                    if t.elapsed() >= SEARCH_DELAY {
+                        g.typed = None;
+                        scoped_search = Some(Go::Reload(Load::Grid(g.restart())));
+                    } else {
+                        ui.ctx().request_repaint_after(SEARCH_DELAY);
+                    }
+                }
+                Some(&g.query)
+            }
             _ => None,
         };
         discover_controls(ui, &discover_libraries, query)
@@ -942,7 +954,7 @@ pub fn page(
         None
     };
     let controls = if prefer_source_selection {
-        discover
+        discover.or(scoped_search)
     } else {
         match &mut p.body {
             Body::Grid(g) => grid_controls(ui, v, g, caps),

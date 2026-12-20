@@ -512,6 +512,10 @@ pub trait Catalog: Send + Sync {
     }
     fn home(&self) -> Result<CatalogHome>;
     fn search(&self, text: &str, limit: usize) -> Result<Vec<(&'static str, Vec<CatalogItem>)>>;
+    /// Search without a client-side result limit where the source supports it.
+    fn search_all(&self, text: &str) -> Result<Vec<(&'static str, Vec<CatalogItem>)>> {
+        self.search(text, 50)
+    }
     fn items(&self, query: &CatalogQuery) -> Result<CatalogPage>;
     fn shuffled(&self, query: &CatalogQuery) -> Result<Vec<String>>;
     fn facets(&self, query: &CatalogQuery) -> Result<CatalogFacets>;
