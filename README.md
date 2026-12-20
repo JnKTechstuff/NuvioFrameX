@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/nuvioframex-logo.svg" alt="FramePlayerX + Nuvio" width="300" />
+<img src="assets/logo.svg" alt="FramePlayerX Logo" width="160" />
 
 # NuvioFrameX
 
