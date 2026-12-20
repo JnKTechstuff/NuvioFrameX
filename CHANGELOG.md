@@ -2,6 +2,11 @@
 
 Release highlights are listed by version.
 
+## [1.0.4](https://github.com/JnKTechstuff/NuvioFrameX/releases/tag/v1.0.4)
+
+- Paste system clipboard text without requiring it to match a TMDb key first.
+- Read KDE's clipboard directly and retry X11 when Wayland clipboard access fails.
+
 ## [1.0.3](https://github.com/JnKTechstuff/NuvioFrameX/releases/tag/v1.0.3)
 
 - Read the device's Wayland desktop clipboard when the VR session cannot access the copied TMDb key.

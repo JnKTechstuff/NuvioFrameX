@@ -16,35 +16,79 @@ fn checked_text(text: String) -> Result<String, String> {
 /// clipboard service on the desktop session when it is available.
 #[cfg(target_os = "linux")]
 fn desktop_clipboard() -> Option<String> {
-    use std::process::Command;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::num::NonZeroU32;
+    use std::os::unix::net::UnixStream;
+    use zbus::message::{Message, PrimaryHeader, Type};
 
-    let output = Command::new("busctl")
-        .args([
-            "--user",
-            "--timeout=3s",
-            "--json=short",
-            "call",
-            "org.kde.klipper",
-            "/klipper",
-            "org.kde.klipper.klipper",
-            "getClipboardContents",
-        ])
-        .output()
+    fn reply(reader: &mut impl Read, serial: NonZeroU32) -> Option<Message> {
+        for _ in 0..64 {
+            let mut bytes = vec![0; 16];
+            reader.read_exact(&mut bytes).ok()?;
+            let (_, len) = PrimaryHeader::parse_with_len(&bytes).ok()?;
+            if !(16..=1024 * 1024).contains(&len) {
+                return None;
+            }
+            bytes.resize(len, 0);
+            reader.read_exact(&mut bytes[16..]).ok()?;
+            let message = Message::from_parts(bytes, &mut Vec::new()).ok()?;
+            if message.header().reply_serial() == Some(serial) {
+                return (message.message_type() != Type::Error).then_some(message);
+            }
+        }
+        None
+    }
+
+    let address = std::env::var("DBUS_SESSION_BUS_ADDRESS").ok();
+    let path = address
+        .as_deref()
+        .and_then(|a| {
+            a.split(';')
+                .find_map(|part| part.strip_prefix("unix:path="))
+        })
+        .and_then(|p| p.split(',').next())
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            Some(std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join("bus"))
+        })?;
+    let mut stream = UnixStream::connect(path).ok()?;
+    let timeout = Some(std::time::Duration::from_secs(2));
+    stream.set_read_timeout(timeout).ok()?;
+    stream.set_write_timeout(timeout).ok()?;
+    let mut reader = BufReader::new(stream.try_clone().ok()?);
+    // SAFETY: getuid only reads the current process's user ID.
+    let uid = unsafe { libc::getuid() }.to_string();
+    let uid: String = uid.bytes().map(|b| format!("{b:02x}")).collect();
+    write!(stream, "\0AUTH EXTERNAL {uid}\r\n").ok()?;
+    let mut answer = String::new();
+    reader.read_line(&mut answer).ok()?;
+    if !answer.starts_with("OK ") {
+        return None;
+    }
+    write!(stream, "BEGIN\r\n").ok()?;
+    let hello = Message::method_call("/org/freedesktop/DBus", "Hello")
+        .destination("org.freedesktop.DBus")
+        .interface("org.freedesktop.DBus")
+        .build(&())
         .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let reply: serde_json::Value = serde_json::from_slice(&output.stdout).ok()?;
-    if reply["type"] != "s" {
-        return None;
-    }
-    reply["data"][0].as_str().map(str::to_owned)
+    stream.write_all(hello.data().bytes()).ok()?;
+    reply(&mut reader, hello.primary_header().serial_num())?;
+    let call = Message::method_call("/klipper", "getClipboardContents")
+        .destination("org.kde.klipper")
+        .interface("org.kde.klipper.klipper")
+        .build(&())
+        .ok()?;
+    stream.write_all(call.data().bytes()).ok()?;
+    reply(&mut reader, call.primary_header().serial_num())?
+        .body()
+        .deserialize::<String>()
+        .ok()
 }
 
 /// Read a Wayland clipboard in a fresh process. Gamescope can give the
 /// player a different display from the browser's desktop compositor.
 #[cfg(target_os = "linux")]
-fn other_wayland_clipboard(accept: fn(&str) -> bool) -> Option<String> {
+fn other_wayland_clipboard() -> Option<String> {
     use std::os::unix::fs::{FileTypeExt, MetadataExt};
     use std::process::{Command, Stdio};
 
@@ -75,13 +119,33 @@ fn other_wayland_clipboard(accept: fn(&str) -> bool) -> Option<String> {
             && output.status.success()
             && let Ok(text) = String::from_utf8(output.stdout)
             && let Ok(text) = checked_text(text)
-            && accept(&text)
         {
             log::info!("Clipboard read from a Wayland desktop session");
             return Some(text);
         }
     }
     None
+}
+
+/// Arboard chooses Wayland when it can initialize it. Retry X11 separately
+/// when that connection cannot read the clipboard.
+#[cfg(target_os = "linux")]
+fn x11_clipboard() -> Option<String> {
+    use std::process::{Command, Stdio};
+
+    std::env::var_os("DISPLAY")?;
+    let output = Command::new(std::env::current_exe().ok()?)
+        .arg("--clipboard-reader")
+        .env_remove("WAYLAND_DISPLAY")
+        .env_remove("WAYLAND_SOCKET")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    checked_text(String::from_utf8(output.stdout).ok()?).ok()
 }
 
 /// Runs before application initialization, with a timeout for an unresponsive
@@ -104,16 +168,6 @@ pub fn reader_process() -> i32 {
 }
 
 pub fn read_text() -> Result<String, String> {
-    read_matching(|_| true)
-}
-
-/// Prefer a valid key when different compositor sessions have different
-/// clipboard contents.
-pub fn read_tmdb_key() -> Result<String, String> {
-    read_matching(crate::app::valid_tmdb_credential)
-}
-
-fn read_matching(accept: fn(&str) -> bool) -> Result<String, String> {
     let native = arboard::Clipboard::new()
         .and_then(|mut clipboard| clipboard.get_text())
         .inspect_err(|error| {
@@ -127,19 +181,19 @@ fn read_matching(accept: fn(&str) -> bool) -> Result<String, String> {
             log::warn!("Clipboard read failed: {reason}");
         })
         .ok()
-        .and_then(|text| checked_text(text).ok())
-        .filter(|text| accept(text));
+        .and_then(|text| checked_text(text).ok());
     if let Some(text) = native {
         return Ok(text);
     }
     #[cfg(target_os = "linux")]
-    if let Some(text) = other_wayland_clipboard(accept).or_else(desktop_clipboard)
-        && let Ok(text) = checked_text(text)
-        && accept(&text)
+    if let Some(text) = desktop_clipboard()
+        .and_then(|text| checked_text(text).ok())
+        .or_else(x11_clipboard)
+        .or_else(other_wayland_clipboard)
     {
         return Ok(text);
     }
-    Err("No matching text found in the system clipboard. Copy the key again and retry.".into())
+    Err("Could not read the system clipboard.".into())
 }
 
 /// An explicit file import also works in sessions without a clipboard bridge.

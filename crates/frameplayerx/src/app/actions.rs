@@ -8,7 +8,7 @@ impl App {
         match a {
             Action::PasteTmdbKey => {
                 self.jobs.spawn("clipboard-paste", || {
-                    Job::ClipboardPaste(None, crate::clipboard::read_tmdb_key())
+                    Job::ClipboardPaste(None, crate::clipboard::read_text())
                 });
             }
             Action::ImportTmdbKey => {
