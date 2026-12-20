@@ -1443,6 +1443,40 @@ fn home_rows(
     prefer_source_selection: bool,
 ) -> Option<Go> {
     ui.add_space(6.0);
+    if prefer_source_selection {
+        let id = ui.id().with("nuvio-browse-category");
+        let mut selected = ui.data_mut(|data| data.get_temp::<usize>(id).unwrap_or(0));
+        ui.horizontal_wrapped(|ui| {
+            for (index, title) in ["Home", "Movies", "TV Shows", "Collections"]
+                .iter()
+                .enumerate()
+            {
+                ui.selectable_value(&mut selected, index, *title);
+            }
+        });
+        ui.data_mut(|data| data.insert_temp(id, selected));
+        ui.add_space(12.0);
+        if selected != 0 {
+            let libraries = h
+                .libraries
+                .iter()
+                .filter(|item| match selected {
+                    1 => item.collection_type.as_deref() == Some("movies"),
+                    2 => item.collection_type.as_deref() == Some("tvshows"),
+                    _ => !matches!(item.collection_type.as_deref(), Some("movies" | "tvshows")),
+                })
+                .cloned()
+                .collect::<Vec<_>>();
+            let title = ["Home", "Movies", "TV Shows", "Collections"][selected.min(3)];
+            ui.label(
+                "Choose a catalog to browse. Open Filters inside a catalog to choose a genre.",
+            );
+            if libraries.is_empty() {
+                ui.label("No catalogs in this category. Add catalogs in Nuvio to see them here.");
+            }
+            return item_row(ui, v, title, &libraries, true, prefer_source_selection);
+        }
+    }
     let mut go = item_row(
         ui,
         v,

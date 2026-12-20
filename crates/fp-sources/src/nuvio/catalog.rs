@@ -538,8 +538,12 @@ impl Catalog for NuvioSource {
         for (a, addon) in addons.iter().enumerate() {
             for (c, catalog) in addon.catalogs().iter().enumerate() {
                 if !matches!(catalog.content_type.as_str(), "movie" | "series")
-                    || !catalog.show_in_home
                     || catalog.extra.iter().any(|e| e.required)
+                {
+                    continue;
+                }
+                home.libraries.push(self.catalog_parent(a, c, catalog));
+                if !catalog.show_in_home
                     || hidden.contains(&catalog.id)
                     || hidden.contains(&format!("{}:{}", addon.id(), catalog.id))
                 {
@@ -566,7 +570,6 @@ impl Catalog for NuvioSource {
                 .and_then(Result::ok)
                 .map(|(items, _)| items)
                 .unwrap_or_default();
-            home.libraries.push(parent.clone());
             home.latest.push((parent, items));
         }
         log::info!(
