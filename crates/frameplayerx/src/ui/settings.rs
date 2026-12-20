@@ -666,11 +666,21 @@ fn playback(ui: &mut egui::Ui, v: &mut View) {
         if ui.button("Paste API key").clicked() {
             v.actions.push(Action::PasteTmdbKey);
         }
+        if ui.button("Import key file").clicked() {
+            v.actions.push(Action::ImportTmdbKey);
+        }
         if ui.button("Retry verification").clicked() {
             check.changed = Some(std::time::Instant::now());
             check.status = None;
         }
     });
+    ui.label(
+        RichText::new(format!(
+            "Key file: {} (remove after import)",
+            crate::clipboard::key_file().display()
+        ))
+        .color(theme::TEXT_2),
+    );
     if check.key != s.tmdb_api_key.trim() {
         check.key = s.tmdb_api_key.trim().to_owned();
         check.changed = Some(std::time::Instant::now());

@@ -233,6 +233,7 @@ pub enum Action {
     OpenTrailer(String),
     VerifyTmdb,
     PasteTmdbKey,
+    ImportTmdbKey,
     /// Makes the list Up next and plays it from `.1` (Play all, a playlist).
     PlayAll(Vec<OpenRequest>, usize),
     /// Lists the current folder and its subfolders before starting playback;

@@ -11,6 +11,11 @@ impl App {
                     Job::ClipboardPaste(None, crate::clipboard::read_text())
                 });
             }
+            Action::ImportTmdbKey => {
+                self.jobs.spawn("tmdb-key-import", || {
+                    Job::ClipboardPaste(None, crate::clipboard::import_key())
+                });
+            }
             Action::VerifyTmdb => {
                 let key = self.settings.tmdb_api_key.trim().to_owned();
                 self.jobs.spawn("tmdb-verify", move || {

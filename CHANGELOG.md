@@ -2,6 +2,11 @@
 
 Release highlights are listed by version.
 
+## [1.0.2](https://github.com/JnKTechstuff/NuvioFrameX/releases/tag/v1.0.2)
+
+- Add a TMDb key file import for sessions without clipboard access.
+- Record clipboard failure categories without logging clipboard contents.
+
 ## [1.0.1](https://github.com/JnKTechstuff/NuvioFrameX/releases/tag/v1.0.1)
 
 - Restore API key paste using the desktop clipboard when available on SteamOS.

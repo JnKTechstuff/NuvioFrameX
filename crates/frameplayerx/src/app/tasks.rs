@@ -436,7 +436,7 @@ impl App {
             Job::ClipboardPaste(target, result) => match (target, result) {
                 (None, Ok(text)) => {
                     self.settings.tmdb_api_key = text.trim().to_owned();
-                    self.ui.toast("API key pasted");
+                    self.ui.toast("API key loaded");
                 }
                 (Some((panel, id)), Ok(text)) => {
                     if self.panels[panel].visible
