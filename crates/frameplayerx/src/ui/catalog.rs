@@ -775,6 +775,7 @@ impl CatalogView {
 enum Go {
     /// Into a library, collection, folder, series or season.
     Open(CatalogItem),
+    Discover(CatalogItem, Option<String>),
     /// This item alone; `.1` from the start.
     Play(CatalogItem, bool),
     PlayWithPreshow(CatalogItem, bool, u8),
@@ -826,6 +827,16 @@ pub fn page(
         .opener
         .source(source)
         .is_some_and(|src| src.kind() == fp_sources::SourceKind::Nuvio);
+    let discover_libraries = j
+        .pages
+        .iter()
+        .find_map(|page| match &page.body {
+            Body::Home {
+                home: Some(home), ..
+            } => Some(home.libraries.clone()),
+            _ => None,
+        })
+        .unwrap_or_default();
     let choose_source = prefer_source_selection
         && !v
             .services
@@ -891,10 +902,20 @@ pub fn page(
     page::status(ui, p.loading && !has_content(&p.body), p.error.as_deref());
     let loading = p.loading;
     // Above what scrolls, so they stay in reach.
-    let controls = match &mut p.body {
+    let discover = if prefer_source_selection && matches!(p.body, Body::Home { .. } | Body::Grid(_))
+    {
+        let query = match &p.body {
+            Body::Grid(g) => Some(&g.query),
+            _ => None,
+        };
+        discover_controls(ui, &discover_libraries, query)
+    } else {
+        None
+    };
+    let controls = discover.or(match &mut p.body {
         Body::Grid(g) => grid_controls(ui, v, g, caps),
         _ => None,
-    };
+    });
     let top = match &mut p.body {
         Body::Grid(g) => std::mem::take(&mut g.to_top),
         _ => false,
@@ -1136,6 +1157,19 @@ fn follow(v: &mut View, source: &str, j: &mut CatalogView, go: Go) {
                     browse: Box::new(browse),
                 },
             });
+        }
+        Go::Discover(item, genre) => {
+            let seq = v.state.next_seq();
+            let query = CatalogQuery {
+                limit: PAGE,
+                genres: genre.into_iter().collect(),
+                ..CatalogQuery::children(&item)
+            };
+            if matches!(j.pages.last().map(|p| &p.body), Some(Body::Grid(_))) {
+                j.pages.pop();
+            }
+            ask(v, seq, Load::Grid(query.clone()));
+            j.open(seq, Body::Grid(Box::new(Grid::new(item.name, query))));
         }
         Go::Open(item) => {
             let seq = v.state.next_seq();
@@ -1436,6 +1470,105 @@ fn item_row(
     go
 }
 
+fn discover_controls(
+    ui: &mut egui::Ui,
+    libraries: &[CatalogItem],
+    query: Option<&CatalogQuery>,
+) -> Option<Go> {
+    let catalogs = libraries
+        .iter()
+        .filter(|item| item.collection_type.is_some())
+        .collect::<Vec<_>>();
+    let mut types = catalogs
+        .iter()
+        .filter_map(|item| item.collection_type.clone())
+        .collect::<Vec<_>>();
+    types.sort();
+    types.dedup();
+    let current = query.and_then(|q| {
+        catalogs
+            .iter()
+            .position(|item| q.parent.as_ref() == Some(&item.id))
+    });
+    let mut selected = current;
+    let mut content_type = current
+        .and_then(|i| catalogs[i].collection_type.clone())
+        .unwrap_or_default();
+    let mut genre = query.and_then(|q| q.genres.first()).cloned();
+    let mut changed = false;
+    let label = |kind: &str| {
+        match kind {
+            "movie" => "Movies",
+            "series" => "TV Shows",
+            other => other,
+        }
+        .to_owned()
+    };
+    ui.horizontal_wrapped(|ui| {
+        egui::ComboBox::from_id_salt("nuvio-content-type")
+            .selected_text(if content_type.is_empty() {
+                "Content type".into()
+            } else {
+                label(&content_type)
+            })
+            .show_ui(ui, |ui| {
+                for kind in &types {
+                    if ui
+                        .selectable_value(&mut content_type, kind.clone(), label(kind))
+                        .changed()
+                    {
+                        selected = catalogs
+                            .iter()
+                            .position(|item| item.collection_type.as_ref() == Some(kind));
+                        genre = None;
+                        changed = true;
+                    }
+                }
+            });
+        if let Some(index) = selected {
+            egui::ComboBox::from_id_salt("nuvio-catalog")
+                .selected_text(&catalogs[index].name)
+                .show_ui(ui, |ui| {
+                    for (i, item) in catalogs
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, item)| item.collection_type.as_ref() == Some(&content_type))
+                    {
+                        if ui
+                            .selectable_value(&mut selected, Some(i), &item.name)
+                            .changed()
+                        {
+                            genre = None;
+                            changed = true;
+                        }
+                    }
+                });
+        }
+        if let Some(index) = selected
+            && !catalogs[index].genres.is_empty()
+        {
+            if genre.is_none() && changed {
+                genre = catalogs[index].genres.first().cloned();
+            }
+            egui::ComboBox::from_id_salt("nuvio-subcategory")
+                .selected_text(genre.as_deref().unwrap_or("All"))
+                .show_ui(ui, |ui| {
+                    for option in &catalogs[index].genres {
+                        changed |= ui
+                            .selectable_value(&mut genre, Some(option.clone()), option)
+                            .changed();
+                    }
+                });
+        }
+    });
+    ui.add_space(8.0);
+    if changed {
+        selected.map(|i| Go::Discover(catalogs[i].clone(), genre))
+    } else {
+        None
+    }
+}
+
 fn home_rows(
     ui: &mut egui::Ui,
     v: &mut View,
@@ -1443,40 +1576,6 @@ fn home_rows(
     prefer_source_selection: bool,
 ) -> Option<Go> {
     ui.add_space(6.0);
-    if prefer_source_selection {
-        let id = ui.id().with("nuvio-browse-category");
-        let mut selected = ui.data_mut(|data| data.get_temp::<usize>(id).unwrap_or(0));
-        ui.horizontal_wrapped(|ui| {
-            for (index, title) in ["Home", "Movies", "TV Shows", "Collections"]
-                .iter()
-                .enumerate()
-            {
-                ui.selectable_value(&mut selected, index, *title);
-            }
-        });
-        ui.data_mut(|data| data.insert_temp(id, selected));
-        ui.add_space(12.0);
-        if selected != 0 {
-            let libraries = h
-                .libraries
-                .iter()
-                .filter(|item| match selected {
-                    1 => item.collection_type.as_deref() == Some("movies"),
-                    2 => item.collection_type.as_deref() == Some("tvshows"),
-                    _ => !matches!(item.collection_type.as_deref(), Some("movies" | "tvshows")),
-                })
-                .cloned()
-                .collect::<Vec<_>>();
-            let title = ["Home", "Movies", "TV Shows", "Collections"][selected.min(3)];
-            ui.label(
-                "Choose a catalog to browse. Open Filters inside a catalog to choose a genre.",
-            );
-            if libraries.is_empty() {
-                ui.label("No catalogs in this category. Add catalogs in Nuvio to see them here.");
-            }
-            return item_row(ui, v, title, &libraries, true, prefer_source_selection);
-        }
-    }
     let mut go = item_row(
         ui,
         v,

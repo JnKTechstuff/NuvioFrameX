@@ -260,7 +260,7 @@ impl NuvioSource {
         let kind = match content_type {
             "movie" => CatalogKind::Movie,
             "series" => CatalogKind::Series,
-            _ => return None,
+            _ => CatalogKind::Video,
         };
         let name = row
             .get("name")
@@ -307,7 +307,7 @@ impl NuvioSource {
         let kind = match meta.content_type.as_str() {
             "movie" => CatalogKind::Movie,
             "series" => CatalogKind::Series,
-            _ => return None,
+            _ => CatalogKind::Video,
         };
         let id = key(Key::Content {
             content_type: meta.content_type.clone(),
@@ -356,14 +356,13 @@ impl NuvioSource {
             id: id.clone(),
             name: item.name.clone(),
             kind: CatalogKind::Library,
-            collection_type: Some(
-                if item.content_type == "series" {
-                    "tvshows"
-                } else {
-                    "movies"
-                }
-                .into(),
-            ),
+            collection_type: Some(item.content_type.clone()),
+            genres: item
+                .extra
+                .iter()
+                .filter(|e| e.name == "genre")
+                .flat_map(|e| e.options.clone())
+                .collect(),
             location: location::encode(&self.id, "nuvio", &id),
             ..Default::default()
         }
@@ -537,13 +536,16 @@ impl Catalog for NuvioSource {
         let mut home_catalogs = Vec::new();
         for (a, addon) in addons.iter().enumerate() {
             for (c, catalog) in addon.catalogs().iter().enumerate() {
-                if !matches!(catalog.content_type.as_str(), "movie" | "series")
-                    || catalog.extra.iter().any(|e| e.required)
+                if catalog
+                    .extra
+                    .iter()
+                    .any(|e| e.required && e.name != "genre")
                 {
                     continue;
                 }
                 home.libraries.push(self.catalog_parent(a, c, catalog));
-                if !catalog.show_in_home
+                if catalog.extra.iter().any(|e| e.required)
+                    || !catalog.show_in_home
                     || hidden.contains(&catalog.id)
                     || hidden.contains(&format!("{}:{}", addon.id(), catalog.id))
                 {
@@ -732,7 +734,14 @@ impl Catalog for NuvioSource {
             .get(catalog)
             .ok_or_else(|| Error::NotFound("Nuvio catalog".into()))?;
         let search = (!query.search.is_empty()).then_some(query.search.as_str());
-        let genre = query.genres.first().map(String::as_str);
+        let genre = query.genres.first().map(String::as_str).or_else(|| {
+            catalog
+                .extra
+                .iter()
+                .find(|e| e.name == "genre" && e.required)
+                .and_then(|e| e.options.first())
+                .map(String::as_str)
+        });
         let (items, count) = self.catalog_items(addon, catalog, search, genre, query.start)?;
         let page_size = catalog.page_size.unwrap_or(query.limit).max(1);
         let more = catalog.extra.iter().any(|e| e.name == "skip") && count >= page_size;
