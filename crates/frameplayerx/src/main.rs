@@ -211,6 +211,10 @@ fn make_app(settings: Settings) -> Result<App, Error> {
 }
 
 fn main() {
+    #[cfg(target_os = "linux")]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--clipboard-reader")) {
+        std::process::exit(clipboard::reader_process());
+    }
     let args = match parse_args() {
         Ok(a) => a,
         Err(e) => {

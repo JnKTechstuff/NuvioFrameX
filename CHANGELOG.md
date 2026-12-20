@@ -2,6 +2,10 @@
 
 Release highlights are listed by version.
 
+## [1.0.3](https://github.com/JnKTechstuff/NuvioFrameX/releases/tag/v1.0.3)
+
+- Read the device's Wayland desktop clipboard when the VR session cannot access the copied TMDb key.
+
 ## [1.0.2](https://github.com/JnKTechstuff/NuvioFrameX/releases/tag/v1.0.2)
 
 - Add a TMDb key file import for sessions without clipboard access.
