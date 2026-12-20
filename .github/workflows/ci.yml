@@ -100,6 +100,10 @@ jobs:
           else
             ver=$(git cliff --bumped-version)
             ver="${ver#v}"
+            # The fork's first stable release establishes its version line.
+            if [ -z "$latest" ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+              ver=1.0.0
+            fi
             if [ "$GITHUB_REF" = refs/heads/main ] && [ "$ALPHA" != true ]; then
               # git-cliff repeats the last version when nothing came since.
               if [ "$ships" = false ]; then
@@ -398,7 +402,7 @@ jobs:
   release:
     if: >-
       !cancelled()
-      && github.repository == 'remotesojourner/frameplayerx'
+      && github.repository == 'JnKTechstuff/NuvioFrameX'
       && needs.version.outputs.is_release == 'true'
       && needs.check.result == 'success'
       && needs.installer-cache.result == 'success'

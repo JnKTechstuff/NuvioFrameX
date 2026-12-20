@@ -42,9 +42,9 @@ pub use semver::Version;
 
 /// Where the latest stable release manifest is published. The signature is
 /// expected at the same URL plus `.sig`. The stable channel falls back to
-/// it when neither release list can be read.
+/// it when the release list cannot be read.
 pub const DEFAULT_MANIFEST_URL: &str =
-    "https://github.com/remotesojourner/frameplayerx/releases/latest/download/manifest.json";
+    "https://github.com/JnKTechstuff/NuvioFrameX/releases/latest/download/manifest.json";
 
 /// GitHub's list of the most recent releases, pre-releases included. Both
 /// channels pick the highest version for them here: it is current the
@@ -52,13 +52,7 @@ pub const DEFAULT_MANIFEST_URL: &str =
 /// goes by the version rather than GitHub's pre-release flag. GitHub
 /// answers 60 such requests an hour from one network.
 pub const RELEASES_API_URL: &str =
-    "https://api.github.com/repos/remotesojourner/frameplayerx/releases?per_page=10";
-
-/// The same list as the project's website keeps it, read first: it asks
-/// GitHub once every few minutes for every player at once
-/// (tools/crash-relay/worker.js), so a network that has used up its
-/// requests to GitHub can still check.
-pub const RELEASES_URL: &str = "https://frameplayerx.org.uk/updates/releases";
+    "https://api.github.com/repos/JnKTechstuff/NuvioFrameX/releases?per_page=10";
 
 /// The ed25519 public key release manifests are signed with.
 ///
@@ -67,8 +61,8 @@ pub const RELEASES_URL: &str = "https://frameplayerx.org.uk/updates/releases";
 /// `fp-release keygen`, keep the private key offline, and paste the line it
 /// prints here.
 pub const RELEASE_PUBLIC_KEY: Option<[u8; 32]> = Some([
-    0xf6, 0x17, 0x2c, 0x39, 0xe9, 0xe8, 0xdd, 0x6c, 0x99, 0x09, 0x00, 0x33, 0xee, 0xee, 0xd7, 0xe1,
-    0xa2, 0xe8, 0xf8, 0xd3, 0xa0, 0x87, 0x82, 0x7b, 0x94, 0xb3, 0xa1, 0x71, 0xcb, 0xd8, 0x07, 0xd0,
+    0xe8, 0x98, 0x52, 0xc5, 0x5d, 0x57, 0x04, 0x67, 0x6f, 0xd3, 0x99, 0x51, 0x44, 0x49, 0x86, 0x84,
+    0xe0, 0x71, 0x4f, 0x13, 0x2e, 0xde, 0x91, 0x70, 0x47, 0x6f, 0xe3, 0x28, 0xe4, 0x93, 0x4b, 0xf4,
 ]);
 
 /// The compiled-in release key, parsed.
@@ -107,10 +101,10 @@ pub fn check_channel(current_version: &str, channel: Channel) -> Result<Option<U
 /// The manifest of the newest release on `channel` among recent releases:
 /// the website's list ([`RELEASES_URL`]), else GitHub's
 /// ([`RELEASES_API_URL`]). Stable falls back to [`DEFAULT_MANIFEST_URL`]
-/// when neither can be read; `releases/latest` never offers a beta, which
+/// when it cannot be read. `releases/latest` never offers a beta, which
 /// gets GitHub's error, such as [`Error::RateLimited`].
 pub fn channel_manifest_url(updater: &Updater, channel: Channel) -> Result<String> {
-    manifest_url_from(updater, &[RELEASES_URL, RELEASES_API_URL], channel)
+    manifest_url_from(updater, &[RELEASES_API_URL], channel)
 }
 
 pub(crate) fn manifest_url_from(
