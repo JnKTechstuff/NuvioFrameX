@@ -511,8 +511,19 @@ jobs:
           if [ "$PRERELEASE" = true ]; then
             flags+=(--prerelease)
           fi
+          # GitHub limits release descriptions to 125,000 characters.
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          notes = Path("dist/RELEASE_NOTES.md").read_text()
+          if len(notes.encode("utf-8")) > 100000:
+              notes = notes.encode("utf-8")[:100000].decode("utf-8", errors="ignore").rsplit("\n", 1)[0]
+              notes += f"\n\nFull history: https://github.com/{os.environ['GITHUB_REPOSITORY']}/commits/{os.environ['GITHUB_SHA']}\n"
+          Path("dist/GITHUB_RELEASE_NOTES.md").write_text(notes)
+          PY
           gh release create "$TAG" "${files[@]}" --draft --target "$GITHUB_SHA" \
-            --title "$TAG" --notes-file dist/RELEASE_NOTES.md "${flags[@]}"
+            --title "$TAG" --notes-file dist/GITHUB_RELEASE_NOTES.md "${flags[@]}"
           gh release download "$TAG" --dir "$RUNNER_TEMP/uploaded"
           for f in "${files[@]}"; do
             if ! cmp -s "$f" "$RUNNER_TEMP/uploaded/${f##*/}"; then
