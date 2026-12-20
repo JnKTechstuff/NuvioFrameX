@@ -160,6 +160,8 @@ pub struct Settings {
     pub audio_device: String,
     /// ISO 639-1 language for automatic audio selection. None follows the system.
     pub audio_language: Option<String>,
+    /// Automatically select a Nuvio playback source.
+    pub nuvio_auto_source: bool,
     pub volume: f32,
     pub subtitles: SubtitleMode,
     /// The language subtitles are wanted in (ISO 639-1).
@@ -425,6 +427,7 @@ impl Default for Settings {
             hardware_decoding: true,
             audio_device: "default".into(),
             audio_language: None,
+            nuvio_auto_source: false,
             volume: 1.0,
             subtitles: SubtitleMode::default(),
             subtitle_language: crate::i18n::system_language()

@@ -612,6 +612,11 @@ fn playback(ui: &mut egui::Ui, v: &mut View) {
     ui.add_space(12.0);
     widgets::rows(ui, |r| {
         r.switch(
+            "Automatically select Nuvio sources",
+            Some("Prefer the configured audio language, then the highest resolution."),
+            &mut s.nuvio_auto_source,
+        );
+        r.switch(
             tr!("settings-resume"),
             Some(tr!("settings-resume-desc")),
             &mut s.resume,

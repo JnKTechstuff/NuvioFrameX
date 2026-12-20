@@ -83,7 +83,6 @@ pub enum Body {
     SourceChoices {
         item: Box<CatalogItem>,
         provider: usize,
-        sort_smallest: bool,
     },
     /// The server's Folders library, in the folder browser other sources
     /// get: `name` is the library's.
@@ -838,6 +837,7 @@ pub fn page(
         })
         .unwrap_or_default();
     let choose_source = prefer_source_selection
+        && !v.settings.nuvio_auto_source
         && !v
             .services
             .source_config(source)
@@ -978,11 +978,9 @@ pub fn page(
                 choose_source,
             ),
             Body::Item { item } => details(ui, v, source, item, caps, &mut j.pre_show_count),
-            Body::SourceChoices {
-                item,
-                provider,
-                sort_smallest,
-            } => source_choices(ui, item, loading, provider, sort_smallest, j.pre_show_count),
+            Body::SourceChoices { item, provider } => {
+                source_choices(ui, item, loading, provider, j.pre_show_count)
+            }
             // Drawn by the folder browser before this.
             Body::Folders { .. } => None,
         };
@@ -1015,11 +1013,25 @@ fn follow(v: &mut View, source: &str, j: &mut CatalogView, go: Go) {
             }
         }
         Go::Play(item, from_start) => {
-            v.actions
-                .push(Action::Open(request(source, &item, from_start)));
+            let mut req = request(source, &item, from_start);
+            if v.services
+                .opener
+                .source(source)
+                .is_some_and(|s| s.kind() == fp_sources::SourceKind::Nuvio)
+            {
+                req.source_version = None;
+            }
+            v.actions.push(Action::Open(req));
         }
         Go::PlayWithPreshow(item, from_start, count) => {
             let mut req = request(source, &item, from_start);
+            if v.services
+                .opener
+                .source(source)
+                .is_some_and(|s| s.kind() == fp_sources::SourceKind::Nuvio)
+            {
+                req.source_version = None;
+            }
             req.pre_show_count = count;
             v.actions.push(Action::Open(req));
         }
@@ -1058,7 +1070,6 @@ fn follow(v: &mut View, source: &str, j: &mut CatalogView, go: Go) {
                 Body::SourceChoices {
                     item: Box::new(item),
                     provider: 0,
-                    sort_smallest: false,
                 },
             );
         }
@@ -2324,6 +2335,7 @@ fn details(
         .source(source)
         .is_some_and(|src| src.kind() == fp_sources::SourceKind::Nuvio);
     let select_source = nuvio
+        && !v.settings.nuvio_auto_source
         && !v
             .services
             .source_config(source)
@@ -2714,7 +2726,6 @@ fn source_choices(
     item: &CatalogItem,
     loading: bool,
     provider: &mut usize,
-    sort_smallest: &mut bool,
     pre_show_count: u8,
 ) -> Option<Go> {
     let width = ui.available_width().min(1240.0);
@@ -2781,23 +2792,14 @@ fn source_choices(
             *provider == 0 || source_provider(&version.name) == providers[*provider - 1].as_str()
         })
         .collect();
-    if *sort_smallest {
-        versions.sort_by_key(|version| version.size.unwrap_or(u64::MAX));
-    }
+    versions.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| b.height.cmp(&a.height)));
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             widgets::section_label(ui, "Available streams");
             ui.label(RichText::new(format!("{} streams", versions.len())).color(theme::TEXT_2));
         });
         ui.add_space(16.0);
-        let label = if *sort_smallest {
-            "Recommended"
-        } else {
-            "Smallest size"
-        };
-        if widgets::button(ui, None, label, Kind::Secondary).clicked() {
-            *sort_smallest = !*sort_smallest;
-        }
+        ui.label(RichText::new("Size ↓ · Resolution ↓").color(theme::TEXT_2));
     });
     ui.add_space(10.0);
     let mut selected = None;

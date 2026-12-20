@@ -113,6 +113,8 @@ fn parse_versions(v: &Value) -> Vec<MbVersion> {
                         !r.eq_ignore_ascii_case("SDR") && !r.eq_ignore_ascii_case("Unknown")
                     }),
                 size: num(ms, "Size").filter(|s| *s > 0.0).map(|s| s as u64),
+                audio_languages: Vec::new(),
+                unavailable: false,
                 format: text(ms, "Path")
                     .and_then(|p| detect_from_name(&p))
                     .or_else(|| video_3d_format(ms)),

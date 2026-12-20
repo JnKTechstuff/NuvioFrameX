@@ -113,6 +113,8 @@ impl PlexSource {
                         num(p, "size").map(|n| sum.saturating_add(n.max(0.0) as u64))
                     }),
                     format: path.as_deref().and_then(detect_from_name),
+                    audio_languages: Vec::new(),
+                    unavailable: false,
                 })
             })
             .collect();

@@ -432,10 +432,25 @@ pub fn open(
         match catalog.item(&id) {
             Ok(item) => {
                 req.source_versions = item.versions;
-                req.source_version = item.version;
             }
             Err(e) => log::warn!("Nuvio playback source choices unavailable: {e}"),
         }
+    }
+    // The source chooser supplies an explicit ID. For automatic playback,
+    // select before opening the underlying Nuvio resource.
+    if download.is_none()
+        && req.source_version.is_none()
+        && let Some(src) = source
+            .as_ref()
+            .filter(|s| s.kind() == fp_sources::SourceKind::Nuvio)
+        && let Some(catalog) = src.as_catalog()
+        && let Some(version) = crate::audio_language::source_version(
+            &req.source_versions,
+            settings.preferred_audio_language(),
+        )
+    {
+        req.source_version = Some(version.to_owned());
+        catalog.set_version(&req.location, Some(version));
     }
     // A video downloaded plays from its file at once: its server, which may
     // be out of reach, is asked nothing first.

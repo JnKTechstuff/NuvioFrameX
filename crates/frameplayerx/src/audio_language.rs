@@ -4,6 +4,28 @@ use fp_core::language::Tag;
 use fp_media::MediaInfo;
 use fp_sources::PlaybackTrack;
 
+/// Choose a playable source using advertised audio, resolution and size.
+pub fn source_version<'a>(
+    versions: &'a [fp_sources::CatalogVersion],
+    preferred: &str,
+) -> Option<&'a str> {
+    versions
+        .iter()
+        .filter(|version| !version.unavailable)
+        .max_by_key(|version| {
+            (
+                version
+                    .audio_languages
+                    .iter()
+                    .any(|language| language == preferred),
+                version.height,
+                version.range.is_some(),
+                version.size,
+            )
+        })
+        .map(|version| version.id.as_str())
+}
+
 fn rank(
     language: Option<&str>,
     title: Option<&str>,
@@ -63,8 +85,30 @@ pub fn source_track(tracks: &[PlaybackTrack], preferred: &str) -> Option<String>
 
 #[cfg(test)]
 mod tests {
-    use super::{rank, source_track};
+    use super::{rank, source_track, source_version};
+    use fp_sources::CatalogVersion;
     use fp_sources::PlaybackTrack;
+
+    #[test]
+    fn source_selection_prefers_language_then_resolution_and_skips_unavailable() {
+        let version = |id: &str, height, language: &str, unavailable| CatalogVersion {
+            id: id.into(),
+            height: Some(height),
+            audio_languages: vec![language.into()],
+            unavailable,
+            ..Default::default()
+        };
+        let versions = [
+            version("4k-ja", 2160, "ja", false),
+            version("1080-en", 1080, "en", false),
+            version("4k-en", 2160, "en", false),
+            version("8k-en", 4320, "en", true),
+        ];
+        assert_eq!(source_version(&versions, "en"), Some("4k-en"));
+        assert_eq!(source_version(&versions, "ja"), Some("4k-ja"));
+        assert_eq!(source_version(&versions[..2], "fr"), Some("4k-ja"));
+        assert_eq!(source_version(&versions[3..], "en"), None);
+    }
 
     #[test]
     fn matches_iso_codes_and_prefers_regular_audio() {

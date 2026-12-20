@@ -160,6 +160,10 @@ pub struct CatalogVersion {
     pub range: Option<String>,
     /// File size in bytes.
     pub size: Option<u64>,
+    /// Audio languages advertised by the source, as ISO 639-1 codes.
+    pub audio_languages: Vec<String>,
+    /// The source cannot be opened by this player.
+    pub unavailable: bool,
     /// Projection and stereo layout from its file name or 3D metadata.
     pub format: Option<VideoFormat>,
 }

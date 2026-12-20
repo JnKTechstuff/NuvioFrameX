@@ -82,6 +82,49 @@ fn media_url(stream: &AddonStream) -> Result<&str> {
     Ok(address)
 }
 
+// Addons often advertise quality and language only in their display text.
+fn stream_height(parts: &[Option<&str>]) -> Option<u32> {
+    parts
+        .iter()
+        .flatten()
+        .flat_map(|part| {
+            part.split(|c: char| !c.is_ascii_alphanumeric())
+                .filter_map(|word| {
+                    let word = word.to_ascii_lowercase();
+                    match word.as_str() {
+                        "4k" | "uhd" => Some(2160),
+                        "8k" => Some(4320),
+                        "fullhd" | "fhd" => Some(1080),
+                        _ => word
+                            .strip_suffix('p')
+                            .and_then(|n| n.parse::<u32>().ok())
+                            .filter(|n| (240..=8640).contains(n)),
+                    }
+                })
+        })
+        .max()
+}
+
+fn stream_languages(parts: &[Option<&str>]) -> Vec<String> {
+    let mut languages = Vec::new();
+    for word in parts
+        .iter()
+        .flatten()
+        .flat_map(|part| part.split(|c: char| !c.is_alphanumeric()))
+    {
+        // Two-letter words are ambiguous in release names.
+        if word.len() < 3 {
+            continue;
+        }
+        if let Some(code) = fp_core::language::Tag::parse(word).code
+            && !languages.iter().any(|language| language == code)
+        {
+            languages.push(code.to_owned());
+        }
+    }
+    languages
+}
+
 fn http_file(
     url: &str,
     headers: &std::collections::BTreeMap<String, String>,
@@ -181,6 +224,19 @@ impl NuvioSource {
                     name,
                     description: (!details.is_empty()).then_some(details),
                     size: choice.stream.behavior_hints.video_size,
+                    height: stream_height(&[
+                        Some(headline),
+                        choice.stream.title.as_deref(),
+                        choice.stream.description.as_deref(),
+                        choice.stream.behavior_hints.filename.as_deref(),
+                    ]),
+                    audio_languages: stream_languages(&[
+                        Some(headline),
+                        choice.stream.title.as_deref(),
+                        choice.stream.description.as_deref(),
+                        choice.stream.behavior_hints.filename.as_deref(),
+                    ]),
+                    unavailable: media_url(&choice.stream).is_err(),
                     ..Default::default()
                 }
             })
