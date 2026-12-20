@@ -98,9 +98,8 @@ pub fn check_channel(current_version: &str, channel: Channel) -> Result<Option<U
     updater.check(&url, &current, channel)
 }
 
-/// The manifest of the newest release on `channel` among recent releases:
-/// the website's list ([`RELEASES_URL`]), else GitHub's
-/// ([`RELEASES_API_URL`]). Stable falls back to [`DEFAULT_MANIFEST_URL`]
+/// The manifest of the newest release on `channel` among recent releases
+/// from [`RELEASES_API_URL`]. Stable falls back to [`DEFAULT_MANIFEST_URL`]
 /// when it cannot be read. `releases/latest` never offers a beta, which
 /// gets GitHub's error, such as [`Error::RateLimited`].
 pub fn channel_manifest_url(updater: &Updater, channel: Channel) -> Result<String> {
