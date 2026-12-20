@@ -8,13 +8,10 @@
 [![PR checks](https://img.shields.io/github/actions/workflow/status/JnKTechstuff/NuvioFrameX/ci.yml?event=pull_request&style=for-the-badge&label=PR%20checks)](https://github.com/JnKTechstuff/NuvioFrameX/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/JnKTechstuff/NuvioFrameX?sort=semver&style=for-the-badge&label=release&color=5DA3A6)](https://github.com/JnKTechstuff/NuvioFrameX/releases/latest)
 
-[![GitHub Sponsors](https://img.shields.io/badge/sponsor-30363D?style=for-the-badge&logo=GitHub-Sponsors&logoColor=EA4AAA)](https://github.com/sponsors/remotesojourner)
-[![Ko-fi](https://img.shields.io/badge/Ko--fi-F16061?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/remotesojourner)
 
 A VR video player for the Valve Steam Frame. It plays flat, 180°, 360° and fisheye videos, in 2D or 3D, from the headset, a microSD card, a USB drive or a media server. It runs natively on the headset and plays 8K video smoothly with the display at 120 Hz.
 
-<a href="https://frameplayerx.org.uk/"><img src="assets/website-button.svg" alt="Website: frameplayerx.org.uk" width="220" /></a>&nbsp;&nbsp;
-<a href="https://discord.gg/tDZRuZDY7d"><img src="assets/discord-button.svg" alt="Discord: join the server" width="220" /></a>
+[Repository](https://github.com/JnKTechstuff/NuvioFrameX) · [Issues](https://github.com/JnKTechstuff/NuvioFrameX/issues)
 
 </div>
 
@@ -49,7 +46,7 @@ NuvioFrameX is an independent fork and is not affiliated with or endorsed by Fra
 - **Languages**: the interface, the on-screen keyboard and the phone remote in eight languages, with suggestions as you type in Chinese and Japanese
 - **No FramePlayerX account or tracking**: it connects only to the servers and services you set up or use, and to check for updates
 
-Every feature, in more detail, is on the website's [Features page](https://frameplayerx.org.uk/features).
+See the [user guide](docs/USER-GUIDE.md) for more details.
 
 ---
 
@@ -66,8 +63,8 @@ Every feature, in more detail, is on the website's [Features page](https://frame
 ## Quick Start
 
 <p align="center">
-  <a href="https://github.com/remotesojourner/frameplayerx/releases/latest/download/Install-FramePlayerX.desktop"><img src="assets/install-button.svg" alt="Install in Desktop Mode" width="240" /></a>
-  <a href="https://frameplayerx.org.uk/frame-control"><img src="assets/frame-control-button.svg" alt="Install with Frame Control" width="240" /></a>
+  <a href="https://github.com/JnKTechstuff/NuvioFrameX/releases/latest/download/Install-FramePlayerX.desktop"><img src="assets/install-button.svg" alt="Install in Desktop Mode" width="240" /></a>
+  <a href="docs/USER-GUIDE.md#install"><img src="assets/frame-control-button.svg" alt="Frame Control installation instructions" width="240" /></a>
 </p>
 
 1. **Install FramePlayerX** with one of the buttons above, or from a terminal:
@@ -76,7 +73,7 @@ Every feature, in more detail, is on the website's [Features page](https://frame
 
    - **Frame Control from a PC**: turn on Developer Mode (Steam Settings › System › Developer Mode) and pair the headset once with [Frame Control](https://github.com/saphid/frame-control). Then press its button in your PC's browser and it installs the latest release on the headset.
 
-   - **`frameplayerx-install`, from a PC's terminal**: turn on Developer Mode, download `frameplayerx-install` for your PC from the [release page](https://github.com/remotesojourner/frameplayerx/releases/latest), then:
+   - **`frameplayerx-install`, from a PC's terminal**: turn on Developer Mode, download `frameplayerx-install` for your PC from the [release page](https://github.com/JnKTechstuff/NuvioFrameX/releases/latest), then:
 
      ```bash
      frameplayerx-install pair 192.168.0.68    # once, with the headset's IP address
@@ -95,7 +92,7 @@ To update later, open **Settings › Updates** and press **Download and install*
 
 | Guide | What's in it |
 |---|---|
-| [User guide](docs/USER-GUIDE.md), also [on the website](https://frameplayerx.org.uk/guide) | Installing, updating and uninstalling, sources, browsing and playlists, video formats and adjustments, subtitles, hardware decoding, display settings, controls, passthrough, haptics, remote control and troubleshooting |
+| [User guide](docs/USER-GUIDE.md) | Installing, updating and uninstalling, sources, browsing and playlists, video formats and adjustments, subtitles, hardware decoding, display settings, controls, passthrough, haptics, remote control and troubleshooting |
 | [Development](docs/DEVELOPMENT.md) | Building and testing, how the code is organised, running without a headset (Monado and the preview harness), and releasing |
 | [Contributing](CONTRIBUTING.md) | What to do before opening a pull request, what it has to say and how to test it |
 
@@ -106,7 +103,7 @@ To update later, open **Settings › Updates** and press **Download and install*
 FramePlayerX comes in English, German, Spanish, French, Polish, Japanese, and Simplified and Traditional Chinese. All but English started as machine drafts, so some wording is likely to be wrong or awkward, and corrections are welcome.
 
 - **Correct or translate** on [Codeberg Translate](https://translate.codeberg.org/projects/frameplayerx/), Codeberg's Weblate. No Git needed: sign in with a Codeberg account, pick a language and edit its messages. A note beside each message says where it shows; "Short" marks a button, chip or tab, which should stay about as long as the English. Changes come back to this repository as pull requests.
-- **Report a mistake** without translating: open a [Translation problem](https://github.com/remotesojourner/frameplayerx/issues/new?template=translation.yml) issue with the language, where it shows and the wording you'd expect.
+- **Report a mistake** without translating: open a [Translation problem](https://github.com/JnKTechstuff/NuvioFrameX/issues/new?template=translation.yml) issue with the language, where it shows and the wording you'd expect.
 - **Add a language**: start it on Codeberg Translate, or ask in an issue. Right-to-left languages (Arabic, Hebrew) and scripts that need shaping (Thai, Hindi and other Indic scripts) can't be shown in the interface yet.
 
 ---
@@ -142,7 +139,7 @@ FramePlayerX began as a fork of [FramePlayer](https://github.com/yellkell/framep
 
 ### Acknowledgements
 
-- Reading hardware-decoded frames straight from the decoder's buffers, without copying them, follows [VideoFrameVR](https://github.com/seaweeduk/VideoFrameVR)'s approach ([#122](https://github.com/remotesojourner/frameplayerx/pull/122)), and it documented how passthrough masks with two layers are stored
+- Reading hardware-decoded frames straight from the decoder's buffers, without copying them, follows [VideoFrameVR](https://github.com/seaweeduk/VideoFrameVR)'s approach ([#122](https://github.com/JnKTechstuff/NuvioFrameX/pull/122)), and it documented how passthrough masks with two layers are stored
 - HDR tone mapping is modelled on [mpv](https://mpv.io)'s: the BT.2390 curve, fitted to each scene's measured peak
 - [Frame Control](https://github.com/saphid/frame-control) by saphid installs FramePlayerX from a PC, and FramePlayerX's install links follow its format
 - The DeoVR remote API, the DeoVR feed and the HereSphere API come from those players; FramePlayerX implements them so the servers and phone apps made for them work with it
@@ -181,7 +178,7 @@ Yes, if it offers one of these: Jellyfin (sign in with Quick Connect or a passwo
 
 ### Will it be released on Steam?
 
-Not for now. I develop FramePlayerX for myself in my free time, and I don't see the point in paying Steam's $100 fee to publish it. If donations through [GitHub Sponsors](https://github.com/sponsors/remotesojourner) ever reach that amount, I'll spend them on releasing it on Steam. I don't expect any, though: it's an app built with the help of AI to solve an immediate need of my own. Meanwhile, the installers in [Quick Start](#quick-start) add it to your Steam library like a game.
+NuvioFrameX is distributed through [GitHub Releases](https://github.com/JnKTechstuff/NuvioFrameX/releases). The installers in [Quick Start](#quick-start) add it to your Steam library.
 
 ---
 

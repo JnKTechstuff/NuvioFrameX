@@ -20,11 +20,10 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.repository == 'remotesojourner/frameplayerx' && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_ACCOUNT_ID != ''
+    if: github.repository == 'JnKTechstuff/NuvioFrameX' && github.ref == 'refs/heads/main' && vars.NUVIOFRAME_CLOUDFLARE_DEPLOY == 'true'
     runs-on: ubuntu-24.04
     environment:
       name: cloudflare-production
-      url: https://frameplayerx.org.uk/
     steps:
       - uses: actions/checkout@v7
         with:
@@ -34,6 +33,8 @@ jobs:
           node-version: '24'
       - run: npm ci --prefix tools/crash-relay --ignore-scripts
       - run: node tools/crash-relay/build-site.mjs
+        env:
+          NUVIOFRAME_SITE_URL: ${{ vars.NUVIOFRAME_SITE_URL }}
       - name: Deploy the website and crash relay
         run: npx --yes wrangler@4.161.0 deploy --config tools/crash-relay/wrangler.toml
         env:

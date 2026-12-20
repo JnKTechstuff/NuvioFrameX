@@ -452,7 +452,11 @@ jobs:
       - name: Generate release notes
         run: |
           cd src
-          git cliff --bump --unreleased --strip header --output ../dist/RELEASE_NOTES.md || true
+          if [ "$TAG" = v1.0.0 ] && [ -f docs/releases/v1.0.0.md ]; then
+            cp docs/releases/v1.0.0.md ../dist/RELEASE_NOTES.md
+          else
+            git cliff --bump --unreleased --strip header --output ../dist/RELEASE_NOTES.md || true
+          fi
           if [ ! -s ../dist/RELEASE_NOTES.md ]; then
             echo "Release $TAG" > ../dist/RELEASE_NOTES.md
           fi

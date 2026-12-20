@@ -1,5 +1,5 @@
 # FramePlayerX, en français. Brouillon automatique (Claude), corrections bienvenues :
-# https://github.com/remotesojourner/frameplayerx#help-translate
+# https://github.com/JnKTechstuff/NuvioFrameX#help-translate
 
 common-change = Modifier
 common-done = OK

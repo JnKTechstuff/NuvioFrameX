@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Install FramePlayerX with Frame Control</title>
   <meta name="description" content="Opens Frame Control on this PC to install the latest FramePlayerX on a paired Steam Frame.">
-  <link rel="canonical" href="https://frameplayerx.org.uk/frame-control">
   <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
   <!-- The README's Frame Control button lands here: GitHub doesn't keep links
        that open apps (frame-control://), a web page can. Opens Frame Control
@@ -40,19 +39,19 @@
     <a href="/" aria-label="FramePlayerX home"><img src="/assets/logo.svg" alt="" width="96" height="96"></a>
     <h1>Install FramePlayer<span class="brand-x">X</span></h1>
     <p>Opening Frame Control on this PC to install the latest release on your Steam Frame.</p>
-    <a class="install" id="install" href="https://github.com/remotesojourner/frameplayerx/releases/latest">Install with Frame Control</a>
+    <a class="install" id="install" href="https://github.com/JnKTechstuff/NuvioFrameX/releases/latest">Install with Frame Control</a>
     <p>Needs Frame Control running on this PC and the headset paired with it, in Developer Mode.</p>
     <div class="missing" id="missing" hidden>
       <p>Frame Control didn't open. <a href="https://github.com/saphid/frame-control/releases/latest">Get Frame Control</a>, pair your headset, then press the button again.</p>
     </div>
     <small>
       Or install another way: <a href="/install">other ways to install</a>
-      · <a href="https://github.com/remotesojourner/frameplayerx/releases/latest">download the release</a>
+      · <a href="https://github.com/JnKTechstuff/NuvioFrameX/releases/latest">download the release</a>
     </small>
   </main>
   <script>
     (() => {
-      const MANIFEST = "https://github.com/remotesojourner/frameplayerx/releases/latest/download/frameplayerx.json";
+      const MANIFEST = "https://github.com/JnKTechstuff/NuvioFrameX/releases/latest/download/frameplayerx.json";
       const link = "frame-control://install?manifest=" + encodeURIComponent(MANIFEST);
       const button = document.getElementById("install");
       button.href = link;

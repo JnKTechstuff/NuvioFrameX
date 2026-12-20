@@ -1,4 +1,2 @@
 User-agent: *
 Allow: /
-
-Sitemap: https://frameplayerx.org.uk/sitemap.xml

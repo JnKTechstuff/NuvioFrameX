@@ -1,5 +1,5 @@
 # FramePlayerX、日本語。機械翻訳の下書き（Claude）です。修正を歓迎します：
-# https://github.com/remotesojourner/frameplayerx#help-translate
+# https://github.com/JnKTechstuff/NuvioFrameX#help-translate
 
 common-change = 変更
 common-done = 完了

@@ -34,9 +34,12 @@ const pages = (await readdir(output, { recursive: true }))
   .filter((file) => file.endsWith(".html") && !unlisted.has(file))
   .map((file) => file.replace(/\.html$/, "").replace(/^index$/, ""))
   .sort();
-const urls = pages.map((page) => `  <url><loc>https://frameplayerx.org.uk/${page}</loc></url>`);
-await writeFile(join(output, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>
+const site = (process.env.NUVIOFRAME_SITE_URL || "").replace(/\/$/, "");
+if (site) {
+  const urls = pages.map((page) => `  <url><loc>${site}/${page}</loc></url>`);
+  await writeFile(join(output, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls.join("\n")}
 </urlset>
 `);
+}

@@ -6,8 +6,8 @@ import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, posix } from "node:path";
 import { Lexer, Marked } from "marked";
 
-const REPO = "https://github.com/remotesojourner/frameplayerx";
-const SITE = "https://frameplayerx.org.uk";
+const REPO = "https://github.com/JnKTechstuff/NuvioFrameX";
+const SITE = process.env.NUVIOFRAME_SITE_URL || "";
 const FRAME_CONTROL = "frame-control://install?manifest=" + encodeURIComponent(`${REPO}/releases/latest/download/frameplayerx.json`);
 
 export async function buildGuide(root, output) {
@@ -61,8 +61,7 @@ export async function buildGuide(root, output) {
     // /frame-control; on the site the button can open Frame Control itself.
     if (target === `${SITE}/frame-control`) return FRAME_CONTROL;
     if (/^[a-z][a-z0-9+.-]*:/i.test(target)) {
-      // A link to this site becomes a path on it, judged by its whole origin
-      // so a look-alike host (frameplayerx.org.uk.example.com) stays as it is.
+      // Only rewrite links to the configured site origin.
       const url = URL.canParse(target) ? new URL(target) : null;
       return url?.origin === SITE ? url.pathname + url.search + url.hash : target;
     }

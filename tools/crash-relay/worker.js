@@ -27,6 +27,9 @@ export default {
     if (request.method !== "POST" || url.pathname !== "/report") {
       return new Response("Not found", { status: 404 });
     }
+    if (!env.REPO || !env.GITHUB_TOKEN) {
+      return new Response("Report relay is not configured", { status: 503 });
+    }
     // The address only counts reports here; it is not kept.
     if (env.LIMITER) {
       const key = request.headers.get("cf-connecting-ip") ?? "unknown";

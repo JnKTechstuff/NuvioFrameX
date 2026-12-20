@@ -1,5 +1,5 @@
 # FramePlayerX, en español. Borrador automático (Claude), se agradecen correcciones:
-# https://github.com/remotesojourner/frameplayerx#help-translate
+# https://github.com/JnKTechstuff/NuvioFrameX#help-translate
 
 common-change = Cambiar
 common-done = Listo

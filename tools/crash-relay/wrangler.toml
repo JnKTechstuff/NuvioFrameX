@@ -1,10 +1,9 @@
 # Serves the public website and handles crash reports (see docs/DEVELOPMENT.md).
-name = "frameplayerx-crash-relay"
+name = "nuvioframex-crash-relay"
 main = "worker.js"
 compatibility_date = "2026-10-01"
 # Released players already send reports to the workers.dev hostname.
 workers_dev = true
-routes = [{ pattern = "frameplayerx.org.uk", custom_domain = true }]
 
 [assets]
 directory = "../../dist/website"
@@ -15,9 +14,9 @@ not_found_handling = "404-page"
 
 [vars]
 # The private repository the reports become issues in.
-REPO = "remotesojourner/frameplayerx-crashes"
+REPO = ""
 # The repository whose releases update checks read.
-RELEASES_REPO = "remotesojourner/frameplayerx"
+RELEASES_REPO = "JnKTechstuff/NuvioFrameX"
 
 # At most 5 reports a minute from one address.
 [[ratelimits]]

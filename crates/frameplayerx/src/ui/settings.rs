@@ -1427,12 +1427,9 @@ fn about_text(text: &str) -> &str {
 }
 
 /// The project's pages, as About lists them.
-const WEBSITE: &str = "frameplayerx.org.uk";
-const GUIDE: &str = "frameplayerx.org.uk/guide";
-const DISCORD: &str = "discord.gg/tDZRuZDY7d";
-const GITHUB: &str = "github.com/remotesojourner/frameplayerx";
-const ISSUES: &str = "github.com/remotesojourner/frameplayerx/issues/new/choose";
-const SPONSOR: &str = "github.com/sponsors/remotesojourner";
+const GUIDE: &str = "github.com/JnKTechstuff/NuvioFrameX/blob/main/docs/USER-GUIDE.md";
+const GITHUB: &str = "github.com/JnKTechstuff/NuvioFrameX";
+const ISSUES: &str = "github.com/JnKTechstuff/NuvioFrameX/issues/new/choose";
 
 fn about(ui: &mut egui::Ui, v: &mut View) {
     ui.label(
@@ -1444,12 +1441,9 @@ fn about(ui: &mut egui::Ui, v: &mut View) {
     );
     heading(ui, tr!("settings-about-links"));
     let tiles = [
-        (icons::GLOBE, tr!("settings-about-website"), WEBSITE),
         (icons::BOOK_OPEN, tr!("settings-about-guide"), GUIDE),
-        (icons::DISCORD_LOGO, tr!("settings-about-discord"), DISCORD),
         (icons::GITHUB_LOGO, tr!("settings-about-github"), GITHUB),
         (icons::BUG, tr!("settings-about-issue"), ISSUES),
-        (icons::HEART, tr!("settings-about-sponsor"), SPONSOR),
     ];
     if let Some(i) = widgets::link_tiles(ui, &tiles) {
         v.actions.push(Action::OpenWebPage(tiles[i].2.into()));

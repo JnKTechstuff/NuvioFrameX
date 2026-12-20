@@ -28,7 +28,7 @@ or your network.
 **On the headset, in Desktop Mode (no PC).** Open this page in the
 headset's browser and press the button to download the installer:
 
-<a href="https://github.com/remotesojourner/frameplayerx/releases/latest/download/Install-FramePlayerX.desktop"><img src="../assets/install-button.svg" alt="Install in Desktop Mode" width="240" /></a>
+<a href="https://github.com/JnKTechstuff/NuvioFrameX/releases/latest/download/Install-FramePlayerX.desktop"><img src="../assets/install-button.svg" alt="Install in Desktop Mode" width="240" /></a>
 
 Open `Install-FramePlayerX.desktop` from your Downloads folder and confirm
 when Desktop Mode asks whether to trust it. A terminal window opens and:
@@ -44,7 +44,7 @@ If Steam can't be updated while it's running, the installer asks to close
 it; the app then appears when you return to Gaming Mode, which it offers to
 do. Run the same file again to reinstall. To install the newest release,
 betas included, download `frameplayerx-desktop-install.py` from the
-[release page](https://github.com/remotesojourner/frameplayerx/releases/latest)
+[release page](https://github.com/JnKTechstuff/NuvioFrameX/releases/latest)
 and run it in Konsole:
 
 ```
@@ -58,13 +58,10 @@ Valve's SteamOS Devkit Client.
 **With Frame Control, from a PC.** With Frame Control running on your PC
 and the headset paired, press the button in your PC's browser:
 
-<a href="https://frameplayerx.org.uk/frame-control"><img src="../assets/frame-control-button.svg" alt="Install with Frame Control" width="240" /></a>
-
-If the Frame Control button doesn't open Frame Control, paste this link into
-the browser's address bar instead:
+Copy this link into the PC browser's address bar to open Frame Control:
 
 ```
-frame-control://install?manifest=https%3A%2F%2Fgithub.com%2Fremotesojourner%2Fframeplayerx%2Freleases%2Flatest%2Fdownload%2Fframeplayerx.json
+frame-control://install?manifest=https%3A%2F%2Fgithub.com%2FJnKTechstuff%2FNuvioFrameX%2Freleases%2Flatest%2Fdownload%2Fframeplayerx.json
 ```
 
 Frame Control reads the release's manifest (`frameplayerx.json`), downloads
@@ -123,7 +120,7 @@ left off. Your videos are never touched.
 **On the headset, in Desktop Mode (no PC).** Open this page in the
 headset's browser and press the button to download the uninstaller:
 
-<a href="https://github.com/remotesojourner/frameplayerx/releases/latest/download/Uninstall-FramePlayerX.desktop"><img src="../assets/uninstall-button.svg" alt="Uninstall in Desktop Mode" width="240" /></a>
+<a href="https://github.com/JnKTechstuff/NuvioFrameX/releases/latest/download/Uninstall-FramePlayerX.desktop"><img src="../assets/uninstall-button.svg" alt="Uninstall in Desktop Mode" width="240" /></a>
 
 Open `Uninstall-FramePlayerX.desktop` from your Downloads folder and
 confirm when Desktop Mode asks whether to trust it. A terminal window
@@ -135,7 +132,7 @@ From Konsole, the same installer's `--remove` does this, and
 `--remove --purge` deletes your settings and watch history without asking:
 
 ```
-curl -fsSL https://github.com/remotesojourner/frameplayerx/releases/latest/download/frameplayerx-desktop-install.py -o /tmp/frameplayerx-desktop-install.py
+curl -fsSL https://github.com/JnKTechstuff/NuvioFrameX/releases/latest/download/frameplayerx-desktop-install.py -o /tmp/frameplayerx-desktop-install.py
 python3 /tmp/frameplayerx-desktop-install.py --remove
 ```
 
@@ -1834,7 +1831,7 @@ sign in with a Codeberg account, pick a language and edit its messages; no Git
 is needed. A note beside each message says where it shows, and "Short" marks a
 button, chip or tab, which should stay about as long as the English. To report
 a mistake without correcting it, open a
-[Translation problem](https://github.com/remotesojourner/frameplayerx/issues/new?template=translation.yml)
+[Translation problem](https://github.com/JnKTechstuff/NuvioFrameX/issues/new?template=translation.yml)
 issue with the language, where it shows and the wording you'd expect.
 
 ## Troubleshooting

@@ -1,5 +1,5 @@
 # FramePlayerX, Deutsch. Maschinell entworfen (Claude), Korrekturen willkommen:
-# https://github.com/remotesojourner/frameplayerx#help-translate
+# https://github.com/JnKTechstuff/NuvioFrameX#help-translate
 
 common-change = Ändern
 common-done = Fertig

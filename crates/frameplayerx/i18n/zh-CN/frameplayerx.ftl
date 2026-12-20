@@ -1,5 +1,5 @@
 # FramePlayerX，简体中文。机器翻译草稿（Claude），欢迎指正：
-# https://github.com/remotesojourner/frameplayerx#help-translate
+# https://github.com/JnKTechstuff/NuvioFrameX#help-translate
 
 common-change = 更改
 common-done = 完成
