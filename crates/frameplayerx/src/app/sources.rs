@@ -217,6 +217,9 @@ impl App {
             return;
         };
         let name = self.source_name(&source);
+        if kind == fp_sources::SourceKind::Nuvio {
+            self.ui.screen = Screen::Nuvio;
+        }
         self.feed_queue.clear();
         let view = |page| SourceView {
             source: source.clone(),

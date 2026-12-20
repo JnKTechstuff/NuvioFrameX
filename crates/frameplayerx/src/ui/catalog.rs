@@ -95,6 +95,8 @@ pub struct Grid {
     pub query: CatalogQuery,
     pub items: Vec<CatalogItem>,
     pub total: usize,
+    /// Server offset for a paginated addon listing.
+    pub next_start: Option<usize>,
     pub typed: Option<Instant>,
     /// Every item of a shuffle, in its order, which its pages follow.
     pub order: Option<Vec<String>>,
@@ -135,6 +137,7 @@ impl Grid {
             query,
             items: Vec::new(),
             total: 0,
+            next_start: None,
             typed: None,
             order: None,
             facets: Facets::Unasked,
@@ -221,7 +224,7 @@ impl Grid {
 
     /// The next page: of a shuffle, its next items by id.
     fn next_page(&self) -> CatalogQuery {
-        let start = self.items.len();
+        let start = self.next_start.unwrap_or(self.items.len());
         let ids = self
             .order
             .as_ref()
@@ -368,6 +371,7 @@ pub fn run(src: &dyn Catalog, load: &Load) -> fp_sources::Result<Loaded> {
                 page: CatalogPage {
                     total: order.len(),
                     items,
+                    next_start: None,
                 },
                 append: false,
                 order: Some(order),
@@ -489,11 +493,25 @@ impl CatalogView {
                     by_id,
                 },
             ) => {
-                if append {
+                let previous_cursor = g.next_start;
+                let cursor = page.next_start;
+                let previous_len = g.items.len();
+                if append && (previous_cursor.is_some() || cursor.is_some()) {
+                    let mut seen: std::collections::HashSet<_> =
+                        g.items.iter().map(|i| i.id.clone()).collect();
+                    g.items
+                        .extend(page.items.into_iter().filter(|i| seen.insert(i.id.clone())));
+                } else if append {
                     g.items.extend(page.items);
                 } else {
                     g.items = page.items;
                 }
+                // Some addons ignore skip. Stop if a page adds no titles.
+                g.next_start = if append && g.items.len() == previous_len {
+                    None
+                } else {
+                    cursor
+                };
                 if order.is_some() {
                     g.order = order;
                 } else if !by_id && !append {
@@ -501,6 +519,8 @@ impl CatalogView {
                 }
                 g.total = match &g.order {
                     Some(o) => o.len(),
+                    None if g.next_start.is_some() => g.items.len() + 1,
+                    None if previous_cursor.is_some() => g.items.len(),
                     None => page.total.max(g.items.len()),
                 };
             }
@@ -858,7 +878,7 @@ pub fn page(
         refresh = widgets::icon_button(ui, icons::ARROWS_CLOCKWISE, 44.0, false)
             .tip(tr!("feed-refresh"))
             .clicked();
-        if shows_videos(&p.body) {
+        if !prefer_source_selection && shows_videos(&p.body) {
             let button = widgets::button_sized(
                 ui,
                 Some(icons::PLAY),
@@ -877,7 +897,16 @@ pub fn page(
             }
         }
         if let Body::Home { search, typed, .. } | Body::Search { search, typed, .. } = &mut p.body
-            && page::search_field(ui, search, tr!("jf-search-server"), 220.0)
+            && page::search_field(
+                ui,
+                search,
+                if prefer_source_selection {
+                    "Search Nuvio"
+                } else {
+                    tr!("jf-search-server")
+                },
+                220.0,
+            )
         {
             *typed = Some(Instant::now());
         }
@@ -912,10 +941,14 @@ pub fn page(
     } else {
         None
     };
-    let controls = discover.or(match &mut p.body {
-        Body::Grid(g) => grid_controls(ui, v, g, caps),
-        _ => None,
-    });
+    let controls = if prefer_source_selection {
+        discover
+    } else {
+        match &mut p.body {
+            Body::Grid(g) => grid_controls(ui, v, g, caps),
+            _ => None,
+        }
+    };
     let top = match &mut p.body {
         Body::Grid(g) => std::mem::take(&mut g.to_top),
         _ => false,
@@ -1515,6 +1548,7 @@ fn discover_controls(
         }
         .to_owned()
     };
+    widgets::section_label(ui, "Discover");
     ui.horizontal_wrapped(|ui| {
         egui::ComboBox::from_id_salt("nuvio-content-type")
             .selected_text(if content_type.is_empty() {
@@ -1558,12 +1592,10 @@ fn discover_controls(
         if let Some(index) = selected
             && !catalogs[index].genres.is_empty()
         {
-            if genre.is_none() && changed {
-                genre = catalogs[index].genres.first().cloned();
-            }
             egui::ComboBox::from_id_salt("nuvio-subcategory")
                 .selected_text(genre.as_deref().unwrap_or("All"))
                 .show_ui(ui, |ui| {
+                    changed |= ui.selectable_value(&mut genre, None, "All").changed();
                     for option in &catalogs[index].genres {
                         changed |= ui
                             .selectable_value(&mut genre, Some(option.clone()), option)
@@ -1587,14 +1619,11 @@ fn home_rows(
     prefer_source_selection: bool,
 ) -> Option<Go> {
     ui.add_space(6.0);
-    let mut go = item_row(
-        ui,
-        v,
-        tr!("jf-my-media"),
-        &h.libraries,
-        true,
-        prefer_source_selection,
-    );
+    let mut go = if prefer_source_selection {
+        None
+    } else {
+        item_row(ui, v, tr!("jf-my-media"), &h.libraries, true, false)
+    };
     go = go.or(item_row(
         ui,
         v,
@@ -1796,7 +1825,7 @@ fn grid_with_options(
     prefer_source_selection: bool,
 ) -> Option<Go> {
     if g.items.is_empty() {
-        return None;
+        return (g.next_start.is_some() && !loading).then(|| Go::Reload(Load::Grid(g.next_page())));
     }
     // Room for a card of the first row to lift.
     ui.add_space(8.0);
@@ -2964,6 +2993,56 @@ mod tests {
     }
 
     #[test]
+    fn addon_pages_advance_by_server_offset_and_stop_on_repeats() {
+        let mut view = CatalogView::new(1);
+        view.pages.push(Page {
+            seq: 2,
+            request_seq: None,
+            loading: true,
+            error: None,
+            body: Body::Grid(Box::new(Grid::new(
+                "Discover".into(),
+                CatalogQuery::default(),
+            ))),
+        });
+        let page = || Loaded::Grid {
+            page: CatalogPage {
+                items: vec![item("one", CatalogKind::Movie)],
+                total: 1,
+                next_start: Some(25),
+            },
+            append: false,
+            order: None,
+            by_id: false,
+        };
+        view.loaded(2, Ok(page()));
+        let Body::Grid(grid) = &view.pages[1].body else {
+            panic!()
+        };
+        assert_eq!(grid.next_page().start, 25);
+        view.loaded(
+            2,
+            Ok(Loaded::Grid {
+                page: CatalogPage {
+                    items: vec![item("one", CatalogKind::Movie)],
+                    total: 26,
+                    next_start: Some(50),
+                },
+                append: true,
+                order: None,
+                by_id: false,
+            }),
+        );
+        let Body::Grid(grid) = &view.pages[1].body else {
+            panic!()
+        };
+        assert_eq!(
+            (grid.items.len(), grid.total, grid.next_start),
+            (1, 1, None)
+        );
+    }
+
+    #[test]
     fn answers_reach_the_page_that_asked() {
         let mut j = CatalogView::new(1);
         j.pages.push(Page {
@@ -2980,6 +3059,7 @@ mod tests {
             ))),
         });
         let page = |n: usize| CatalogPage {
+            next_start: None,
             items: (0..n)
                 .map(|i| item(&i.to_string(), CatalogKind::Movie))
                 .collect(),
@@ -3045,6 +3125,7 @@ mod tests {
         assert!(view.pages[0].loading, "facets do not finish the listing");
         let reply = |id: &str| Loaded::Grid {
             page: CatalogPage {
+                next_start: None,
                 items: vec![item(id, CatalogKind::Movie)],
                 total: 1,
             },
@@ -3109,6 +3190,7 @@ mod tests {
         let refreshed = view.begin_request(page, 4, &reload).unwrap();
         let reply = |id: &str, append: bool| Loaded::Grid {
             page: CatalogPage {
+                next_start: None,
                 items: vec![item(id, CatalogKind::Movie)],
                 total: 1,
             },
@@ -3173,6 +3255,7 @@ mod tests {
         j.pages[0].body = Body::Grid(Box::new(g));
         let order: Vec<String> = (0..150).map(|i| format!("id{i}")).collect();
         let items = |ids: &[String]| CatalogPage {
+            next_start: None,
             items: ids.iter().map(|i| item(i, CatalogKind::Movie)).collect(),
             total: 0,
         };

@@ -558,6 +558,7 @@ pub(crate) fn parse_page(v: &Value, base: &str) -> MbPage {
         .map(|n| n.max(0.0) as usize)
         .unwrap_or(items.len());
     MbPage {
+        next_start: None,
         total: total.max(items.len()),
         items,
     }

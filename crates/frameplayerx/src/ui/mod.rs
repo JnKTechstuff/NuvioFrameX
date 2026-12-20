@@ -509,6 +509,7 @@ pub enum Screen {
     /// Everything watched, searchable and sortable.
     History,
     Sources,
+    Nuvio,
     Settings,
     /// Your playlists, and one of them.
     Playlists,

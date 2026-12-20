@@ -196,6 +196,59 @@ fn rows(v: &mut View) -> Vec<Row> {
         .collect()
 }
 
+pub fn nuvio(ui: &mut egui::Ui, v: &mut View) {
+    let accounts: Vec<_> = v
+        .services
+        .source_configs
+        .iter()
+        .filter(|c| c.kind() == SourceKind::Nuvio)
+        .map(|c| (c.id().to_owned(), c.name().to_owned()))
+        .collect();
+    if accounts.len() > 1 {
+        let current = v.state.source.as_ref().map(|s| s.source.as_str());
+        egui::ComboBox::from_id_salt("nuvio-account")
+            .selected_text(
+                accounts
+                    .iter()
+                    .find(|(id, _)| Some(id.as_str()) == current)
+                    .map_or("Choose account", |(_, name)| name.as_str()),
+            )
+            .show_ui(ui, |ui| {
+                for (id, name) in &accounts {
+                    if ui
+                        .selectable_label(Some(id.as_str()) == current, name)
+                        .clicked()
+                    {
+                        v.actions.push(Action::OpenSource(id.clone()));
+                    }
+                }
+            });
+    }
+    let is_nuvio = v.state.source.as_ref().is_some_and(|source| {
+        v.services
+            .source_config(&source.source)
+            .is_some_and(|c| c.kind() == SourceKind::Nuvio)
+    });
+    if is_nuvio {
+        browse(ui, v);
+    } else {
+        page_header(
+            ui,
+            "Nuvio",
+            Some("Connect your Nuvio account to browse Discover."),
+            |_| {},
+        );
+        if widgets::button(ui, Some(icons::PLUS), "Connect Nuvio", Kind::Primary).clicked() {
+            v.state.screen = Screen::Sources;
+            v.state.source = None;
+            v.state.source_form = Some(SourceForm {
+                kind: SourceKind::Nuvio,
+                ..Default::default()
+            });
+        }
+    }
+}
+
 pub fn sources(ui: &mut egui::Ui, v: &mut View) {
     if v.state.pin_form.is_some() {
         pin_form(ui, v);
@@ -334,8 +387,16 @@ fn browse(ui: &mut egui::Ui, v: &mut View) {
         return;
     };
     // The list of sources first, then the source's own places.
-    let mut trail = vec![tr!("nav-sources").to_string()];
-    trail.extend(sv.trail());
+    let mut trail = if v.state.screen == Screen::Nuvio {
+        sv.trail()
+    } else {
+        let mut trail = vec![tr!("nav-sources").to_string()];
+        trail.extend(sv.trail());
+        trail
+    };
+    if trail.is_empty() {
+        trail.push("Nuvio".into());
+    }
     let go = match &mut sv.page {
         SourcePage::Folders(b) => super::folders::page(ui, v, &trail, b),
         SourcePage::Local(l) => super::local::page(ui, v, &trail, l),
@@ -346,7 +407,15 @@ fn browse(ui: &mut egui::Ui, v: &mut View) {
     };
     let step = match go {
         None => Back::Done,
+        Some(Go::Back) if v.state.screen == Screen::Nuvio => match sv.back() {
+            Back::Leave => {
+                v.state.screen = Screen::Home;
+                Back::Done
+            }
+            step => step,
+        },
         Some(Go::Back) => sv.back(),
+        Some(Go::To(0)) if v.state.screen == Screen::Nuvio => sv.up_to(0),
         Some(Go::To(0)) => Back::Leave,
         Some(Go::To(place)) => sv.up_to(place - 1),
     };

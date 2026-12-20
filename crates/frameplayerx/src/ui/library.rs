@@ -76,6 +76,7 @@ pub fn browser(ctx: &egui::Context, v: &mut View) {
                 }
                 Screen::Playlists => super::playlists::page(ui, v),
                 Screen::Sources => super::sources::sources(ui, v),
+                Screen::Nuvio => super::sources::nuvio(ui, v),
                 Screen::Settings => super::settings::settings(ui, v),
                 Screen::UpNext => super::queue::page(ui, v),
             }
@@ -223,6 +224,7 @@ fn nav(ui: &mut egui::Ui, v: &mut View) {
             (Screen::History, icons::CLOCK, tr!("nav-history")),
             (Screen::Playlists, icons::PLAYLIST, tr!("nav-playlists")),
             (Screen::Sources, icons::HARD_DRIVES, tr!("nav-sources")),
+            (Screen::Nuvio, icons::MONITOR_PLAY, "Nuvio"),
             (Screen::Settings, icons::GEAR_SIX, tr!("nav-settings")),
         ];
         if !v.settings.watch_history {
@@ -254,6 +256,39 @@ fn nav(ui: &mut egui::Ui, v: &mut View) {
             let selected = v.state.screen == s && v.state.picking.is_none();
             if widgets::nav_tab(ui, icon, label, selected, labelled).clicked() {
                 v.state.press_tab(s);
+                if s == Screen::Nuvio {
+                    let current = v
+                        .state
+                        .source
+                        .as_ref()
+                        .and_then(|s| v.services.source_config(&s.source))
+                        .filter(|c| c.kind() == fp_sources::SourceKind::Nuvio);
+                    if let Some(config) = current.or_else(|| {
+                        v.services
+                            .source_configs
+                            .iter()
+                            .find(|c| c.kind() == fp_sources::SourceKind::Nuvio)
+                    }) {
+                        let id = config.id();
+                        if selected
+                            || !v
+                                .state
+                                .source
+                                .as_ref()
+                                .is_some_and(|source| source.source == id)
+                        {
+                            v.actions.push(Action::OpenSource(id.to_owned()));
+                        }
+                    }
+                } else if s == Screen::Sources
+                    && v.state.source.as_ref().is_some_and(|source| {
+                        v.services
+                            .source_config(&source.source)
+                            .is_some_and(|c| c.kind() == fp_sources::SourceKind::Nuvio)
+                    })
+                {
+                    v.state.source = None;
+                }
             }
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

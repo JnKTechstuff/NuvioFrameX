@@ -256,7 +256,14 @@ impl PlexSource {
         let total = num(c, "totalSize")
             .map(|n| n.max(0.0) as usize)
             .unwrap_or_else(|| offset.saturating_add(raw.len()));
-        Ok((CatalogPage { items, total }, raw.len()))
+        Ok((
+            CatalogPage {
+                items,
+                total,
+                next_start: None,
+            },
+            raw.len(),
+        ))
     }
 
     /// Up to `query.limit` items from `query.start`, over as many requests as
@@ -287,6 +294,7 @@ impl PlexSource {
             q.start += raw;
             if raw == 0 || sent >= wanted || q.start >= page.total {
                 return Ok(CatalogPage {
+                    next_start: None,
                     items,
                     total: page.total,
                 });
@@ -618,6 +626,7 @@ impl Catalog for PlexSource {
                 }
             }
             return Ok(CatalogPage {
+                next_start: None,
                 total: items.len(),
                 items,
             });

@@ -625,6 +625,7 @@ impl Catalog for NuvioSource {
                 .filter_map(|id| self.item(id).ok())
                 .collect();
             return Ok(CatalogPage {
+                next_start: None,
                 items,
                 total: query.ids.len(),
             });
@@ -648,6 +649,7 @@ impl Catalog for NuvioSource {
                 .collect();
             let total = items.len();
             return Ok(CatalogPage {
+                next_start: None,
                 items: items
                     .into_iter()
                     .skip(query.start)
@@ -669,6 +671,7 @@ impl Catalog for NuvioSource {
                 .collect();
             let total = items.len();
             return Ok(CatalogPage {
+                next_start: None,
                 items: items
                     .into_iter()
                     .skip(query.start)
@@ -714,6 +717,7 @@ impl Catalog for NuvioSource {
                 .collect();
             let total = items.len();
             return Ok(CatalogPage {
+                next_start: None,
                 items: items
                     .into_iter()
                     .skip(query.start)
@@ -743,10 +747,16 @@ impl Catalog for NuvioSource {
                 .map(String::as_str)
         });
         let (items, count) = self.catalog_items(addon, catalog, search, genre, query.start)?;
-        let page_size = catalog.page_size.unwrap_or(query.limit).max(1);
-        let more = catalog.extra.iter().any(|e| e.name == "skip") && count >= page_size;
+        // Addons may return fewer items than our requested page size. Keep
+        // asking until they return an empty page, advancing by raw results.
+        let more = catalog.extra.iter().any(|e| e.name == "skip") && count > 0;
+        let next_start = more.then_some(query.start + count);
         let total = query.start + items.len() + usize::from(more);
-        Ok(CatalogPage { items, total })
+        Ok(CatalogPage {
+            items,
+            total,
+            next_start,
+        })
     }
 
     fn shuffled(&self, query: &CatalogQuery) -> Result<Vec<String>> {

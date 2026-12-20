@@ -466,6 +466,8 @@ pub struct CatalogPage {
     pub items: Vec<CatalogItem>,
     /// Items in the whole listing.
     pub total: usize,
+    /// Server offset for the next page when it differs from the visible count.
+    pub next_start: Option<usize>,
 }
 
 /// A server's front page.
