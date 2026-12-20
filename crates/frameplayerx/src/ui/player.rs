@@ -2126,13 +2126,157 @@ pub(super) fn vr_tab(
                 {
                     s.focus_own = Some(false);
                     s.comfort_focus = g.comfort_focus;
+                    s.focus_strength = g.focus_strength;
+                    s.stereo_comfort = g.stereo_comfort;
+                    s.focus_tuning = g.focus_tuning;
                 }
                 let sw = widgets::switch(ui, &mut on);
                 if sw.changed() {
+                    if !s.own_focus()
+                        && let Some(g) = global
+                    {
+                        s.focus_strength = g.focus_strength;
+                        s.stereo_comfort = g.stereo_comfort;
+                        s.focus_tuning = g.focus_tuning;
+                    }
                     s.comfort_focus = on;
                     s.focus_own = Some(global.is_some());
                 }
             });
+            let mut strength = if s.own_focus() {
+                s.focus_strength
+            } else {
+                global.map_or(s.focus_strength, |g| g.focus_strength)
+            };
+            if r.slider(
+                tr!("adjust-focus-strength"),
+                Some(tr!("adjust-focus-strength-desc")),
+                &mut strength,
+                0.0..=2.0,
+                1.0,
+                "×",
+                2,
+            ) {
+                s.focus_strength = strength;
+                if !s.own_focus()
+                    && let Some(g) = global
+                {
+                    s.comfort_focus = g.comfort_focus;
+                    s.stereo_comfort = g.stereo_comfort;
+                    s.focus_tuning = g.focus_tuning;
+                }
+                s.focus_own = Some(global.is_some());
+            }
+            let mut tuning = if s.own_focus() {
+                s.focus_tuning
+            } else {
+                global.map_or(s.focus_tuning, |g| g.focus_tuning)
+            };
+            let mut changed = r.slider(
+                tr!("adjust-focus-min"),
+                Some(tr!("adjust-focus-range-desc")),
+                &mut tuning.min_distance,
+                0.1..=5.0,
+                0.1,
+                " m",
+                1,
+            );
+            changed |= r.slider(
+                tr!("adjust-focus-max"),
+                None,
+                &mut tuning.max_distance,
+                1.0..=50.0,
+                50.0,
+                " m",
+                1,
+            );
+            changed |= r.slider(
+                tr!("adjust-focus-speed"),
+                Some(tr!("adjust-focus-speed-desc")),
+                &mut tuning.speed,
+                0.25..=2.0,
+                1.0,
+                "×",
+                2,
+            );
+            if changed {
+                tuning.max_distance = tuning.max_distance.max(tuning.min_distance);
+                if !s.own_focus()
+                    && let Some(g) = global
+                {
+                    s.comfort_focus = g.comfort_focus;
+                    s.focus_strength = g.focus_strength;
+                    s.stereo_comfort = g.stereo_comfort;
+                }
+                s.focus_tuning = tuning;
+                s.focus_own = Some(global.is_some());
+            }
+        }
+        r.row(
+            tr!("adjust-stereo-comfort"),
+            Some(tr!("adjust-stereo-comfort-desc")),
+            |ui| {
+                use fp_core::view::StereoComfort;
+                if !can_focus
+                    && s.own_focus()
+                    && let Some(g) = global
+                    && widgets::icon_button(ui, icons::ARROW_COUNTER_CLOCKWISE, 40.0, false)
+                        .tip(tr!("adjust-reset"))
+                        .clicked()
+                {
+                    s.focus_own = Some(false);
+                    s.comfort_focus = g.comfort_focus;
+                    s.focus_strength = g.focus_strength;
+                    s.stereo_comfort = g.stereo_comfort;
+                    s.focus_tuning = g.focus_tuning;
+                }
+                let current = if s.own_focus() {
+                    s.stereo_comfort
+                } else {
+                    global.map_or(s.stereo_comfort, |g| g.stereo_comfort)
+                };
+                for (mode, label) in [
+                    (StereoComfort::Stereo, tr!("adjust-stereo-original")),
+                    (StereoComfort::LeftMono, tr!("adjust-stereo-left")),
+                    (StereoComfort::RightMono, tr!("adjust-stereo-right")),
+                ] {
+                    if widgets::chip(ui, label, current == mode).clicked() && current != mode {
+                        if !s.own_focus()
+                            && let Some(g) = global
+                        {
+                            s.comfort_focus = g.comfort_focus;
+                            s.focus_strength = g.focus_strength;
+                            s.focus_tuning = g.focus_tuning;
+                        }
+                        s.stereo_comfort = mode;
+                        s.focus_own = Some(global.is_some());
+                    }
+                }
+            },
+        );
+        let mut lean = s.head_lean * 100.0;
+        if r.slider(
+            tr!("adjust-head-lean"),
+            Some(tr!("adjust-head-lean-desc")),
+            &mut lean,
+            0.0..=100.0,
+            0.0,
+            "%",
+            0,
+        ) {
+            s.head_lean = lean / 100.0;
+        }
+        let mut vignette = s.comfort_vignette * 100.0;
+        if r.slider(
+            tr!("adjust-comfort-vignette"),
+            Some(tr!("adjust-comfort-vignette-desc")),
+            &mut vignette,
+            0.0..=100.0,
+            0.0,
+            "%",
+            0,
+        ) {
+            s.comfort_vignette = vignette / 100.0;
         }
         r.slider(
             tr!("adjust-depth"),

@@ -23,7 +23,8 @@ struct Params {
     proj: vec4<f32>,
     // x: lens k1, y: lens k2, z: vertical align, w: rotation align (radians)
     lens: vec4<f32>,
-    // Fisheye: xy the image circle's diameter in eye-image units
+    // Fisheye: xy circle diameter; z source eye override (0 stereo, 1 left, 2 right);
+    // w dynamic comfort vignette strength.
     circle: vec4<f32>,
     // Fisheye: each image circle's centre offset in eye-image units, the
     // left or top image's in xy, the other's in zw
@@ -338,8 +339,15 @@ fn flat_surface(origin: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(u, 0.5 - p.y / h, 1.0);
 }
 
+fn source_eye(eye: u32) -> u32 {
+    if (params.circle.z > 0.5) {
+        return select(0u, 1u, params.circle.z > 1.5);
+    }
+    return eye;
+}
+
 fn to_eye_rect(uv: vec2<f32>, eye: u32) -> vec2<f32> {
-    let slot = f32(eye ^ params.mode.z);
+    let slot = f32(source_eye(eye) ^ params.mode.z);
     switch params.mode.y {
         case 1u: { return vec2<f32>(uv.x * 0.5 + slot * 0.5, uv.y); }
         case 2u: { return vec2<f32>(uv.x, uv.y * 0.5 + slot * 0.5); }
@@ -364,7 +372,7 @@ fn stored_uv(uv: vec2<f32>) -> vec2<f32> {
 // fs_focus and the eye passes without it read the video as filmed. Callers
 // pass it as a constant, so each pipeline compiles only its own case.
 fn video_uv(dir: vec3<f32>, eye: u32, comfort: bool) -> vec2<f32> {
-    let s = select(-0.5, 0.5, eye == 1u);
+    let s = select(-0.5, 0.5, source_eye(eye) == 1u);
     var d = rot_y(params.proj.w * s) * dir;
     // Comfort focus eases along the eyes' baseline, whichever way the head is.
     if (comfort) {
@@ -389,7 +397,7 @@ fn video_uv(dir: vec3<f32>, eye: u32, comfort: bool) -> vec2<f32> {
     }
     if (kind == 2u) {
         // The centres belong to the images, so they follow a swap.
-        let slot = select(0u, eye ^ params.mode.z, params.mode.y != 0u);
+        let slot = select(0u, source_eye(eye) ^ params.mode.z, params.mode.y != 0u);
         let centre = 0.5 + select(params.centres.xy, params.centres.zw, slot == 1u);
         return fisheye_uv(d, params.proj.x, params.lens.x, params.lens.y, params.circle.xy, centre);
     }
@@ -537,7 +545,7 @@ fn shade(in: VsOut, comfort: bool, glow: bool) -> vec4<f32> {
     // the frame's top middle for the left half and on its corner for the
     // right half, wrapping round the frame's edges.
     if (params.key2.z > 0.0) {
-        let slot = f32(eye ^ params.mode.z);
+        let slot = f32(source_eye(eye) ^ params.mode.z);
         let k = params.key2.z;
         let m = fract(vec2<f32>((1.0 - slot) * 0.5 + (uv.x - 0.5) * k * 0.5, (uv.y - 0.5) * k));
         let mask = sample_yuv(stored_uv(m));
@@ -563,6 +571,10 @@ fn shade(in: VsOut, comfort: bool, glow: bool) -> vec4<f32> {
     let col = shown(rgb);
     // Over the (premultiplied) background: keyed-out pixels show it.
     var out = vec4<f32>(col * alpha + params.bg_color.rgb * (1.0 - alpha), alpha + params.bg_color.a * (1.0 - alpha));
+    if (params.mode.x != 0u && params.circle.w > 0.0) {
+        let edge = smoothstep(0.55, 1.25, length(in.ndc));
+        out = vec4<f32>(out.rgb * (1.0 - edge * params.circle.w), out.a);
+    }
     if (params.mode.x == 0u && params.overlay.z > params.overlay.x) {
         out = over_subtitles(out, uv);
     }

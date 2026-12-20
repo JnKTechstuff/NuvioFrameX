@@ -1072,7 +1072,17 @@ impl ComfortFocus {
     /// eyes look doesn't enter: the readings come from there, and the eyes
     /// roaming over what is in focus (or a blink) say nothing about how
     /// near it is.
+    #[cfg(test)]
     pub fn step(&mut self, now: Instant, lever: Lever) -> Focus {
+        self.step_tuned(now, lever, fp_core::view::FocusTuning::default())
+    }
+
+    pub fn step_tuned(
+        &mut self,
+        now: Instant,
+        lever: Lever,
+        tuning: fp_core::view::FocusTuning,
+    ) -> Focus {
         let dt = self
             .last_step_at
             .map(|prev| now.saturating_duration_since(prev).as_secs_f32().min(0.1))
@@ -1087,7 +1097,11 @@ impl ComfortFocus {
         }
 
         if let Some((Some(n), along)) = self.pending.take() {
-            self.read(n.clamp(1.0 / FARTHEST, 1.0 / NEAREST), along);
+            let min = tuning.min_distance.clamp(NEAREST, FARTHEST);
+            let max = tuning.max_distance.clamp(min, FARTHEST);
+            if n >= 1.0 / max && n <= 1.0 / min {
+                self.read(n, along);
+            }
         }
         // Something farther has stayed in focus: ease out for it.
         if let Some((want, a, since)) = self.lower
@@ -1121,6 +1135,8 @@ impl ComfortFocus {
         } else {
             (EASE_OUT_OMEGA, EASE_OUT_MAX_SPEED)
         };
+        let speed = tuning.speed.clamp(0.25, 2.0);
+        let (omega, max_speed) = (omega * speed, max_speed * speed);
         let x = self.corr - self.target;
         let decay = (-omega * dt).exp();
         let tmp = (self.vel + omega * x) * dt;
@@ -1636,6 +1652,29 @@ mod tests {
     /// A [`redraw_lever`] so long the re-projection follows every change.
     const LEVER: Lever = Lever { side: 0.0, up: 1.0 };
     const AHEAD: Vec3 = Vec3::NEG_Z;
+
+    #[test]
+    fn focus_distance_limits_reject_outside_readings() {
+        let mut focus = ComfortFocus::default();
+        let mut now = Instant::now();
+        let tuning = fp_core::view::FocusTuning {
+            min_distance: 1.0,
+            max_distance: 5.0,
+            speed: 1.0,
+        };
+        for _ in 0..4 {
+            now += FRAME;
+            focus.pending = Some((Some(2.0), 0.0));
+            focus.step_tuned(now, LEVER, tuning);
+        }
+        assert!(focus.accepted.is_none());
+        for _ in 0..4 {
+            now += FRAME;
+            focus.pending = Some((Some(0.5), 0.0));
+            focus.step_tuned(now, LEVER, tuning);
+        }
+        assert_eq!(focus.accepted, Some(0.5));
+    }
 
     /// `degrees` to the right of straight ahead.
     fn right_of_ahead(degrees: f32) -> Vec3 {

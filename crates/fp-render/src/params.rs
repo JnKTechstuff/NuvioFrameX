@@ -524,7 +524,12 @@ pub(crate) fn build(
     let (ew, eh) = (ew * (1.0 - 2.0 * crop.x), eh * (1.0 - 2.0 * crop.y));
     // A fisheye's image circle fills the eye image's shorter side, and stays
     // round when the image is not square.
-    let circle = Vec4::new((eh / ew).min(1.0), (ew / eh).min(1.0), 0.0, 0.0);
+    let mono_eye = match s.stereo_comfort {
+        fp_core::view::StereoComfort::Stereo => 0.0,
+        fp_core::view::StereoComfort::LeftMono => 1.0,
+        fp_core::view::StereoComfort::RightMono => 2.0,
+    };
+    let circle = Vec4::new((eh / ew).min(1.0), (ew / eh).min(1.0), mono_eye, 0.0);
     let [c0, c1] = s.lens_centre;
     let cinema = video
         .cinema

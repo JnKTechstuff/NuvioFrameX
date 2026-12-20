@@ -24,7 +24,7 @@ use crate::{CinemaRoom, Result, VkContext};
 use ash::vk;
 use egui::epaint::{ClippedPrimitive, Primitive, TextureId, textures::TexturesDelta};
 use fp_media::VideoFrame;
-use glam::{Mat4, Vec2, Vec3, Vec4, Vec4Swizzles};
+use glam::{Mat4, Quat, Vec2, Vec3, Vec4, Vec4Swizzles};
 use gpu_allocator::MemoryLocation;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -508,6 +508,10 @@ pub struct Renderer {
     focus: Option<FocusPass>,
     focus_aim: AimFilter,
     comfort_focus: ComfortFocus,
+    /// Head position when translation tracking was enabled or recentered.
+    lean_origin: Option<(Quat, Vec3)>,
+    /// Last head pose and smoothed peripheral darkening.
+    vignette_motion: Option<(std::time::Instant, Vec3, Vec3, f32)>,
     /// When comfort focus last measured, where it aimed (play space) and the
     /// video frame it read.
     focus_measured: Option<(std::time::Instant, Vec3, Option<u64>)>,
@@ -764,6 +768,8 @@ impl Renderer {
                     .ok(),
                 focus_aim: AimFilter::default(),
                 comfort_focus: ComfortFocus::default(),
+                lean_origin: None,
+                vignette_motion: None,
                 focus_measured: None,
                 focus_log: FocusLog::default(),
                 focus_drawn: [None; SLOTS],
@@ -1312,6 +1318,8 @@ impl Renderer {
     fn show_video(&mut self, frame: Option<&Arc<VideoFrame>>) -> Result<()> {
         self.shown_frame = frame.map(|f| f.id);
         let Some(f) = frame else {
+            self.lean_origin = None;
+            self.vignette_motion = None;
             let slot = &mut self.slots[self.current];
             if slot.has_video {
                 slot.scene_set_dirty = true;
@@ -2187,6 +2195,26 @@ impl Renderer {
             && frame_desc.is_some();
         let crop = if flat { self.crop.shown(now) } else { [0.0; 2] };
         let mut p = params::build(&video, frame_desc.as_ref(), inv, crop);
+        let immersive = video.format.projection != fp_core::format::Projection::Flat
+            && self.slots[slot_idx].has_video;
+        let poses = eyes.map(|eye| eye.view.inverse());
+        let head = (poses[0].w_axis + poses[1].w_axis).truncate() * 0.5;
+        let forward = -(poses[0].z_axis + poses[1].z_axis)
+            .truncate()
+            .normalize_or(Vec3::NEG_Z);
+        if immersive && video.settings.head_lean > 0.0 {
+            let (anchor, origin) = self.lean_origin.get_or_insert((video.anchor, head));
+            if *anchor != video.anchor {
+                (*anchor, *origin) = (video.anchor, head);
+            }
+            // Ordinary VR video has no geometry; a sphere approximates parallax.
+            let delta = (head - *origin).clamp_length_max(0.3);
+            let local =
+                p.anchor_inv.transform_vector3(delta) * video.settings.head_lean.clamp(0.0, 1.0);
+            p.viewer = (p.viewer.truncate() + local).extend(p.viewer.w);
+        } else {
+            self.lean_origin = None;
+        }
         self.screen_shape = flat.then(|| p.screen.xyz());
         if flat && let Some((_, rect)) = &self.subtitles {
             p.overlay = Vec4::from(*rect);
@@ -2247,6 +2275,8 @@ impl Renderer {
         };
         let glow_eyes = glow.then(|| (self.glow.eye_pipeline(false), self.glow.eye_pipeline(true)));
         let want_focus = video.settings.comfort_focus
+            && video.settings.focus_strength > 0.0
+            && video.settings.stereo_comfort == fp_core::view::StereoComfort::Stereo
             && video.format.can_comfort_focus()
             && self.slots[slot_idx].has_video;
         // Where comfort focus measures this frame, if it does.
@@ -2275,7 +2305,9 @@ impl Renderer {
             let (lever, line) = crate::focus::redraw_lever(&p, aim, offsets);
             self.comfort_focus
                 .follows_eyes(self.focus_aim.from() != crate::focus::AimFrom::Head);
-            let focus = self.comfort_focus.step(now, lever);
+            let focus = self
+                .comfort_focus
+                .step_tuned(now, lever, video.settings.focus_tuning);
             let up = room((to_world[0].y_axis + to_world[1].y_axis).truncate());
             if let Some([along, tilt]) = crate::focus::aim_angles(&p, aim)
                 && self.focus.is_some()
@@ -2300,7 +2332,7 @@ impl Renderer {
             // The measurement reads the video as filmed, without it.
             params::set_comfort_focus(
                 &mut p,
-                focus.relief,
+                focus.relief * video.settings.focus_strength.clamp(0.0, 2.0),
                 focus.distance,
                 offsets,
                 up,
@@ -2313,6 +2345,26 @@ impl Renderer {
             if let Some(f) = self.focus.as_mut() {
                 f.discard();
             }
+        }
+        if immersive && video.settings.comfort_vignette > 0.0 {
+            let strength = video.settings.comfort_vignette.clamp(0.0, 1.0);
+            let amount = if let Some((last, pos, dir, previous)) = self.vignette_motion {
+                let dt = now
+                    .saturating_duration_since(last)
+                    .as_secs_f32()
+                    .clamp(0.001, 0.1);
+                let turn = dir.angle_between(forward) / dt;
+                let travel = pos.distance(head) / dt;
+                let close = (p.focus.z / (2.0 * params::MAX_COMFORT_CORR_RAD)).clamp(0.0, 1.0);
+                let target = (turn / 2.5 + travel / 0.8).max(close).clamp(0.0, 1.0) * strength;
+                previous + (target - previous) * (1.0 - (-dt / 0.18).exp())
+            } else {
+                0.0
+            };
+            self.vignette_motion = Some((now, head, forward, amount));
+            p.circle.w = (amount * 100.0).round() / 100.0;
+        } else {
+            self.vignette_motion = None;
         }
         let tp10 = match (self.slots[slot_idx].tp10_bound, self.tp10_eyes.as_mut()) {
             (Some((buffer, desc)), Some(t)) => self.imports.tp10_picture(buffer).map(|pic| {

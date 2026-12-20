@@ -34,6 +34,35 @@ pub enum BackgroundEnvironment {
     Aurora,
 }
 
+/// Which source image each eye sees in a stereo video.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StereoComfort {
+    #[default]
+    Stereo,
+    LeftMono,
+    RightMono,
+}
+
+/// Limits and transition speed for automatic stereo focus.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FocusTuning {
+    pub min_distance: f32,
+    pub max_distance: f32,
+    pub speed: f32,
+}
+
+impl Default for FocusTuning {
+    fn default() -> Self {
+        Self {
+            min_distance: 0.1,
+            max_distance: 50.0,
+            speed: 1.0,
+        }
+    }
+}
+
 /// Everything the viewer can adjust about how a video is shown. Defaults are
 /// neutral. Persisted per video by the library and applied by the renderer.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -69,6 +98,15 @@ pub struct ViewSettings {
     /// Comfort focus for stereo 180° and fisheye videos: softens close-up
     /// stereo depth when something in the scene is very near.
     pub comfort_focus: bool,
+    /// Strength of the automatic close-up correction, from 0 to 2.
+    pub focus_strength: f32,
+    /// Optionally show one source eye to both eyes to remove stereo disparity.
+    pub stereo_comfort: StereoComfort,
+    pub focus_tuning: FocusTuning,
+    /// Tracked translation applied to the video sphere, 0 to 1.
+    pub head_lean: f32,
+    /// Peripheral darkening during head motion, 0 to 1.
+    pub comfort_vignette: f32,
     /// Whether this video keeps its own comfort focus setting rather than
     /// following the global one (Settings > Picture > VR).
     #[serde(default)]
@@ -161,6 +199,11 @@ impl Default for ViewSettings {
             lens_centre: [[0.0; 2]; 2],
             swap_eyes: false,
             comfort_focus: false,
+            focus_strength: 1.0,
+            stereo_comfort: StereoComfort::Stereo,
+            focus_tuning: FocusTuning::default(),
+            head_lean: 0.0,
+            comfort_vignette: 0.0,
             focus_own: Some(false),
             exposure: 0.0,
             brightness: 0.0,
@@ -237,6 +280,25 @@ impl ViewSettings {
             } else {
                 other.comfort_focus
             },
+            focus_strength: l(self.focus_strength, other.focus_strength),
+            stereo_comfort: if t < 0.5 {
+                self.stereo_comfort
+            } else {
+                other.stereo_comfort
+            },
+            focus_tuning: FocusTuning {
+                min_distance: l(
+                    self.focus_tuning.min_distance,
+                    other.focus_tuning.min_distance,
+                ),
+                max_distance: l(
+                    self.focus_tuning.max_distance,
+                    other.focus_tuning.max_distance,
+                ),
+                speed: l(self.focus_tuning.speed, other.focus_tuning.speed),
+            },
+            head_lean: l(self.head_lean, other.head_lean),
+            comfort_vignette: l(self.comfort_vignette, other.comfort_vignette),
             focus_own: if t < 0.5 {
                 self.focus_own
             } else {
@@ -353,6 +415,9 @@ impl ViewSettings {
         }
         if !self.own_focus() {
             self.comfort_focus = global.comfort_focus;
+            self.focus_strength = global.focus_strength;
+            self.stereo_comfort = global.stereo_comfort;
+            self.focus_tuning = global.focus_tuning;
         }
         self
     }
@@ -586,10 +651,15 @@ mod tests {
     fn videos_follow_global_comfort_focus_unless_overridden() {
         let global = ViewSettings {
             comfort_focus: true,
+            focus_strength: 1.5,
+            stereo_comfort: StereoComfort::LeftMono,
             ..Default::default()
         };
         let video = ViewSettings::default();
-        assert!(video.with_global_key(&global).comfort_focus);
+        let shown = video.with_global_key(&global);
+        assert!(shown.comfort_focus);
+        assert_eq!(shown.focus_strength, 1.5);
+        assert_eq!(shown.stereo_comfort, StereoComfort::LeftMono);
 
         let forced_off = ViewSettings {
             comfort_focus: false,
@@ -597,6 +667,10 @@ mod tests {
             ..video
         };
         assert!(!forced_off.with_global_key(&global).comfort_focus);
+        assert_eq!(
+            forced_off.with_global_key(&global).stereo_comfort,
+            StereoComfort::Stereo
+        );
 
         let global_off = ViewSettings::default();
         let forced_on = ViewSettings {
