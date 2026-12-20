@@ -927,7 +927,7 @@ pub(crate) struct Focus {
 /// Correction tracker across frames.
 #[derive(Default)]
 pub(crate) struct ComfortFocus {
-    /// Newest reading not yet folded in by [`ComfortFocus::step`]: how near
+    /// Newest reading not yet folded in by [`ComfortFocus::step_tuned`]: how near
     /// what lay at its aim was, 1/metres (`None`: nothing to match there),
     /// and the lattice angle `along` there.
     pending: Option<(Option<f32>, f32)>,
