@@ -134,7 +134,8 @@ impl App {
                     } => {
                         self.last_activity = Instant::now();
                         if *pressed && *code == KeyCode::V && mods.ctrl && !mods.alt {
-                            if let Some(id) = self.panels[target].ctx.memory(|m| m.focused()) {
+                            if let Some(id) = self.panels[target].ctx.memory(egui::Memory::focused)
+                            {
                                 self.jobs.spawn("clipboard-paste", move || {
                                     Job::ClipboardPaste(
                                         Some((target, id)),

@@ -440,7 +440,7 @@ impl App {
                 }
                 (Some((panel, id)), Ok(text)) => {
                     if self.panels[panel].visible
-                        && self.panels[panel].ctx.memory(|m| m.focused()) == Some(id)
+                        && self.panels[panel].ctx.memory(egui::Memory::focused) == Some(id)
                     {
                         self.panels[panel].push(egui::Event::Paste(text));
                     }
