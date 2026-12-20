@@ -2,6 +2,11 @@
 
 Release highlights are listed by version.
 
+## [1.0.1](https://github.com/JnKTechstuff/NuvioFrameX/releases/tag/v1.0.1)
+
+- Restore API key paste using the desktop clipboard when available on SteamOS.
+- Keep clipboard reads off the VR interface thread and show paste errors.
+
 ## [1.0.0](https://github.com/JnKTechstuff/NuvioFrameX/releases/tag/v1.0.0)
 
 The first stable release adds Nuvio browsing and playback to FramePlayerX.

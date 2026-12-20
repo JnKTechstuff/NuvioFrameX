@@ -6,6 +6,11 @@ use crate::playback::{MAX_DELAY_MS, Timing, TrackKind};
 impl App {
     pub(crate) fn apply(&mut self, a: Action) {
         match a {
+            Action::PasteTmdbKey => {
+                self.jobs.spawn("clipboard-paste", || {
+                    Job::ClipboardPaste(None, crate::clipboard::read_text())
+                });
+            }
             Action::VerifyTmdb => {
                 let key = self.settings.tmdb_api_key.trim().to_owned();
                 self.jobs.spawn("tmdb-verify", move || {

@@ -664,15 +664,7 @@ fn playback(ui: &mut egui::Ui, v: &mut View) {
             check.show = !check.show;
         }
         if ui.button("Paste API key").clicked() {
-            match arboard::Clipboard::new().and_then(|mut clipboard| clipboard.get_text()) {
-                Ok(text) if !text.trim().is_empty() => s.tmdb_api_key = text.trim().to_owned(),
-                Ok(_) => {
-                    ui.label("Clipboard is empty.");
-                }
-                Err(_) => {
-                    ui.label("Could not read the system clipboard.");
-                }
-            }
+            v.actions.push(Action::PasteTmdbKey);
         }
         if ui.button("Retry verification").clicked() {
             check.changed = Some(std::time::Instant::now());

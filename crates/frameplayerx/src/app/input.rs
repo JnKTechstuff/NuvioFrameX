@@ -134,11 +134,13 @@ impl App {
                     } => {
                         self.last_activity = Instant::now();
                         if *pressed && *code == KeyCode::V && mods.ctrl && !mods.alt {
-                            match arboard::Clipboard::new()
-                                .and_then(|mut clipboard| clipboard.get_text())
-                            {
-                                Ok(text) => self.panels[target].push(egui::Event::Paste(text)),
-                                Err(_) => self.ui.toast("Could not read the system clipboard"),
+                            if let Some(id) = self.panels[target].ctx.memory(|m| m.focused()) {
+                                self.jobs.spawn("clipboard-paste", move || {
+                                    Job::ClipboardPaste(
+                                        Some((target, id)),
+                                        crate::clipboard::read_text(),
+                                    )
+                                });
                             }
                             continue;
                         }

@@ -13,6 +13,7 @@ mod app;
 mod audio_language;
 mod battery;
 mod bindings;
+mod clipboard;
 mod clock;
 mod controls;
 mod crash;

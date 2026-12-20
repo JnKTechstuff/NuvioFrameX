@@ -452,8 +452,8 @@ jobs:
       - name: Generate release notes
         run: |
           cd src
-          if [ "$TAG" = v1.0.0 ] && [ -f docs/releases/v1.0.0.md ]; then
-            cp docs/releases/v1.0.0.md ../dist/RELEASE_NOTES.md
+          if [ -f "docs/releases/$TAG.md" ]; then
+            cp "docs/releases/$TAG.md" ../dist/RELEASE_NOTES.md
           else
             git cliff --bump --unreleased --strip header --output ../dist/RELEASE_NOTES.md || true
           fi

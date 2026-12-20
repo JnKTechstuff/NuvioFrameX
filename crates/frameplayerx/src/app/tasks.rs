@@ -12,6 +12,7 @@ pub(super) enum Job {
     TrailerResolved(u64, Option<preshow::Resolved>),
     PreshowResolved(u64, Box<OpenRequest>, Vec<preshow::Clip>),
     TmdbVerified(String, Result<(), String>),
+    ClipboardPaste(Option<(usize, egui::Id)>, Result<String, String>),
     Listed {
         source: String,
         location: Option<String>,
@@ -432,6 +433,20 @@ impl App {
     fn on_job(&mut self, job: Job) {
         match job {
             Job::Opened(seq, r) => self.opened(seq, *r),
+            Job::ClipboardPaste(target, result) => match (target, result) {
+                (None, Ok(text)) => {
+                    self.settings.tmdb_api_key = text.trim().to_owned();
+                    self.ui.toast("API key pasted");
+                }
+                (Some((panel, id)), Ok(text)) => {
+                    if self.panels[panel].visible
+                        && self.panels[panel].ctx.memory(|m| m.focused()) == Some(id)
+                    {
+                        self.panels[panel].push(egui::Event::Paste(text));
+                    }
+                }
+                (_, Err(error)) => self.ui.toast(error),
+            },
             Job::TmdbVerified(key, result) => {
                 if key == self.settings.tmdb_api_key.trim() && key == self.ui.tmdb_check.key {
                     self.ui.tmdb_check.status = Some(result);
