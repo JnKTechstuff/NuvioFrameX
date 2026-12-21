@@ -868,7 +868,7 @@ pub fn open(
     // Without a session nothing of this play is kept: no history, no
     // resume point.
     let session = record_id
-        .filter(|_| settings.watch_history)
+        .filter(|_| settings.watch_history && !settings.history_paused)
         .and_then(|id| library.start_playback(id).ok());
     // The server's are of the file's own video track.
     let trickplay = source
@@ -1457,6 +1457,11 @@ impl Playback {
     /// Its server hears how watching it goes, and keeps where it got.
     pub fn reports_watching(&self) -> bool {
         self.watch.is_some() || self.pending_watch.is_some()
+    }
+
+    /// The watch history keeps this play and where it got.
+    pub fn kept_in_history(&self) -> bool {
+        self.session.is_some()
     }
 
     pub fn timing(&self, kind: TrackKind) -> Timing {
@@ -2498,6 +2503,43 @@ mod tests {
         playback.close(&library);
         assert!(library.history(10).unwrap().is_empty());
         assert!(!library.has_history().unwrap());
+    }
+
+    #[test]
+    fn with_the_history_paused_a_play_keeps_nothing_and_the_history_still_resumes() {
+        let library = Library::open_in_memory().unwrap();
+        let stable = fp_sources::location::encode("rooted", "http", "clip.mp4");
+        let id = library
+            .upsert(&fp_library::MediaUpsert::new(&stable, "rooted"))
+            .unwrap()
+            .id;
+        let opener = Opener::new();
+        opener.insert_source(Arc::new(RootedClip {
+            root: "http://old.example/videos/",
+            opened: Default::default(),
+        }));
+        let settings = Settings {
+            hardware_decoding: false,
+            haptics_enabled: false,
+            history_paused: true,
+            ..Default::default()
+        };
+        let request = OpenRequest {
+            location: stable.clone(),
+            source_id: Some("rooted".into()),
+            entry: Some(Entry::new("Clip", &stable, EntryKind::Video)),
+            paused: true,
+            ..Default::default()
+        };
+        let playback = open(request, &opener, &library, &settings, &Reports::start())
+            .unwrap()
+            .playback;
+        assert_eq!(playback.record_id, Some(id));
+        assert!(!playback.kept_in_history());
+        playback.close(&library);
+        assert!(library.history(10).unwrap().is_empty());
+        // Where a video already in the history was left still counts.
+        assert_eq!(resume_point(None, Some(60.0), &settings), Some(60.0));
     }
 
     #[test]
