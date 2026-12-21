@@ -273,6 +273,21 @@ impl App {
             } => self.queue_feed_scenes(&source, urls, front),
             Action::FeedScene { source, url } => self.load_feed_scene(source, url),
             Action::FeedFavorite { source, url, on } => self.mark_feed_favorite(&source, url, on),
+            Action::FeedVersion {
+                source,
+                url,
+                version,
+            } => {
+                if let Some(feed) = self
+                    .services
+                    .opener
+                    .source(&source)
+                    .as_deref()
+                    .and_then(|s| s.as_scene_feed())
+                {
+                    feed.set_version(&url, version.as_deref());
+                }
+            }
             Action::CheckDelete {
                 source_id,
                 location,

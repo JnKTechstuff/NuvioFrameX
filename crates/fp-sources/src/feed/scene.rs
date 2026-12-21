@@ -35,6 +35,27 @@ impl MediaSource {
     pub fn takes_start(&self) -> bool {
         self.is_transcode() && takes_start(&self.url)
     }
+
+    /// Which file it is, the same however the server signs its address:
+    /// the address without its query.
+    pub fn version_id(&self) -> &str {
+        self.url
+            .split_once('?')
+            .map_or(self.url.as_str(), |(path, _)| path)
+    }
+
+    /// It as a version of the scene, as a details page offers it.
+    pub fn version(&self) -> crate::CatalogVersion {
+        crate::CatalogVersion {
+            id: self.version_id().to_string(),
+            name: String::new(),
+            height: self.height,
+            codec: Some(self.label.clone()).filter(|l| !l.is_empty()),
+            range: None,
+            size: self.size,
+            format: detect_from_name(&crate::urlutil::last_segment(&self.url)),
+        }
+    }
 }
 
 /// A transcoding address the server starts encoding at a time given as
@@ -86,6 +107,9 @@ pub struct SceneInfo {
     /// The server takes changes to [`Self::favorite`] (HereSphere's
     /// `writeFavorite`).
     pub write_favorite: bool,
+    /// The file chosen to play it from, by [`MediaSource::version_id`];
+    /// `None` plays the tallest that fits the source's maximum height.
+    pub version: Option<String>,
 }
 
 impl SceneInfo {
@@ -111,6 +135,37 @@ impl SceneInfo {
                 .or_else(|| of_kind().min_by_key(|s| h(s)))
         };
         pick(false).or_else(|| pick(true))
+    }
+
+    /// The files it can be played from, tallest first, once each: the
+    /// versions a details page offers when there is more than one.
+    pub fn files(&self) -> Vec<&MediaSource> {
+        let mut files: Vec<&MediaSource> =
+            self.sources.iter().filter(|s| !s.is_transcode()).collect();
+        files.sort_by_key(|s| std::cmp::Reverse(s.height.unwrap_or(0)));
+        let mut seen = Vec::new();
+        files.retain(|s| {
+            let new = !seen.contains(&s.version_id());
+            seen.push(s.version_id());
+            new
+        });
+        files
+    }
+
+    /// The file `version` names while the scene still has it, else the one
+    /// [`Self::best_source`] picks.
+    pub fn chosen_source(
+        &self,
+        version: Option<&str>,
+        max_height: Option<u32>,
+    ) -> Option<&MediaSource> {
+        version
+            .and_then(|id| {
+                self.sources
+                    .iter()
+                    .find(|s| !s.is_transcode() && s.version_id() == id)
+            })
+            .or_else(|| self.best_source(max_height))
     }
 
     /// What the server can transcode the scene to, tallest first, one per

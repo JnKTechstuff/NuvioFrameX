@@ -400,6 +400,13 @@ pub enum Action {
         url: String,
         on: bool,
     },
+    /// Plays a feed scene from this file wherever it is opened (`None`:
+    /// the tallest that fits).
+    FeedVersion {
+        source: String,
+        url: String,
+        version: Option<String>,
+    },
     /// Asks a file's server whether it may be deleted.
     CheckDelete {
         source_id: Option<String>,

@@ -177,6 +177,11 @@ pub trait SceneFeed: Send + Sync {
     /// Marks or unmarks a scene as a favourite on the server, for scenes
     /// whose details say it takes that ([`SceneInfo::write_favorite`]).
     fn set_favorite(&self, url: &str, favorite: bool) -> Result<()>;
+
+    /// Plays the scene from the file `version` names
+    /// ([`MediaSource::version_id`]) wherever it is opened, until the app
+    /// closes; `None` plays the tallest that fits the maximum height.
+    fn set_version(&self, url: &str, version: Option<&str>);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -219,6 +224,8 @@ pub struct FeedSource {
     /// What a HereSphere server gave for the login, held while signing in so
     /// that workers filling in details sign in once.
     token: Mutex<Token>,
+    /// The file chosen for each scene, by its location.
+    versions: Mutex<HashMap<String, String>>,
 }
 
 /// What a HereSphere server answered to the login posted to `<api>/auth`.
@@ -293,6 +300,7 @@ impl FeedSource {
             scene_links: Mutex::new(SceneLinks::default()),
             resolving: Mutex::new(()),
             token: Mutex::new(Token::Unknown),
+            versions: Mutex::new(HashMap::new()),
         })
     }
 
@@ -341,6 +349,14 @@ impl FeedSource {
             location,
             "not a location of this scene source",
         ))
+    }
+
+    /// The file chosen for the scene at `location`, however it is named.
+    fn chosen_version(&self, location: &str) -> Option<String> {
+        let key = self.canonical_location(location);
+        lock(&self.versions)
+            .get(key.as_deref().unwrap_or(location))
+            .cloned()
     }
 
     fn stable_entry(&self, entry: &mut Entry) {
@@ -718,6 +734,10 @@ impl SceneFeed for FeedSource {
         if let Some(events) = &info.event_server {
             lock(&self.event_servers).insert(url.to_string(), events.clone());
         }
+        let mut info = info;
+        info.version = self
+            .chosen_version(url)
+            .filter(|id| info.files().iter().any(|f| f.version_id() == id));
         Ok(info)
     }
 
@@ -737,6 +757,17 @@ impl SceneFeed for FeedSource {
         let bytes = serde_json::to_vec(&Value::Object(body))?;
         self.heresphere_post(url, &bytes)?;
         Ok(())
+    }
+
+    fn set_version(&self, url: &str, version: Option<&str>) {
+        let key = self
+            .canonical_location(url)
+            .unwrap_or_else(|| url.to_string());
+        let mut versions = lock(&self.versions);
+        match version {
+            Some(id) => versions.insert(key, id.to_string()),
+            None => versions.remove(&key),
+        };
     }
 
     fn scan(&self) -> Option<Vec<FeedScene>> {
@@ -890,6 +921,7 @@ impl Source for FeedSource {
     }
 
     fn open(&self, location: &str) -> Result<Arc<dyn ByteSource>> {
+        let version = self.chosen_version(location);
         let resolved = self.resolved_location(location)?;
         let location = resolved.as_str();
         let url = if is_direct_file(location) {
@@ -898,7 +930,7 @@ impl Source for FeedSource {
             match self.fetch(location, Some(true))? {
                 Some(v) => self
                     .parse_scene(&v, location)
-                    .best_source(self.max_height)
+                    .chosen_source(version.as_deref(), self.max_height)
                     .map(|s| s.url.clone())
                     .ok_or_else(|| {
                         Error::NotFound(format!("no playable source in {}", redact(location)))
@@ -1265,6 +1297,76 @@ mod tests {
             3,
             "one the list doesn't have may be new"
         );
+    }
+
+    #[test]
+    fn a_scene_plays_from_the_file_chosen_wherever_it_opens() {
+        // Signed addresses: each answer gives the files another query.
+        let answers = Arc::new(AtomicUsize::new(0));
+        let asked = Arc::new(Mutex::new(Vec::<String>::new()));
+        let (count, seen) = (answers.clone(), asked.clone());
+        let server = test_server::TestServer::start(move |r| {
+            if r.path().starts_with("/files/") {
+                lock(&seen).push(r.path().to_string());
+                return test_server::resp(200, b"video".to_vec(), &[("Content-Type", "video/mp4")]);
+            }
+            let n = count.fetch_add(1, Ordering::Relaxed);
+            let file = |name: &str, height: u32| {
+                json!({"resolution": height, "height": height,
+                    "url": format!("/files/{name}.mp4?sig={n}")})
+            };
+            let scene = json!({"title": "Beach", "encodings": [
+                {"name": "h265", "videoSources": [file("8k", 4096), file("6k", 2880)]},
+                {"name": "h264", "videoSources": [file("4k", 1920)]},
+                {"name": "transcoding", "videoSources": [
+                    {"resolution": 1080, "url": "/scene/1/stream.mp4?resolution=FULL_HD"}]}
+            ]});
+            test_server::resp(
+                200,
+                scene.to_string().into_bytes(),
+                &[("Content-Type", "application/json")],
+            )
+        });
+        let feed = FeedSource::deovr(&FeedConfig {
+            id: "deo".into(),
+            name: "DeoVR".into(),
+            url: server.url("/deovr"),
+            credentials: None,
+            insecure_tls: false,
+            parallel_downloads: false,
+            max_height: Some(2880),
+        })
+        .unwrap();
+        let scene = server.url("/deovr/1");
+        let info = feed.scene(&scene, true).unwrap();
+        let files: Vec<_> = info.files().iter().map(|f| f.height).collect();
+        assert_eq!(files, [Some(4096), Some(2880), Some(1920)], "no transcode");
+        assert_eq!(info.version, None);
+        let read = |feed: &FeedSource| {
+            let file = feed.open(&scene).unwrap();
+            let mut buf = [0u8; 5];
+            file.read_at(0, &mut buf).unwrap();
+            lock(&asked).last().cloned().unwrap()
+        };
+        assert_eq!(read(&feed), "/files/6k.mp4", "the tallest within 2880");
+
+        let four_k = info.files()[2].version_id().to_string();
+        feed.set_version(&scene, Some(&four_k));
+        assert_eq!(
+            read(&feed),
+            "/files/4k.mp4",
+            "chosen, under another signature"
+        );
+        assert_eq!(feed.scene(&scene, true).unwrap().version, Some(four_k));
+        // The maximum height doesn't stop a file chosen.
+        feed.set_version(&scene, Some(info.files()[0].version_id()));
+        assert_eq!(read(&feed), "/files/8k.mp4");
+        feed.set_version(&scene, None);
+        assert_eq!(read(&feed), "/files/6k.mp4");
+        // A file the scene no longer has: the tallest that fits again.
+        feed.set_version(&scene, Some("/files/gone.mp4"));
+        assert_eq!(read(&feed), "/files/6k.mp4");
+        assert_eq!(feed.scene(&scene, true).unwrap().version, None);
     }
 
     #[test]

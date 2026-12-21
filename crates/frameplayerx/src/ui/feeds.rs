@@ -1167,6 +1167,7 @@ fn details(
     let writable = info.as_ref().is_some_and(|i| i.write_favorite);
     let (mut play_at, mut search, mut delete) = (None::<f64>, None::<String>, false);
     let mut favorite = None::<bool>;
+    let mut version = None::<Option<String>>;
     let can_delete = v
         .services
         .opener
@@ -1252,8 +1253,10 @@ fn details(
                             delete = super::delete_button(ui, v.state, &scene.url);
                         }
                     });
+                    // With several files, the Version chips below name them.
                     if let Some(info) = &info
                         && !info.sources.is_empty()
+                        && info.files().len() < 2
                     {
                         let mut versions: Vec<String> = info
                             .sources
@@ -1278,6 +1281,13 @@ fn details(
             });
             ui.add_space(22.0);
             ui.set_max_width(1100.0);
+            if let Some(info) = &info {
+                let files: Vec<_> = info.files().iter().map(|f| f.version()).collect();
+                if files.len() > 1 {
+                    version = super::catalog::version_chips(ui, &files, info.version.as_deref());
+                    ui.add_space(14.0);
+                }
+            }
             if let Some(text) = info.as_ref().and_then(|i| i.description.as_deref()) {
                 page::prose(ui, text);
                 ui.add_space(16.0);
@@ -1318,6 +1328,16 @@ fn details(
     if let Some(t) = play_at {
         let req = scene_request(source, &scene, info.as_deref(), Some(t));
         v.actions.push(Action::Open(req));
+    }
+    if let Some(chosen) = version {
+        if let Some(info) = f.details.as_mut().and_then(|d| d.info.as_mut()) {
+            info.version = chosen.clone();
+        }
+        v.actions.push(Action::FeedVersion {
+            source: source.to_string(),
+            url: scene.url.clone(),
+            version: chosen,
+        });
     }
     if let Some(on) = favorite {
         f.mark_favorite(&scene.url, on);
