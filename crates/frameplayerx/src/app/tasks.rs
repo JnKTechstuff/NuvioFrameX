@@ -67,9 +67,11 @@ pub(super) enum Job {
         location: String,
         allowed: Option<bool>,
     },
-    /// A file deleted, or why it couldn't be.
+    /// A file deleted, or why it couldn't be; `playing` when it was the
+    /// video playing, closed for the delete.
     Deleted {
         target: ui::DeleteTarget,
+        playing: bool,
         result: Result<(), String>,
     },
     /// Whether a video may be downloaded, as its server answered; `None`
@@ -519,7 +521,11 @@ impl App {
                 self.ui.delete_checks.insert((source_id, location), check);
                 self.panels[MAIN].request_repaint();
             }
-            Job::Deleted { target, result } => self.on_deleted(target, result),
+            Job::Deleted {
+                target,
+                playing,
+                result,
+            } => self.on_deleted(target, playing, result),
             Job::DownloadCheck {
                 source_id,
                 location,
@@ -662,7 +668,7 @@ impl App {
         keys
     }
 
-    fn on_deleted(&mut self, target: ui::DeleteTarget, result: Result<(), String>) {
+    fn on_deleted(&mut self, target: ui::DeleteTarget, playing: bool, result: Result<(), String>) {
         self.ui.deleting = None;
         self.panels[MAIN].request_repaint();
         if let Err(e) = result {
@@ -685,7 +691,9 @@ impl App {
         {
             self.close_playback();
         }
-        self.queue.remove_where(|r| keys.contains(&r.location));
+        let next = self
+            .queue
+            .remove_where(|r| keys.contains(&r.location), self.settings.loop_playlist);
         if self
             .ui
             .picking
@@ -810,6 +818,14 @@ impl App {
         let shown = ui::widgets::display_title(&title);
         self.ui.toast(tr!("toast-deleted", title = shown.as_str()));
         self.panels[MAIN].request_repaint();
+        // Up next goes on, unless another video was opened meanwhile.
+        if playing
+            && self.playback.is_none()
+            && self.ui.opening.is_none()
+            && let Some(req) = next.and_then(|i| self.queue.jump(i).cloned())
+        {
+            self.open_request(req);
+        }
     }
 
     /// A video finished opening; one asked for before the latest is closed.

@@ -163,15 +163,29 @@ impl Queue {
     }
 
     /// Removes every item matching `remove` (including the current one if its
-    /// underlying file was deleted), adjusting `pos` to stay valid.
-    pub fn remove_where(&mut self, mut remove: impl FnMut(&OpenRequest) -> bool) -> bool {
+    /// underlying file was deleted), adjusting `pos` to stay valid. When the
+    /// current one went, gives the one to play in its place: the next one
+    /// left, or the first again after the last when the list `loops`.
+    pub fn remove_where(
+        &mut self,
+        remove: impl FnMut(&OpenRequest) -> bool,
+        loops: bool,
+    ) -> Option<usize> {
+        let gone: Vec<bool> = self.items.iter().map(remove).collect();
+        let next = if gone.get(self.pos) == Some(&true) {
+            (self.pos + 1..gone.len())
+                .find(|&i| !gone[i])
+                .or_else(|| (0..self.pos).find(|&i| loops && !gone[i]))
+        } else {
+            None
+        };
         let old_len = self.items.len();
         let old_pos = self.pos;
         let mut new_items = Vec::with_capacity(old_len);
         let mut new_pos = None;
         let mut kept_before = 0usize;
         for (i, item) in self.items.drain(..).enumerate() {
-            if remove(&item) {
+            if gone[i] {
                 continue;
             }
             if i == old_pos {
@@ -181,16 +195,15 @@ impl Queue {
             }
             new_items.push(item);
         }
-        let changed = new_items.len() != old_len;
+        if new_items.len() != old_len {
+            self.version += 1;
+        }
         self.items = new_items;
         self.pos = match new_pos {
             Some(p) => p,
             None => kept_before.min(self.items.len().saturating_sub(1)),
         };
-        if changed {
-            self.version += 1;
-        }
-        changed
+        next.map(|i| gone[..i].iter().filter(|&&g| !g).count())
     }
 }
 
@@ -490,18 +503,55 @@ mod tests {
     fn remove_where_drops_matches_and_keeps_pos_valid() {
         let mut q = Queue::default();
         q.set(["a", "b", "c", "d"].map(req).to_vec(), 1);
-        assert!(q.remove_where(|r| r.location == "/v/a.mp4"));
+        let version = q.version;
+        q.remove_where(|r| r.location == "/v/a.mp4", false);
         assert_eq!(
             (names(&q), q.pos),
             (vec!["b".into(), "c".into(), "d".into()], 0)
         );
-        assert!(q.remove_where(|r| r.location == "/v/b.mp4"));
+        assert!(q.version > version);
+        q.remove_where(|r| r.location == "/v/b.mp4", false);
         assert_eq!((names(&q), q.pos), (vec!["c".into(), "d".into()], 0));
-        assert!(q.remove_where(|r| r.location == "/v/d.mp4"));
+        q.remove_where(|r| r.location == "/v/d.mp4", false);
         assert_eq!((names(&q), q.pos), (vec!["c".into()], 0));
-        assert!(!q.remove_where(|r| r.location == "/v/missing.mp4"));
-        assert!(q.remove_where(|r| r.location == "/v/c.mp4"));
+        let version = q.version;
+        q.remove_where(|r| r.location == "/v/missing.mp4", false);
+        assert_eq!(q.version, version, "nothing changed");
+        q.remove_where(|r| r.location == "/v/c.mp4", false);
         assert!(q.items.is_empty());
         assert_eq!(q.pos, 0);
+    }
+
+    #[test]
+    fn deleting_the_one_playing_gives_the_next_left() {
+        let is = |names: &'static [&str]| {
+            move |r: &OpenRequest| names.iter().any(|n| r.location == format!("/v/{n}.mp4"))
+        };
+        let mut q = Queue::default();
+        q.set(["a", "b", "c", "d"].map(req).to_vec(), 1);
+        // The next goes too: the same file, queued twice.
+        assert_eq!(q.remove_where(is(&["b", "c"]), false), Some(1));
+        assert_eq!(names(&q), ["a", "d"]);
+        assert_eq!(q.items[1].location, "/v/d.mp4");
+
+        q.jump(1);
+        assert_eq!(q.remove_where(is(&["d"]), false), None, "the last");
+        q.set(["a", "b", "c"].map(req).to_vec(), 2);
+        assert_eq!(
+            q.remove_where(is(&["a", "c"]), true),
+            Some(0),
+            "round to the first left when the list loops"
+        );
+        assert_eq!(names(&q), ["b"]);
+
+        q.set(["a", "b", "c"].map(req).to_vec(), 0);
+        assert_eq!(
+            q.remove_where(is(&["b"]), true),
+            None,
+            "another one deleted"
+        );
+        assert_eq!((names(&q), q.pos), (vec!["a".into(), "c".into()], 0));
+        q.set(vec![req("a")], 0);
+        assert_eq!(q.remove_where(is(&["a"]), true), None, "alone");
     }
 }

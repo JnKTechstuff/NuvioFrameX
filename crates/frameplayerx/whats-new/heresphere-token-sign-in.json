@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "A HereSphere API that signs you in with a token now shows your whole library, not only what visitors see.",
+  "de": "Eine HereSphere-API, die Sie mit einem Token anmeldet, zeigt jetzt Ihre ganze Bibliothek und nicht nur das, was Besucher sehen.",
+  "es": "Una API de HereSphere que inicia tu sesión con un token ahora muestra toda tu biblioteca, no solo lo que ven los visitantes.",
+  "fr": "Une API HereSphere qui vous connecte avec un jeton affiche désormais toute votre bibliothèque, et plus seulement ce que voient les visiteurs.",
+  "pl": "API HereSphere, które loguje cię za pomocą tokenu, pokazuje teraz całą twoją bibliotekę, a nie tylko to, co widzą goście.",
+  "ja": "トークンでサインインするHereSphere APIで、ゲスト向けの内容だけでなく、ライブラリ全体が表示されるようになりました。",
+  "zh-CN": "使用令牌登录的 HereSphere API 现在会显示你的全部媒体库，而不只是访客能看到的内容。",
+  "zh-TW": "使用權杖登入的 HereSphere API 現在會顯示您的完整媒體庫，而不只是訪客能看到的內容。"
+}

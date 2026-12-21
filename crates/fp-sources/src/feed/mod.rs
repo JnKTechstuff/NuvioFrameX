@@ -186,7 +186,9 @@ enum Protocol {
     /// login); otherwise with `GET`.
     DeoVr,
     /// The HereSphere JSON API. Every request is a `POST` with a JSON body,
-    /// carrying `username` and `password` when credentials are configured.
+    /// carrying `username` and `password` when credentials are configured,
+    /// and the `auth-token` header from a server that gives one at
+    /// `<api>/auth`.
     HereSphere,
 }
 
@@ -214,6 +216,24 @@ pub struct FeedSource {
     /// Held while asking the feed for a scene's address, so workers filling
     /// in details don't all download it at once.
     resolving: Mutex<()>,
+    /// What a HereSphere server gave for the login, held while signing in so
+    /// that workers filling in details sign in once.
+    token: Mutex<Token>,
+}
+
+/// What a HereSphere server answered to the login posted to `<api>/auth`.
+#[derive(Clone, Debug, Default, PartialEq)]
+enum Token {
+    /// Not asked yet, or the token it gave was refused.
+    #[default]
+    Unknown,
+    /// Sent as `auth-token` with every request to the server.
+    Given(String),
+    /// No token: the login goes only in each request's body.
+    NoneGiven,
+    /// It refused the login (`"access": -1`), which isn't tried again until
+    /// the source is opened.
+    Refused,
 }
 
 #[derive(Default)]
@@ -272,6 +292,7 @@ impl FeedSource {
             event_servers: Mutex::new(HashMap::new()),
             scene_links: Mutex::new(SceneLinks::default()),
             resolving: Mutex::new(()),
+            token: Mutex::new(Token::Unknown),
         })
     }
 
@@ -351,9 +372,10 @@ impl FeedSource {
                         url,
                         Some("application/x-www-form-urlencoded"),
                         Some(form.as_bytes()),
+                        &[],
                     )
                 }
-                None => self.json("GET", url, None, None),
+                None => self.json("GET", url, None, None, &[]),
             },
             Protocol::HereSphere => {
                 let mut body = self.heresphere_body(url);
@@ -361,9 +383,118 @@ impl FeedSource {
                     body.insert("needsMediaSource".into(), Value::Bool(m));
                 }
                 let bytes = serde_json::to_vec(&Value::Object(body))?;
-                self.json("POST", url, Some("application/json"), Some(&bytes))
+                self.heresphere_post(url, &bytes)
             }
         }
+    }
+
+    /// `body` posted to a HereSphere `url`, with the server's token.
+    fn heresphere_post(&self, url: &str, body: &[u8]) -> Result<Option<Value>> {
+        self.with_token(
+            url,
+            |token| self.json("POST", url, Some("application/json"), Some(body), token),
+            |answer| {
+                answer
+                    .as_ref()
+                    .is_some_and(|v| num(v, "access").is_some_and(|a| a < 0.0))
+            },
+        )
+    }
+
+    /// What `send` gets from `url`, sending the server's token when it gave
+    /// one. A token it refuses (HTTP 401 or 403, or an answer `refused`
+    /// says is one) is replaced by signing in again, once.
+    fn with_token<T>(
+        &self,
+        url: &str,
+        send: impl Fn(&[(&str, &str)]) -> Result<T>,
+        refused: impl Fn(&T) -> bool,
+    ) -> Result<T> {
+        let Some(token) = self.token_for(url)? else {
+            return send(&[]);
+        };
+        let answer = send(&[("auth-token", token.as_str())]);
+        let expired = match &answer {
+            Ok(a) => refused(a),
+            Err(e) => matches!(e, Error::Auth(_)),
+        };
+        if !expired {
+            return answer;
+        }
+        log::info!("{}: the server refused its sign-in token", self.name);
+        {
+            let mut held = lock(&self.token);
+            if *held == Token::Given(token) {
+                *held = Token::Unknown;
+            }
+        }
+        match self.token_for(url)? {
+            Some(token) => send(&[("auth-token", token.as_str())]),
+            None => send(&[]),
+        }
+    }
+
+    /// The token for a request to `url`, signing in the first time as
+    /// HereSphere does: the login posted to `<api>/auth`. `None` without a
+    /// login, for another server, or from a server that gives none.
+    fn token_for(&self, url: &str) -> Result<Option<String>> {
+        if self.protocol != Protocol::HereSphere {
+            return Ok(None);
+        }
+        let Some(c) = self.creds_for(url) else {
+            return Ok(None);
+        };
+        let mut held = lock(&self.token);
+        match &*held {
+            Token::Given(token) => return Ok(Some(token.clone())),
+            Token::NoneGiven => return Ok(None),
+            Token::Refused => return Err(Error::Auth(redact(&self.url))),
+            Token::Unknown => {}
+        }
+        let auth = heresphere::auth_url(&self.url);
+        let login = serde_json::to_vec(&serde_json::json!({
+            "username": c.username,
+            "password": c.password,
+        }))?;
+        let answer = match self.json("POST", &auth, Some("application/json"), Some(&login), &[]) {
+            Ok(answer) => answer,
+            // A refused login, or a server out of reach or failing: asked
+            // again next time.
+            Err(
+                e @ (Error::Auth(_) | Error::SignInRefused(_) | Error::Http { .. } | Error::Io(_)),
+            ) => {
+                return Err(e);
+            }
+            Err(e @ Error::HttpStatus { status: 500.., .. }) => return Err(e),
+            // No such address, or one the server takes for something else,
+            // such as a scene's ID.
+            Err(e) => {
+                log::debug!("{}: no sign-in token at {}: {e}", self.name, redact(&auth));
+                None
+            }
+        };
+        if answer
+            .as_ref()
+            .is_some_and(|v| num(v, "access").is_some_and(|a| a < 0.0))
+        {
+            *held = Token::Refused;
+            return Err(Error::Auth(redact(&self.url)));
+        }
+        let token = answer
+            .as_ref()
+            .and_then(|v| text(v, "auth-token"))
+            .filter(|t| !t.is_empty());
+        log::info!(
+            "{}: {}",
+            self.name,
+            if token.is_some() {
+                "signed in with a token"
+            } else {
+                "no sign-in token, so the login goes with each request"
+            }
+        );
+        *held = token.clone().map_or(Token::NoneGiven, Token::Given);
+        Ok(token)
     }
 
     /// The login, for the feed's own server only: a document it links to
@@ -398,11 +529,13 @@ impl FeedSource {
         url: &str,
         content_type: Option<&str>,
         body: Option<&[u8]>,
+        extra: &[(&str, &str)],
     ) -> Result<Option<Value>> {
         let mut headers = vec![("Accept", "application/json")];
         if let Some(ct) = content_type {
             headers.push(("Content-Type", ct));
         }
+        headers.extend_from_slice(extra);
         let (reply, read) =
             self.client
                 .request_if(method, url, &headers, body, JSON_LIMIT, is_json_reply)?;
@@ -602,7 +735,7 @@ impl SceneFeed for FeedSource {
         body.insert("isFavorite".into(), Value::Bool(favorite));
         body.insert("needsMediaSource".into(), Value::Bool(false));
         let bytes = serde_json::to_vec(&Value::Object(body))?;
-        self.json("POST", url, Some("application/json"), Some(&bytes))?;
+        self.heresphere_post(url, &bytes)?;
         Ok(())
     }
 
@@ -641,18 +774,20 @@ impl FeedSource {
         body.insert("deleteFile".into(), Value::Bool(true));
         body.insert("needsMediaSource".into(), Value::Bool(false));
         let bytes = serde_json::to_vec(&Value::Object(body))?;
-        self.client
-            .request_no_status_retry(
-                "POST",
-                scene_url,
-                &[
+        self.with_token(
+            scene_url,
+            |token| {
+                let mut headers = vec![
                     ("Accept", "application/json"),
                     ("Content-Type", "application/json"),
-                ],
-                Some(&bytes),
-                JSON_LIMIT,
-            )?
-            .error_for_status(scene_url)?;
+                ];
+                headers.extend_from_slice(token);
+                self.client
+                    .request_no_status_retry("POST", scene_url, &headers, Some(&bytes), JSON_LIMIT)?
+                    .error_for_status(scene_url)
+            },
+            |_| false,
+        )?;
         match self.scene(url, true) {
             Ok(info) if !info.sources.is_empty() => {
                 return Err(Error::Auth(format!("{} kept the file", redact(scene_url))));
@@ -735,6 +870,10 @@ impl Source for FeedSource {
     fn list(&self, location: Option<&str>) -> Result<Vec<Entry>> {
         if location.is_none() {
             self.client.ask_again();
+            let mut held = lock(&self.token);
+            if *held == Token::Refused {
+                *held = Token::Unknown;
+            }
         }
         let resolved = location
             .map(|location| self.resolved_location(location))
@@ -958,15 +1097,17 @@ impl Source for FeedSource {
                 "utc": crate::watch::now_ms(),
                 "connectionKey": "",
             }))?;
-            self.client
-                .request(
-                    "POST",
-                    endpoint,
-                    &[("Content-Type", "application/json")],
-                    Some(&body),
-                    JSON_LIMIT,
-                )?
-                .error_for_status(endpoint)?;
+            self.with_token(
+                endpoint,
+                |token| {
+                    let mut headers = vec![("Content-Type", "application/json")];
+                    headers.extend_from_slice(token);
+                    self.client
+                        .request("POST", endpoint, &headers, Some(&body), JSON_LIMIT)?
+                        .error_for_status(endpoint)
+                },
+                |_| false,
+            )?;
         }
         Ok(())
     }
@@ -1376,8 +1517,12 @@ mod tests {
         ));
 
         let posted = lock(&requests);
+        assert!(
+            posted[0].starts_with("POST /heresphere/auth "),
+            "a token asked for once: {posted:?}"
+        );
         let delete: Value = serde_json::from_str(
-            posted[0]
+            posted[1]
                 .strip_prefix("POST /heresphere/gone ")
                 .expect("POST path prefix"),
         )
@@ -1386,12 +1531,12 @@ mod tests {
         assert_eq!(delete["needsMediaSource"], Value::Bool(false));
         assert_eq!(delete["username"], Value::String("alice".into()));
         let check: Value =
-            serde_json::from_str(posted[1].strip_prefix("POST /heresphere/gone ").unwrap())
+            serde_json::from_str(posted[2].strip_prefix("POST /heresphere/gone ").unwrap())
                 .unwrap();
         assert_eq!(check.get("deleteFile"), None, "the check deletes nothing");
         assert_eq!(check["needsMediaSource"], Value::Bool(true));
         // Two requests for each of the three deletes, one refused at once.
-        assert_eq!(posted.len(), 7, "{posted:?}");
+        assert_eq!(posted.len(), 8, "{posted:?}");
         drop(posted);
         assert!(hs.delete(&server.url("/heresphere/unsure")).is_err());
 
@@ -1410,5 +1555,132 @@ mod tests {
             deo.delete(&server.url("/heresphere/gone")),
             Err(Error::Unsupported(_))
         ));
+    }
+
+    fn hs_config(url: String, password: String) -> FeedConfig {
+        FeedConfig {
+            id: "hs".into(),
+            name: "HS".into(),
+            url,
+            credentials: Some(Credentials::new("alice", password)),
+            insecure_tls: false,
+            parallel_downloads: false,
+            max_height: None,
+        }
+    }
+
+    /// As HereSphere's API document has it: the login posted to
+    /// `<api>/auth` gives a token, sent as `auth-token` from then on.
+    #[test]
+    fn heresphere_signs_in_for_a_token_and_again_once_it_expires() {
+        // Made at run time from no string literal, so code scanning doesn't
+        // take it for a real password.
+        let password = std::process::id().to_string();
+        let right = password.clone();
+        let tokens = Arc::new(Mutex::new(Vec::<String>::new()));
+        let log = Arc::new(Mutex::new(Vec::<String>::new()));
+        let (given, seen) = (tokens.clone(), log.clone());
+        let server = test_server::TestServer::start(move |r| {
+            let token = r.header("auth-token").unwrap_or("-").to_string();
+            lock(&seen).push(format!("{} {token}", r.path()));
+            let json = |v: Value| {
+                test_server::resp(
+                    200,
+                    v.to_string().into_bytes(),
+                    &[("Content-Type", "application/json")],
+                )
+            };
+            let body: Value = serde_json::from_str(&r.body).unwrap_or_default();
+            match r.path() {
+                "/heresphere/auth" if body["password"] == Value::String(right.clone()) => {
+                    let mut given = lock(&given);
+                    let token = format!("t{}", given.len() + 1);
+                    given.push(token.clone());
+                    json(json!({"auth-token": token, "access": 1}))
+                }
+                "/heresphere/auth" => json(json!({"access": -1})),
+                // Only the newest token is good: an older one has expired.
+                _ if lock(&given).last() != Some(&token) => {
+                    json(json!({"access": -1, "library": []}))
+                }
+                "/heresphere" => json(json!({"access": 1, "library": [
+                    {"name": "All", "list": ["/heresphere/1"]}
+                ]})),
+                "/heresphere/1" => json(json!({"access": 1, "title": "Members only"})),
+                _ => test_server::resp(404, Vec::new(), &[]),
+            }
+        });
+
+        let hs = FeedSource::heresphere(&hs_config(server.url("/heresphere"), password)).unwrap();
+        let listed = hs.list(None).unwrap();
+        assert_eq!(listed.len(), 1);
+        let all = hs.list(Some(&listed[0].location)).unwrap();
+        assert_eq!(all[0].name, "Members only");
+        // The server moves on to another token: t1 has expired.
+        lock(&tokens).push(std::process::id().to_string());
+        assert_eq!(hs.list(None).unwrap().len(), 1);
+        assert_eq!(
+            *lock(&log),
+            [
+                "/heresphere/auth -",
+                "/heresphere t1",
+                "/heresphere t1",
+                "/heresphere/1 t1",
+                "/heresphere t1",
+                "/heresphere/auth -",
+                "/heresphere t3",
+            ],
+            "signed in once, and once more when the token was refused"
+        );
+
+        let wrong = FeedSource::heresphere(&hs_config(
+            server.url("/heresphere"),
+            format!("{}0", std::process::id()),
+        ))
+        .unwrap();
+        assert!(matches!(wrong.list(None), Err(Error::Auth(_))));
+        let before = lock(&log).len();
+        assert!(matches!(
+            wrong.scene(&server.url("/heresphere/1"), false),
+            Err(Error::Auth(_))
+        ));
+        assert_eq!(lock(&log).len(), before, "a refused login isn't sent again");
+        assert!(matches!(wrong.list(None), Err(Error::Auth(_))));
+        assert_eq!(lock(&log).len(), before + 1, "until the source is opened");
+    }
+
+    /// A server without the sign-in address keeps the login in each body.
+    #[test]
+    fn heresphere_without_a_token_sends_the_login_as_before() {
+        let password = std::process::id().to_string();
+        let right = password.clone();
+        let log = Arc::new(Mutex::new(Vec::<String>::new()));
+        let seen = log.clone();
+        let server = test_server::TestServer::start(move |r| {
+            lock(&seen).push(r.path().to_string());
+            let body: Value = serde_json::from_str(&r.body).unwrap_or_default();
+            let member = body["password"] == Value::String(right.clone())
+                && r.header("auth-token").is_none();
+            match r.path() {
+                // Taken for a scene's ID, answered with nothing.
+                "/heresphere/auth" => test_server::resp(200, Vec::new(), &[]),
+                "/heresphere" if member => test_server::resp(
+                    200,
+                    json!({"access": 1, "library": [{"name": "All", "list": []}]})
+                        .to_string()
+                        .into_bytes(),
+                    &[("Content-Type", "application/json")],
+                ),
+                _ => test_server::resp(401, Vec::new(), &[]),
+            }
+        });
+        let hs = FeedSource::heresphere(&hs_config(server.url("/heresphere"), password)).unwrap();
+        assert_eq!(hs.list(None).unwrap().len(), 1);
+        assert_eq!(hs.list(None).unwrap().len(), 1);
+        assert_eq!(
+            *lock(&log),
+            ["/heresphere/auth", "/heresphere", "/heresphere"],
+            "asked for a token once"
+        );
     }
 }
