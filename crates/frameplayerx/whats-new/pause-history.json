@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "Pause history, on the Watch history page, keeps what you play out of your history and Continue watching until you resume it or close the app. What's already there stays.",
+  "de": "„Verlauf pausieren“ auf der Verlaufsseite hält, was Sie abspielen, aus dem Verlauf und aus „Weiterschauen“ heraus, bis Sie ihn fortsetzen oder die App schließen. Was schon darin ist, bleibt.",
+  "es": "Pausar historial, en la página Historial, deja fuera del historial y de Seguir viendo lo que reproduzcas hasta que lo reanudes o cierres la app. Lo que ya hay se queda.",
+  "fr": "Mettre l’historique en pause, sur la page Historique, garde ce que vous lisez hors de l’historique et de Reprendre, jusqu’à ce que vous le repreniez ou fermiez l’application. Ce qui s’y trouve déjà reste.",
+  "pl": "Wstrzymaj historię na stronie Historia oglądania sprawia, że to, co odtwarzasz, nie trafia do historii ani do Oglądaj dalej, dopóki jej nie wznowisz lub nie zamkniesz aplikacji. To, co już tam jest, zostaje.",
+  "ja": "視聴履歴のページの「履歴を一時停止」で、再開するかアプリを閉じるまで、再生したものが履歴や「視聴を続ける」に残らなくなります。すでにあるものはそのまま残ります。",
+  "zh-CN": "“观看记录”页面上的“暂停记录”可让你播放的内容不进入观看记录和“继续观看”，直到你恢复记录或关闭应用。已有的内容会保留。",
+  "zh-TW": "「觀看記錄」頁面上的「暫停記錄」可讓您播放的內容不進入觀看記錄和「繼續觀看」，直到您恢復記錄或關閉應用程式。已有的內容會保留。"
+}

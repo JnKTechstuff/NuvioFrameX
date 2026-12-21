@@ -545,11 +545,11 @@ impl App {
 
     /// Closes `p`, and shows on its row in the folder listed, which isn't
     /// listed again, how far it got, as its server or the watch history
-    /// now has it: neither keeps a play with the history off and no
-    /// server, and a video once watched stays watched.
+    /// now has it: neither keeps a play with the history off or paused and
+    /// no server, and a video once watched stays watched.
     pub(super) fn close_video(&mut self, p: Playback) {
         let location = p.request.location.clone();
-        let kept = p.reports_watching() || self.settings.watch_history;
+        let kept = p.reports_watching() || p.kept_in_history();
         let (at, length) = (p.player.position(), p.player.duration());
         let ended = p.player.state() == PlayerState::Ended;
         p.close(&self.services.library);

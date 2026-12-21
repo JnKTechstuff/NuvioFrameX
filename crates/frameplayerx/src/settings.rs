@@ -164,6 +164,11 @@ pub struct Settings {
     /// and Home shows Continue watching. Off, nothing is kept, and videos
     /// resume only from their server's resume points.
     pub watch_history: bool,
+    /// Watch history is paused: nothing played from now is kept, until it is
+    /// resumed or the app closes. What it holds stays, and resumes. Never
+    /// saved.
+    #[serde(skip)]
+    pub history_paused: bool,
     /// Resume videos where they were left.
     pub resume: bool,
     /// The format a video starts in when nothing identifies it (no
@@ -410,6 +415,7 @@ impl Default for Settings {
             crop_bars: false,
             house_lights: HouseLights::default(),
             watch_history: true,
+            history_paused: false,
             resume: true,
             default_format: fp_core::format::VideoFormat::FALLBACK,
             fisheye_presets: FISHEYE_PRESETS.to_vec(),
@@ -799,6 +805,18 @@ mod tests {
             (1.0, 1.4)
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_paused_history_starts_again_with_the_app() {
+        let s = Settings {
+            history_paused: true,
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(!json.contains("history_paused"), "never saved");
+        let loaded: Settings = serde_json::from_str(&json).unwrap();
+        assert!(!loaded.history_paused);
     }
 
     #[test]

@@ -721,8 +721,35 @@ fn history(ui: &mut egui::Ui, v: &mut View) {
                 ui.ctx()
                     .request_repaint_after(std::time::Duration::from_millis(500));
             }
+            let paused = v.settings.history_paused;
+            let (icon, label) = if paused {
+                (icons::PLAY, tr!("library-resume-history"))
+            } else {
+                (icons::PAUSE, tr!("library-pause-history"))
+            };
+            let button = widgets::button_sized(ui, Some(icon), label, Kind::Secondary, 44.0);
+            let button = if paused {
+                button
+            } else {
+                button.tip(tr!("library-pause-history-tip"))
+            };
+            if button.clicked() {
+                v.settings.history_paused = !paused;
+            }
         });
     });
+    if v.settings.history_paused {
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(format!(
+                "{}  {}",
+                icons::PAUSE,
+                tr!("library-history-paused")
+            ))
+            .font(theme::font(Weight::Regular, 16.0))
+            .color(theme::TEXT_2),
+        );
+    }
     let mut g = std::mem::replace(&mut v.state.history, LibraryGrid::history());
     grid_page(
         ui,

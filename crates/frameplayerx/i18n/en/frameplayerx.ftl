@@ -1077,6 +1077,14 @@ library-search = Search titles, tags, folders
 library-clear-confirm = Clear everything?
 # Short: a button.
 library-clear-history = Clear history
+# Short: a button on Watch history: stop keeping what is played, for now.
+library-pause-history = Pause history
+# Short: the same button while the history is paused.
+library-resume-history = Resume history
+# A tooltip on Pause history.
+library-pause-history-tip = Keep what you play out of the history until you resume it or close the app
+# A line on Watch history while it is paused.
+library-history-paused = History is paused: what you play now isn't kept here or in Continue watching until you resume it or close the app.
 # Short: a sort.
 sort-recently-watched = Recently watched
 # Short: a sort.

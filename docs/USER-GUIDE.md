@@ -656,7 +656,11 @@ load more as you scroll to their end.
 the same search, format filters and orders (recently watched, title, most
 watched, rating, length). Remove one video from its details with *Remove
 from history*, or everything with *Clear history*; favorites and ratings
-stay. Browsing a network source never adds anything here. Removing a source
+stay. **Pause history** beside it keeps what you play from then on out of
+the history and Continue watching, and gives it no place to resume from,
+until you press **Resume history** or close the app; what the history holds
+stays and resumes as before, and a video played meanwhile keeps its
+adjustments and format. A server still hears about it. Browsing a network source never adds anything here. Removing a source
 forgets all its videos, those you watched, marked or put in a playlist too,
 and deletes their downloads.
 
