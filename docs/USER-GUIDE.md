@@ -541,7 +541,12 @@ people, tags, length, format and rating, each with how many scenes have it.
 A DeoVR feed's studios, tags and performers come with each scene's
 details, fetched while you search or filter and kept for next time. ⋯
 opens a scene's details: description, performers and tags (tap one to see
-all their scenes), and chapters to start from. The page opens with the
+all their scenes), chapters to start from, and a *Version* row when the
+server keeps the scene as more than one file (8K, 6K and 4K): *Automatic*
+plays the tallest (within the source's
+[maximum height](#server-transcoding), if it has one); pick another and the
+scene plays from it wherever you open it until the app closes, as a
+Jellyfin version does. The page opens with the
 scenes from last time while the server sends the current list
 ("updating…" under the title).
 

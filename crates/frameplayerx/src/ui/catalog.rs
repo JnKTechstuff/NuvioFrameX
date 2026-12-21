@@ -2213,7 +2213,7 @@ fn details(
     ui.add_space(20.0);
     ui.set_max_width(1100.0);
     if item.versions.len() > 1 {
-        if let Some(version) = version_chips(ui, item) {
+        if let Some(version) = version_chips(ui, &item.versions, item.version.as_deref()) {
             item.version = version.clone();
             go = Some(Go::Version(item.location.clone(), version));
         }
@@ -2276,21 +2276,26 @@ fn details(
     go
 }
 
-/// The versions the server keeps of a film or video (4K and 1080p, a
-/// director's cut); the one clicked, to play it from wherever it is opened.
-fn version_chips(ui: &mut egui::Ui, item: &CatalogItem) -> Option<Option<String>> {
+/// The versions the server keeps of a video (4K and 1080p, a director's
+/// cut), with `current` the one chosen; the one clicked, to play it from
+/// wherever it is opened.
+pub(super) fn version_chips(
+    ui: &mut egui::Ui,
+    versions: &[fp_sources::CatalogVersion],
+    current: Option<&str>,
+) -> Option<Option<String>> {
     let mut chosen = None;
     widgets::section_label(ui, tr!("jf-version"));
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
-        if widgets::chip(ui, tr!("jf-version-automatic"), item.version.is_none())
+        if widgets::chip(ui, tr!("jf-version-automatic"), current.is_none())
             .tip(tr!("jf-version-automatic-tip"))
             .clicked()
         {
             chosen = Some(None);
         }
-        for version in &item.versions {
-            let on = item.version.as_deref() == Some(version.id.as_str());
+        for version in versions {
+            let on = current == Some(version.id.as_str());
             let label = match format_badge(version.format) {
                 Some(b) => format!("{} · {b}", version.label()),
                 None => version.label(),

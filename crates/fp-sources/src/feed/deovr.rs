@@ -139,6 +139,7 @@ pub fn parse_deovr_scene(v: &Value, base: &str) -> SceneInfo {
         favorite: boolean(v, "isFavorite"),
         event_server: None,
         write_favorite: false,
+        version: None,
     }
 }
 
