@@ -159,6 +159,9 @@ pub struct Playback {
     pub script_count: usize,
     last_save: Instant,
     pub notice: Option<Notice>,
+    /// This open already tried freeing the hardware decoder: don't offer it
+    /// a second time if decoding still went to software.
+    pub after_free_decoder: bool,
     /// Last decoding check: when, and the player's stall and frame counts.
     decode_check: (Instant, u64, u64, u64),
     /// Damaged stretches jumped over so far, and the seconds of video they
@@ -793,8 +796,21 @@ pub fn open(
     }
     let info = player.info().clone();
     let other_video = info.video != own_video.get();
+    let st = player.stats();
     if settings.hardware_decoding {
-        warn_if_software(&label, &info, &player.stats());
+        warn_if_software(&label, &info, &st);
+        if notice.is_none()
+            && !st.hardware
+            && st.hardware_holders.browser_blocks
+            && let Some(v) = info.video_stream()
+        {
+            notice = Some(slow_decode_notice(
+                v,
+                true,
+                st.hardware_error.as_deref(),
+                &st.hardware_holders,
+            ));
+        }
     }
     let (resolved, detected) = detect_format(
         &name,
@@ -937,6 +953,7 @@ pub fn open(
         script_count: scripts.len(),
         last_save: Instant::now(),
         notice,
+        after_free_decoder: false,
         decode_check: (Instant::now(), 0, 0, 0),
         damaged_jumps: 0,
         damaged_skipped: 0.0,
@@ -1768,10 +1785,27 @@ impl Playback {
 
     /// Every few seconds: when software decoding falls behind, says why in
     /// the control bar (the picture stutters with no other explanation).
-    /// `hardware_on` is the hardware decoding setting.
-    pub fn watch_decoding(&mut self, hardware_on: bool) {
+    /// When Steam's browser holds the decoder and ending its helper makes
+    /// room, Free decoder shows right away. `hardware_on` is the hardware
+    /// decoding setting; returns true when a notice was just put up.
+    pub fn watch_decoding(&mut self, hardware_on: bool) -> bool {
+        if hardware_on && !self.after_free_decoder && self.notice.is_none() {
+            let st = self.player.stats();
+            if !st.hardware
+                && st.hardware_holders.browser_blocks
+                && let Some(v) = self.player.info().video_stream()
+            {
+                self.notice = Some(slow_decode_notice(
+                    v,
+                    true,
+                    st.hardware_error.as_deref(),
+                    &st.hardware_holders,
+                ));
+                return true;
+            }
+        }
         if self.decode_check.0.elapsed().as_secs_f64() < DECODE_CHECK_SECS {
-            return;
+            return false;
         }
         let st = self.player.stats();
         let (_, stalls, dropped, shown) = self.decode_check;
@@ -1782,24 +1816,23 @@ impl Playback {
             st.frames_shown,
         );
         if st.hardware || self.notice.is_some() || self.player.is_paused() {
-            return;
+            return false;
         }
         if !falling_behind(
             st.stalls - stalls,
             st.frames_dropped - dropped,
             st.frames_shown - shown,
         ) {
-            return;
+            return false;
         }
         let Some(v) = self.player.info().video_stream() else {
-            return;
+            return false;
         };
-        let notice = slow_decode_notice(
-            v,
-            hardware_on,
-            st.hardware_error.as_deref(),
-            &st.hardware_holders,
-        );
+        let mut holders = st.hardware_holders.clone();
+        if self.after_free_decoder {
+            holders.browser_blocks = false;
+        }
+        let notice = slow_decode_notice(v, hardware_on, st.hardware_error.as_deref(), &holders);
         log::info!(
             "software decoding ({}, {} {}x{} {}) behind: {} stalls, {} of {} frames dropped; \
              hardware: {}; {}",
@@ -1823,6 +1856,30 @@ impl Playback {
             hardware_holders()
         );
         self.notice = Some(notice);
+        true
+    }
+
+    /// Stops offering Free decoder on this open (freeing failed, or the
+    /// reopen after it still fell back to software), showing the plain busy
+    /// notice instead.
+    pub fn suppress_free_decoder(&mut self, hardware_on: bool) {
+        self.after_free_decoder = true;
+        let st = self.player.stats();
+        if st.hardware {
+            return;
+        }
+        if self.notice.as_ref().is_none_or(|n| n.free_decoder)
+            && let Some(v) = self.player.info().video_stream()
+        {
+            let mut holders = st.hardware_holders;
+            holders.browser_blocks = false;
+            self.notice = Some(slow_decode_notice(
+                v,
+                hardware_on,
+                st.hardware_error.as_deref(),
+                &holders,
+            ));
+        }
     }
 
     pub fn set_format(&mut self, library: &Library, format: Option<VideoFormat>) {
@@ -2157,6 +2214,9 @@ pub struct Notice {
     /// Selecting the pill opens the video again, to try the hardware
     /// decoder once more.
     pub retry: bool,
+    /// Pressing the pill ends the Steam browser helpers holding the hardware
+    /// decoder and reopens the video.
+    pub free_decoder: bool,
 }
 
 impl Notice {
@@ -2165,6 +2225,14 @@ impl Notice {
             label: label.into(),
             detail: detail.into(),
             retry: false,
+            free_decoder: false,
+        }
+    }
+
+    fn free_decoder(label: impl Into<String>, detail: impl Into<String>) -> Notice {
+        Notice {
+            free_decoder: true,
+            ..Notice::new(label, detail)
         }
     }
 }
@@ -2206,6 +2274,12 @@ pub(crate) fn slow_decode_notice(
         return Notice::new(
             tr!("decoder-pill-too-big"),
             tr!("decoder-notice-too-big", stream = desc, size = size),
+        );
+    }
+    if holders.browser_blocks {
+        return Notice::free_decoder(
+            tr!("decoder-pill-free"),
+            tr!("decoder-notice-browser", stream = desc),
         );
     }
     if holders.recording_blocks {
@@ -3628,6 +3702,23 @@ mod tests {
         );
         // Busy notices aren't selectable.
         assert!(!slow_decode_notice(&stream("hevc", 8), true, Some(busy), &held).retry);
+        // Steam's browser helper holds the decoder and ending it makes room:
+        // Free decoder offers to do so, ahead of turning recording off when
+        // either alone would fit.
+        let browser = fp_media::SessionHolders {
+            programs: vec!["steam".into(), "steamwebhelper".into()],
+            recording_blocks: true,
+            browser_blocks: true,
+            ..Default::default()
+        };
+        let n = slow_decode_notice(&stream("hevc", 8), true, Some(busy), &browser);
+        assert_eq!(n.label, "Free decoder");
+        assert!(n.free_decoder);
+        assert!(
+            n.detail.contains("Steam's browser") && n.detail.contains("Free decoder"),
+            "{}",
+            n.detail
+        );
         // Too big says so, whoever else is open.
         let too_big = "too big for the hardware decoder: 8192x8192, even with nothing else open";
         let mut square = stream("hevc", 8);

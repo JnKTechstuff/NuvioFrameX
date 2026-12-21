@@ -544,23 +544,23 @@ impl App {
         self.check_mounts();
         self.remote_events();
         let was_skipping = self.ui.skipping_damaged;
-        let mut jumped = false;
+        let mut bar_changed = false;
         if let Some(p) = &mut self.playback {
             p.save_progress(&self.services.library, false);
             p.sync_watch();
             p.save_key(&self.services.library, false);
-            p.watch_decoding(self.settings.hardware_decoding);
+            let noticed = p.watch_decoding(self.settings.hardware_decoding);
             let (skipping, finished) = p.poll_damage_skip();
             self.ui.skipping_damaged = skipping;
-            jumped = finished;
+            bar_changed = finished || noticed;
         } else {
             self.ui.skipping_damaged = false;
         }
         if self.ui.skipping_damaged != was_skipping {
             self.panels[TOAST].request_repaint();
         }
-        // The control bar's pill counts what was skipped.
-        if jumped {
+        // The control bar's pill shows decoder notices and skipped stretches.
+        if bar_changed {
             self.panels[BAR].request_repaint();
         }
         self.publish_status();
