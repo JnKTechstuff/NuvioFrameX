@@ -30,7 +30,7 @@ A VR video player for the Valve Steam Frame. It plays flat, 180°, 360° and fis
 - **HDR**: HDR10, HLG and Dolby Vision videos fitted to the Frame's screen
 - **Cinema**: a full-size cinema for flat videos, with house lights that dim as the film starts
 - **Your videos**: on the headset, a microSD card or a USB drive, network shares, Jellyfin, Emby, Plex and any server with a DeoVR feed or HereSphere API, browsed as pictures, lists or folders, with a film's trailers and extras beside it and downloads to watch offline
-- **Watch history, Up next and playlists**: carry on where you left off, skip intros, recaps and credits and go on to a series' next episode from Jellyfin, Emby or Plex, queue videos and keep playlists from any source
+- **Watch history, Up next and playlists**: carry on where you left off, skip intros, recaps and credits and go on to a series' next episode from Jellyfin, Emby or Plex, queue videos, keep playlists from any source and play the ones on Jellyfin, Emby or Plex
 - **Audio and subtitles**: every audio, subtitle and video track a file has, side by side in the player; subtitles from a file (Blu-ray SUP pictures too) or found on OpenSubtitles, ASS subtitles in their own fonts, colours and places on the picture, and sound or subtitles moved earlier or later to match the picture
 - **Adjustments**: position, depth, exposure and colours, and comfort focus for each video, and a screen that follows you lying down
 - **Passthrough**: your room around a flat screen, dimmed as much as you like, around the people in passthrough videos, and behind green or blue screens

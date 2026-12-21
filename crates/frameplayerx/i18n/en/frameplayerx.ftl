@@ -1044,6 +1044,9 @@ jf-next-up = Next up
 jf-latest-in = Latest in { $library }
 jf-nothing-found = Nothing found
 jf-nothing-found-desc = No film, series, collection, video or person on this server is called "{ $text }".
+# A server's playlist with nothing FramePlayerX plays, such as a music one.
+jf-playlist-empty = No videos in this playlist
+jf-playlist-empty-desc = Songs and pictures in it don't show here: FramePlayerX plays videos.
 # $episode is S1:E2 and so on.
 jf-resume-episode = Resume { $episode }
 jf-play-episode = Play { $episode }

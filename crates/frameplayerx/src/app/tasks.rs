@@ -30,8 +30,9 @@ pub(super) enum Job {
         seq: u64,
         result: Box<Result<ui::catalog::Loaded, String>>,
     },
-    /// The videos a server grid's Play all fetched, for Up next.
-    PlayAll(Result<Vec<OpenRequest>, String>),
+    /// The videos a server grid's Play all fetched, for Up next, played
+    /// from the one at `.1`.
+    PlayAll(Result<(Vec<OpenRequest>, usize), String>),
     /// The next episode of the series of the video opened `seq`th, if it
     /// has one, for Up next.
     NextEpisode(u64, Option<Box<OpenRequest>>),
@@ -457,7 +458,7 @@ impl App {
                 }
             }
             Job::PlayAll(result) => match result {
-                Ok(reqs) if !reqs.is_empty() => self.apply(Action::PlayAll(reqs, 0)),
+                Ok((reqs, from)) if !reqs.is_empty() => self.apply(Action::PlayAll(reqs, from)),
                 Ok(_) => self.ui.toast(tr!("toast-nothing-to-play")),
                 Err(e) => self.ui.toast(e),
             },

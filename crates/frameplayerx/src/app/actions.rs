@@ -22,7 +22,11 @@ impl App {
             } => self.folder_play_all(source, location, sort, filter, from),
             Action::CancelFolderPlayAll => self.cancel_folder_play_all(),
             Action::PlayFoundFolderVideos => self.play_found_folder_videos(),
-            Action::CatalogPlayAll { source, query } => self.catalog_play_all(source, query),
+            Action::CatalogPlayAll {
+                source,
+                query,
+                from,
+            } => self.catalog_play_all(source, query, from),
             Action::Queue { req, next } => self.queue_video(req, next),
             Action::QueueJump(i) => {
                 if let Some(req) = self.queue.jump(i).cloned() {

@@ -377,13 +377,19 @@ Jellyfin and Emby media servers, which can also
   sorts and filters (below).
 - **Watch state:** on the server, kept in step with the headset (below).
 
-Its page has your libraries, *Continue watching*, *Next up* and the latest
-additions, and a search of the whole server by title, as Jellyfin's own
+Its page has your libraries, *Playlists* among them once the server has
+any, *Continue watching*, *Next up* and the latest additions, and a search
+of the whole server by title, as Jellyfin's own
 search shows it: a row each of movies, shows, collections and other
 videos, best matches first (episodes are found through their show), a
 *People* row of the cast and crew whose names match (tap one to see what
 they are in), and a *Tagged* row of what carries a tag with your words in
 it.
+
+*Playlists* holds the playlists made on the server, each opening to its
+videos in the playlist's order; opening one plays the playlist on from it.
+Music playlists show too, but not their songs: FramePlayerX plays videos.
+It doesn't change the server's playlists.
 
 To browse by folder, turn on **Browse by folder** where you edit the
 source. Its page then has a **Folders** library too, with everything in the
@@ -434,7 +440,9 @@ while you watch.
   headset waits for approval, then shows your servers: choose an owned or
   shared server, wait for its connection test, then **Save**. If the code
   expires, get another and try again; **Cancel** stops waiting.
-- **Browsing:** movie, TV and personal-video libraries; with **Browse by
+- **Browsing:** movie, TV and personal-video libraries; a **Playlists**
+  library of your video playlists on the server, each in its own order and
+  played on from the video you open; with **Browse by
   folder** on, a **Folders** library too, with the folders exactly as they are
   on the server's disks; *Continue watching* and recent additions; a search of
   the server; sorted and shuffled grids with unwatched and in-progress
@@ -734,8 +742,9 @@ are deleted too.
 
 **Up next** is the list of videos playing in turn; the button beside
 Browse on the control bar shows it over the video. Opening a video plays it
-alone, except from a folder with **Queue all** on, or an episode of a
-Jellyfin, Emby or Plex series (both below). **Play all**, at
+alone, except from a folder with **Queue all** on, an episode of a
+Jellyfin, Emby or Plex series (both below) or a video in one of their
+playlists, which plays the playlist on from it. **Play all**, at
 the top of a library's Videos, a Jellyfin, Emby or Plex grid, season or
 search, a scene grid, a playlist or a folder that holds only folders, makes
 that page's videos Up next and plays the first. On a server's grid

@@ -35,15 +35,11 @@ const TAGGED: [&str; 5] = ["Movie", "Series", "Episode", "Video", "MusicVideo"];
 /// Image types listings ask tags for.
 const IMAGES: &str = "EnableImageTypes=Primary,Backdrop,Thumb&ImageTypeLimit=1";
 
+/// What a playlist's page lists: the kinds that play.
+const PLAYABLE: &str = "Movie,Episode,Video,MusicVideo,Trailer";
+
 /// Library kinds (`CollectionType`) without video.
-const NOT_VIDEO: [&str; 6] = [
-    "music",
-    "books",
-    "photos",
-    "livetv",
-    "playlists",
-    "audiobooks",
-];
+const NOT_VIDEO: [&str; 5] = ["music", "books", "photos", "livetv", "audiobooks"];
 
 pub use crate::catalog::{
     CatalogFacets as MbFacets, CatalogFilter as MbFilter, CatalogHome as MbHome,
@@ -61,6 +57,7 @@ impl MbKind {
             "Video" | "Trailer" => MbKind::Video,
             "MusicVideo" => MbKind::MusicVideo,
             "BoxSet" => MbKind::BoxSet,
+            "Playlist" => MbKind::Playlist,
             "Folder" => MbKind::Folder,
             "CollectionFolder" | "UserView" => MbKind::Library,
             "Person" => MbKind::Person,
@@ -78,6 +75,7 @@ fn kind_api(kind: MbKind) -> &'static str {
         MbKind::Video => "Video",
         MbKind::MusicVideo => "MusicVideo",
         MbKind::BoxSet => "BoxSet",
+        MbKind::Playlist => "Playlist",
         MbKind::Folder => "Folder",
         MbKind::Library => "CollectionFolder",
         MbKind::Person => "Person",
@@ -175,6 +173,19 @@ impl MbQuery {
             q += &format!("&SearchTerm={}", encode_form_value(search));
         }
         q + &self.filter_params()
+    }
+
+    /// Path and query string of a playlist's videos in its own order. Listed
+    /// by their playlist with no sort, Jellyfin and Emby keep that order and
+    /// leave out what isn't a video, which `/Playlists/{id}/Items` doesn't.
+    pub(crate) fn playlist_path(&self, user: &str) -> String {
+        format!(
+            "/Users/{user}/Items?ParentId={}&IncludeItemTypes={PLAYABLE}&StartIndex={}\
+             &Limit={}&Fields={LIST_FIELDS}&{IMAGES}&EnableTotalRecordCount=true",
+            encode_form_value(self.parent.as_deref().unwrap_or_default()),
+            self.start,
+            self.limit.max(1),
+        )
     }
 
     /// The listing's every item, shuffled by the server, as ids alone: what
@@ -630,16 +641,24 @@ impl MediaBrowserSource {
         Ok(self
             .libraries()?
             .iter()
-            .filter(|l| !l.is_folder_view() && l.collection_type.as_deref() != Some("boxsets"))
+            .filter(|l| {
+                !l.is_folder_view()
+                    && !matches!(l.collection_type.as_deref(), Some("boxsets" | "playlists"))
+            })
             .map(MbItem::to_entry)
             .collect())
     }
 
     /// One page of a listing; a page of a shuffle (`query.ids`) in the
-    /// shuffle's order.
+    /// shuffle's order, of a playlist in the playlist's.
     pub fn items(&self, query: &MbQuery) -> Result<MbPage> {
         let user = self.user()?;
-        let v = self.api_get_json(&query.path(&user))?;
+        let path = if query.playlist {
+            query.playlist_path(&user)
+        } else {
+            query.path(&user)
+        };
+        let v = self.api_get_json(&path)?;
         let mut page = parse_page(&v, &self.base_url);
         if !query.ids.is_empty() {
             page.items = in_order(page.items, &query.ids);
@@ -876,7 +895,7 @@ impl MediaBrowserSource {
         let next_up = soft(self.next_up(None, 16), "next up");
         let latest = libraries
             .iter()
-            .filter(|l| l.collection_type.as_deref() != Some("boxsets"))
+            .filter(|l| !matches!(l.collection_type.as_deref(), Some("boxsets" | "playlists")))
             .map(|l| (l.clone(), soft(self.latest(&l.id, 16), "latest")))
             .filter(|(_, items)| !items.is_empty())
             .collect();
@@ -1142,6 +1161,38 @@ mod tests {
         assert_eq!(MbQuery::children(&libs[2]).types, [MbKind::Series]);
         assert_eq!(MbQuery::children(&libs[1]).types.len(), 4);
         assert!(MbQuery::children(&libs[0]).recursive);
+    }
+
+    #[test]
+    fn playlists_are_listed_by_kind_and_their_videos_in_their_order() {
+        let library = parse_item(
+            &json!({"Id": "v", "Name": "Playlists", "Type": "UserView", "CollectionType": "playlists"}),
+            BASE,
+        )
+        .unwrap();
+        assert!(holds_video(library.collection_type.as_deref()));
+        let listed = MbQuery::children(&library).path("u");
+        assert!(
+            listed.contains("&ParentId=v&IncludeItemTypes=Playlist"),
+            "{listed}"
+        );
+        let list = parse_item(
+            &json!({"Id": "p 1", "Type": "Playlist", "MediaType": "Video", "ChildCount": 3}),
+            BASE,
+        )
+        .unwrap();
+        assert_eq!((list.kind, list.child_count), (MbKind::Playlist, Some(3)));
+        let page = MbQuery {
+            start: 60,
+            ..MbQuery::children(&list)
+        };
+        assert_eq!(
+            page.playlist_path("u"),
+            format!(
+                "/Users/u/Items?ParentId=p%201&IncludeItemTypes={PLAYABLE}&StartIndex=60\
+                 &Limit=60&Fields={LIST_FIELDS}&{IMAGES}&EnableTotalRecordCount=true"
+            )
+        );
     }
 
     #[test]
