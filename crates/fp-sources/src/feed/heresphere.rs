@@ -232,11 +232,21 @@ pub fn parse_heresphere_library(v: &Value, base: &str) -> Result<Vec<SceneGroup>
 
 /// The scan endpoint beside a HereSphere library URL (query kept).
 pub(super) fn scan_url(library: &str) -> String {
+    beside(library, "scan")
+}
+
+/// The sign-in endpoint beside a HereSphere library URL (query kept), where
+/// HereSphere posts the login for a token.
+pub(super) fn auth_url(library: &str) -> String {
+    beside(library, "auth")
+}
+
+fn beside(library: &str, leaf: &str) -> String {
     let (path, query) = match library.split_once('?') {
         Some((p, q)) => (p, Some(q)),
         None => (library, None),
     };
-    let mut url = format!("{}/scan", path.trim_end_matches('/'));
+    let mut url = format!("{}/{leaf}", path.trim_end_matches('/'));
     if let Some(q) = query {
         url.push('?');
         url.push_str(q);
@@ -450,6 +460,10 @@ mod tests {
         assert_eq!(
             scan_url("http://h/hs?apikey=1"),
             "http://h/hs/scan?apikey=1"
+        );
+        assert_eq!(
+            auth_url("http://h/heresphere?apikey=1"),
+            "http://h/heresphere/auth?apikey=1"
         );
     }
 }

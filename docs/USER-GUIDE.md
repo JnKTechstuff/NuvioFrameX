@@ -514,7 +514,9 @@ heights it [transcodes](#server-transcoding) to.
 - **Add it:** Sources › Add source › **DeoVR** or **HereSphere**, with the
   address of the server's feed (for example
   `http://192.168.1.10:9999/deovr`) or API (for example
-  `http://192.168.1.10:9999/heresphere`).
+  `http://192.168.1.10:9999/heresphere`), and your login if it asks for
+  one. A HereSphere API that hands out sign-in tokens gets the login once,
+  as HereSphere sends it, and the token from then on.
 - **Browsing:** the server's scene groups, searched, sorted and filtered
   (below).
 - **Watch state:** a HereSphere API that asks for playback events gets the
