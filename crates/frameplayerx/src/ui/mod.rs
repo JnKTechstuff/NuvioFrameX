@@ -242,10 +242,12 @@ pub enum Action {
     CancelFolderPlayAll,
     PlayFoundFolderVideos,
     /// A server grid's Play all when its first videos aren't all loaded:
-    /// fetches them by `query`, then plays them as Play all does.
+    /// fetches them by `query`, then plays them as Play all does, from the
+    /// one at `from` among them.
     CatalogPlayAll {
         source: String,
         query: fp_sources::CatalogQuery,
+        from: usize,
     },
     /// Queues a video right after the one playing (`next`) or at the end.
     Queue {

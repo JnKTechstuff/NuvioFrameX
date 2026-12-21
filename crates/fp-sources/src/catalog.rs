@@ -20,6 +20,8 @@ pub enum CatalogKind {
     MusicVideo,
     /// A collection of films.
     BoxSet,
+    /// A playlist the server keeps: videos in the order they were put in.
+    Playlist,
     Folder,
     /// One of the user's libraries (a view).
     Library,
@@ -377,6 +379,9 @@ pub struct CatalogQuery {
     /// These items, in this order (a page of a shuffle); the other fields
     /// still choose what is listed.
     pub ids: Vec<String>,
+    /// `parent` is a playlist: its videos in the playlist's order. Search,
+    /// sorts and filters don't apply.
+    pub playlist: bool,
 }
 
 impl Default for CatalogQuery {
@@ -399,6 +404,7 @@ impl Default for CatalogQuery {
             video_types: Vec::new(),
             person: None,
             ids: Vec::new(),
+            playlist: false,
         }
     }
 }
@@ -421,9 +427,17 @@ impl CatalogQuery {
     }
 
     /// What opening `item` lists: a film library its films, a TV library
-    /// its series, a collection or folder what is in it, a person what they
-    /// are in.
+    /// its series, the playlists library its playlists, a collection or
+    /// folder what is in it, a playlist its videos in order, a person what
+    /// they are in.
     pub fn children(item: &CatalogItem) -> CatalogQuery {
+        if item.kind == CatalogKind::Playlist {
+            return CatalogQuery {
+                parent: Some(item.id.clone()),
+                playlist: true,
+                ..CatalogQuery::default()
+            };
+        }
         if item.kind == CatalogKind::Person {
             return CatalogQuery {
                 types: vec![
@@ -442,6 +456,7 @@ impl CatalogQuery {
             (CatalogKind::Library, Some("movies")) => &[CatalogKind::Movie],
             (CatalogKind::Library, Some("tvshows")) => &[CatalogKind::Series],
             (CatalogKind::Library, Some("boxsets")) => &[CatalogKind::BoxSet],
+            (CatalogKind::Library, Some("playlists")) => &[CatalogKind::Playlist],
             (CatalogKind::Library, Some("homevideos")) => &[CatalogKind::Video],
             (CatalogKind::Library, Some("musicvideos")) => &[CatalogKind::MusicVideo],
             (CatalogKind::Library, _) => &[

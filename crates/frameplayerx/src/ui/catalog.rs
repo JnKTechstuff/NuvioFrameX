@@ -523,6 +523,8 @@ impl CatalogView {
                 for l in h.libraries.iter_mut().filter(|l| l.name.is_empty()) {
                     if l.is_folder_view() {
                         l.name = tr!("local-folders").to_string();
+                    } else if l.collection_type.as_deref() == Some("playlists") {
+                        l.name = tr!("nav-playlists").to_string();
                     }
                 }
                 *home = Some(h);
@@ -540,6 +542,7 @@ impl CatalogView {
                     by_id,
                 },
             ) => {
+                let brought = page.items.len();
                 if append {
                     g.items.extend(page.items);
                 } else {
@@ -552,6 +555,9 @@ impl CatalogView {
                 }
                 g.total = match &g.order {
                     Some(o) => o.len(),
+                    // A server can count more than it lists (Emby, a
+                    // playlist's videos): a page bringing none ends it.
+                    None if brought == 0 => g.items.len(),
                     None => page.total.max(g.items.len()),
                 };
             }
@@ -836,11 +842,12 @@ enum Go {
     Open(CatalogItem),
     /// This item alone; `.1` from the start.
     Play(CatalogItem, bool),
-    /// These in turn: the page's Play all.
-    PlayAll(Vec<CatalogItem>),
-    /// The first [`PLAY_ALL_LIMIT`] of this listing, fetched first: a grid's
-    /// Play all when fewer are loaded.
-    PlayFirst(CatalogQuery),
+    /// These in turn from the one at `.1`: the page's Play all, a
+    /// playlist from a video.
+    PlayAll(Vec<CatalogItem>, usize),
+    /// [`PLAY_ALL_LIMIT`] videos of this listing, fetched first, from the
+    /// one at `.1` among them: a grid's Play all when fewer are loaded.
+    PlayFirst(CatalogQuery, usize),
     /// Play next (`true`) or Add to queue.
     Queue(CatalogItem, bool),
     AddToPlaylist(CatalogItem),
@@ -929,6 +936,7 @@ pub fn page(
     };
     page::status(ui, p.loading && !has_content(&p.body), p.error.as_deref());
     let loading = p.loading;
+    let failed = p.error.is_some();
     // Above what scrolls, so they stay in reach.
     let controls = match &mut p.body {
         Body::Grid(g) => grid_controls(ui, v, g, caps),
@@ -964,7 +972,7 @@ pub fn page(
                 asked,
                 results,
             } => search_results(ui, v, search, typed, asked, results, loading),
-            Body::Grid(g) => grid(ui, v, g, loading),
+            Body::Grid(g) => grid(ui, v, g, loading, failed),
             Body::Series {
                 series,
                 seasons,
@@ -1020,16 +1028,17 @@ fn follow(v: &mut View, source: &str, j: &mut CatalogView, go: Go) {
             v.actions
                 .push(Action::Open(request(source, &item, from_start)));
         }
-        Go::PlayAll(items) => {
+        Go::PlayAll(items, from) => {
             let reqs = items
                 .iter()
                 .map(|item| request(source, item, false))
                 .collect();
-            v.actions.push(Action::PlayAll(reqs, 0));
+            v.actions.push(Action::PlayAll(reqs, from));
         }
-        Go::PlayFirst(query) => v.actions.push(Action::CatalogPlayAll {
+        Go::PlayFirst(query, from) => v.actions.push(Action::CatalogPlayAll {
             source: source.to_string(),
             query,
+            from,
         }),
         Go::Queue(item, next) => v.actions.push(Action::Queue {
             req: request(source, &item, false),
@@ -1227,7 +1236,7 @@ fn shows_videos(body: &Body) -> bool {
 /// fewer are loaded.
 fn play_all_of(body: &Body) -> Option<Go> {
     let videos = |items: &mut dyn Iterator<Item = &CatalogItem>| {
-        Go::PlayAll(items.filter(|i| i.kind.playable()).cloned().collect())
+        Go::PlayAll(items.filter(|i| i.kind.playable()).cloned().collect(), 0)
     };
     Some(match body {
         Body::Series { episodes, .. } => videos(&mut episodes.iter()),
@@ -1237,23 +1246,58 @@ fn play_all_of(body: &Body) -> Option<Go> {
             if g.items.len() >= wanted {
                 videos(&mut g.items.iter().take(wanted))
             } else {
-                Go::PlayFirst(CatalogQuery {
-                    start: 0,
-                    limit: PLAY_ALL_LIMIT,
-                    // A shuffle's own order.
-                    ids: g
-                        .order
-                        .iter()
-                        .flatten()
-                        .take(PLAY_ALL_LIMIT)
-                        .cloned()
-                        .collect(),
-                    ..g.query.clone()
-                })
+                Go::PlayFirst(
+                    CatalogQuery {
+                        start: 0,
+                        limit: PLAY_ALL_LIMIT,
+                        // A shuffle's own order.
+                        ids: g
+                            .order
+                            .iter()
+                            .flatten()
+                            .take(PLAY_ALL_LIMIT)
+                            .cloned()
+                            .collect(),
+                        ..g.query.clone()
+                    },
+                    0,
+                )
             }
         }
         _ => return None,
     })
+}
+
+/// A playlist's videos from the one at `i` on its page: as many as Play
+/// all takes, those loaded or fetched first. From further down than that,
+/// they start at the one opened.
+fn play_from(g: &Grid, i: usize) -> Go {
+    let wanted = g.total.min(PLAY_ALL_LIMIT);
+    let before = |from: usize| {
+        g.items[from..i]
+            .iter()
+            .filter(|x| x.kind.playable())
+            .count()
+    };
+    if i < wanted && g.items.len() >= wanted {
+        let videos = g
+            .items
+            .iter()
+            .take(wanted)
+            .filter(|x| x.kind.playable())
+            .cloned()
+            .collect();
+        return Go::PlayAll(videos, before(0));
+    }
+    let start = if i < PLAY_ALL_LIMIT { 0 } else { i };
+    Go::PlayFirst(
+        CatalogQuery {
+            start,
+            limit: PLAY_ALL_LIMIT,
+            ..g.query.clone()
+        },
+        before(start),
+    )
 }
 
 /// Opens `item`, starting from the server's resume point.
@@ -1294,7 +1338,11 @@ fn card_facts(item: &CatalogItem) -> String {
                 _ => {}
             }
         }
-        CatalogKind::BoxSet | CatalogKind::Folder | CatalogKind::Library => {
+        // A playlist counts its songs too.
+        CatalogKind::BoxSet
+        | CatalogKind::Playlist
+        | CatalogKind::Folder
+        | CatalogKind::Library => {
             if let Some(n) = item.child_count {
                 f.push(tr!("count-items", count = (n as usize)));
             }
@@ -1358,6 +1406,7 @@ fn item_card(
     let placeholder = match item.kind {
         CatalogKind::Series | CatalogKind::Season => icons::MONITOR_PLAY,
         CatalogKind::Library | CatalogKind::Folder | CatalogKind::BoxSet => icons::FOLDERS,
+        CatalogKind::Playlist => icons::PLAYLIST,
         CatalogKind::Person => icons::USER,
         _ => icons::FILM_STRIP,
     };
@@ -1478,13 +1527,24 @@ fn search_results(
     go
 }
 
-/// A listing's search field, filters and sorts, its Filters drawer too.
+/// A listing's search field, filters and sorts, its Filters drawer too. A
+/// playlist and the playlists library keep their order and have none.
 fn grid_controls(
     ui: &mut egui::Ui,
     v: &mut View,
     g: &mut Grid,
     caps: CatalogCapabilities,
 ) -> Option<Go> {
+    if g.query.playlist || g.query.types == [CatalogKind::Playlist] {
+        let count = if g.query.playlist {
+            tr!("count-videos", count = g.total)
+        } else {
+            tr!("count-items", count = g.total)
+        };
+        ui.horizontal(|ui| page::count_and_view(ui, &count, &mut v.settings.list_view));
+        ui.add_space(8.0);
+        return None;
+    }
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
@@ -1584,8 +1644,17 @@ fn grid_controls(
 }
 
 /// A listing's cards, loading more as their end shows.
-fn grid(ui: &mut egui::Ui, v: &mut View, g: &Grid, loading: bool) -> Option<Go> {
+fn grid(ui: &mut egui::Ui, v: &mut View, g: &Grid, loading: bool, failed: bool) -> Option<Go> {
     if g.items.is_empty() {
+        if g.query.playlist && !loading && !failed {
+            page::empty_state(
+                ui,
+                icons::PLAYLIST,
+                tr!("jf-playlist-empty"),
+                tr!("jf-playlist-empty-desc"),
+                |_| {},
+            );
+        }
         return None;
     }
     // Room for a card of the first row to lift.
@@ -1601,9 +1670,16 @@ fn grid(ui: &mut egui::Ui, v: &mut View, g: &Grid, loading: bool) -> Option<Go> 
     let list = v.settings.list_view;
     page::tiles(ui, list, items.len(), width, |ui, i| {
         let c = item_card(ui, v, &items[i], portrait, list);
-        go = go.take().or_else(|| card_go(c, items, i));
+        go = go.take().or_else(|| {
+            // A playlist plays on from the video opened.
+            if g.query.playlist && c.open && !c.more && items[i].kind.playable() {
+                Some(play_from(g, i))
+            } else {
+                card_go(c, items, i)
+            }
+        });
     });
-    if items.len() < g.total && page::load_more(ui, loading) {
+    if g.items.len() < g.total && page::load_more(ui, loading) {
         go = Some(Go::Reload(Load::Grid(g.next_page())));
     }
     go
@@ -2252,7 +2328,7 @@ mod tests {
             Body::Grid(Box::new(g))
         };
         let ids = |go: Option<Go>| match go {
-            Some(Go::PlayAll(items)) => items.into_iter().map(|i| i.id).collect::<Vec<_>>(),
+            Some(Go::PlayAll(items, 0)) => items.into_iter().map(|i| i.id).collect::<Vec<_>>(),
             _ => panic!("not a list to play"),
         };
         // All loaded: those, folders left out.
@@ -2268,7 +2344,7 @@ mod tests {
         big.total = 1000;
         big.order = Some((0..1000).map(|i| format!("s{i}")).collect());
         match play_all_of(&Body::Grid(Box::new(big))) {
-            Some(Go::PlayFirst(q)) => {
+            Some(Go::PlayFirst(q, 0)) => {
                 assert_eq!(
                     (q.start, q.limit, q.ids.len()),
                     (0, PLAY_ALL_LIMIT, PLAY_ALL_LIMIT)
@@ -2282,6 +2358,81 @@ mod tests {
             vec![item("show", CatalogKind::Series)],
             1
         )));
+    }
+
+    #[test]
+    fn a_playlist_plays_on_from_the_video_opened() {
+        let playlist = CatalogQuery::children(&item("list", CatalogKind::Playlist));
+        assert!(playlist.playlist);
+        assert_eq!(playlist.parent.as_deref(), Some("list"));
+        let mut g = Grid::new("List".into(), playlist);
+        // The same film twice: the one opened is the one that plays.
+        g.items = ["e1", "f1", "e2", "f1"]
+            .map(|id| item(id, CatalogKind::Movie))
+            .to_vec();
+        g.total = 4;
+        match play_from(&g, 3) {
+            Go::PlayAll(items, from) => {
+                let ids: Vec<_> = items.iter().map(|i| i.id.as_str()).collect();
+                assert_eq!((ids, from), (vec!["e1", "f1", "e2", "f1"], 3));
+            }
+            _ => panic!("not played from what is loaded"),
+        }
+        // Not all loaded: fetched from the start, or from the one opened
+        // past what Play all takes.
+        g.total = 1000;
+        match play_from(&g, 2) {
+            Go::PlayFirst(q, from) => {
+                assert!(q.playlist);
+                assert_eq!((q.start, q.limit, from), (0, PLAY_ALL_LIMIT, 2));
+            }
+            _ => panic!("not fetched"),
+        }
+        g.items = (0..400)
+            .map(|i| item(&i.to_string(), CatalogKind::Movie))
+            .collect();
+        match play_from(&g, 350) {
+            Go::PlayFirst(q, from) => assert_eq!((q.start, from), (350, 0)),
+            _ => panic!("not fetched"),
+        }
+    }
+
+    #[test]
+    fn a_page_bringing_nothing_ends_a_listing_its_server_overcounts() {
+        let mut j = CatalogView::new(1);
+        let query = CatalogQuery::children(&item("list", CatalogKind::Playlist));
+        j.pages.push(Page {
+            seq: 2,
+            request_seq: None,
+            loading: true,
+            error: None,
+            body: Body::Grid(Box::new(Grid::new("List".into(), query))),
+        });
+        let page = |ids: std::ops::Range<usize>, append| {
+            Ok(Loaded::Grid {
+                page: CatalogPage {
+                    items: ids
+                        .map(|i| item(&i.to_string(), CatalogKind::Movie))
+                        .collect(),
+                    // As Emby counts a playlist's songs among its videos.
+                    total: 6,
+                },
+                append,
+                order: None,
+                by_id: false,
+            })
+        };
+        let total = |j: &CatalogView| match j.pages.last().map(|p| &p.body) {
+            Some(Body::Grid(g)) => (g.items.len(), g.total),
+            _ => panic!("not a grid"),
+        };
+        j.loaded(2, page(0..5, false));
+        assert_eq!(total(&j), (5, 6));
+        j.loaded(2, page(0..0, true));
+        assert_eq!(total(&j), (5, 5), "no more to load");
+        // A music playlist: nothing at all.
+        j.loaded(2, page(0..0, false));
+        assert_eq!(total(&j), (0, 0));
     }
 
     #[test]

@@ -1471,3 +1471,73 @@ fn a_films_extras_say_their_kind_and_play_as_videos() {
     entry.name = format!("Film · {}", entry.name);
     assert_eq!(source.details(&entry).unwrap().name, "Film · Ending");
 }
+
+#[test]
+fn video_playlists_are_a_library_and_list_their_videos_in_order() {
+    // As Plex Media Server 1.43 keeps playlists: apart from the libraries,
+    // listed by type, each one's items in the order they were put in.
+    let asked = Arc::new(Mutex::new(Vec::<String>::new()));
+    let seen = asked.clone();
+    let server = TestServer::start(move |r| {
+        let value = match r.path() {
+            "/playlists" => {
+                seen.lock().unwrap().push(r.url.clone());
+                let video = json!({"ratingKey":"17","type":"playlist","playlistType":"video",
+                    "title":"Road trip","leafCount":3,"composite":"/playlists/17/composite/1"});
+                let music = json!({"ratingKey":"18","type":"playlist","playlistType":"audio",
+                    "title":"Songs","leafCount":9});
+                let listed = if r.url.contains("playlistType=video") {
+                    vec![video]
+                } else {
+                    vec![video, music]
+                };
+                json!({"MediaContainer":{"size":listed.len(),"Metadata":listed}})
+            }
+            "/playlists/17/items" => {
+                seen.lock().unwrap().push(r.url.clone());
+                json!({"MediaContainer":{"size":2,"totalSize":2,"Metadata":[
+                    movie("101"),
+                    movie("100")]}})
+            }
+            _ => return reply(r),
+        };
+        resp(
+            200,
+            serde_json::to_vec(&value).unwrap(),
+            &[("Content-Type", "application/json")],
+        )
+    });
+    let source = PlexSource::new(&config(&server)).unwrap();
+    let home = source.home().unwrap();
+    let library = home
+        .libraries
+        .iter()
+        .find(|l| l.collection_type.as_deref() == Some("playlists"))
+        .expect("a playlists library");
+    assert_eq!(library.name, "", "named by the app");
+    assert!(
+        home.latest.iter().all(|(l, _)| l.id != library.id),
+        "no latest row of playlists"
+    );
+
+    let playlists = source.items(&CatalogQuery::children(library)).unwrap();
+    let names: Vec<_> = playlists.items.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["Road trip"], "music playlists aren't asked for");
+    let road_trip = &playlists.items[0];
+    assert_eq!(
+        (road_trip.kind, road_trip.child_count),
+        (CatalogKind::Playlist, Some(3))
+    );
+    assert!(road_trip.poster.is_some(), "its picture");
+
+    let videos = source.items(&CatalogQuery::children(road_trip)).unwrap();
+    let ids: Vec<_> = videos.items.iter().map(|v| v.id.as_str()).collect();
+    assert_eq!(ids, ["101", "100"], "in the playlist's order");
+    let asked = asked.lock().unwrap();
+    assert!(
+        asked
+            .last()
+            .is_some_and(|u| u.starts_with("/playlists/17/items?") && !u.contains("sort=")),
+        "{asked:?}"
+    );
+}

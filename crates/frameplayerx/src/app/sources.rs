@@ -588,7 +588,12 @@ impl App {
 
     /// A server grid's Play all: the videos among the first of `query`,
     /// fetched, then played through.
-    pub(super) fn catalog_play_all(&mut self, source: String, query: fp_sources::CatalogQuery) {
+    pub(super) fn catalog_play_all(
+        &mut self,
+        source: String,
+        query: fp_sources::CatalogQuery,
+        from: usize,
+    ) {
         let Some(src) = self.services.opener.source(&source) else {
             self.ui.toast(tr!("source-not-available"));
             return;
@@ -598,11 +603,14 @@ impl App {
                 Some(catalog) => catalog
                     .items(&query)
                     .map(|page| {
-                        page.items
+                        let reqs: Vec<_> = page
+                            .items
                             .iter()
                             .filter(|i| i.kind.playable())
                             .map(|i| ui::catalog::request(&source, i, false))
-                            .collect()
+                            .collect();
+                        let from = from.min(reqs.len().saturating_sub(1));
+                        (reqs, from)
                     })
                     .map_err(|e| ui::errors::source(&e)),
                 None => Err(tr!("source-not-available").to_string()),

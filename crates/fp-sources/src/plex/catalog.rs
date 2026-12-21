@@ -19,6 +19,10 @@ use std::collections::HashSet;
 /// without `/items` wraps them in a hub.
 const CONTINUE_WATCHING: &str = "/hubs/continueWatching/items";
 
+/// The id of the playlists library: Plex keeps playlists apart from its
+/// libraries, and its apps show them as one.
+const PLAYLISTS: &str = "playlists";
+
 impl PlexSource {
     pub(super) fn libraries(&self) -> Result<Vec<CatalogItem>> {
         self.client()?;
@@ -69,6 +73,7 @@ impl PlexSource {
             "episode" => CatalogKind::Episode,
             "clip" | "video" => CatalogKind::Video,
             "collection" => CatalogKind::BoxSet,
+            "playlist" => CatalogKind::Playlist,
             "folder" => CatalogKind::Folder,
             _ => return None,
         };
@@ -125,7 +130,8 @@ impl PlexSource {
             .or_else(|| text(v, "title").as_deref().and_then(detect_from_name));
         let thumb = text(v, "thumb")
             .or_else(|| text(v, "parentThumb"))
-            .or_else(|| text(v, "grandparentThumb"));
+            .or_else(|| text(v, "grandparentThumb"))
+            .or_else(|| text(v, "composite"));
         let art = text(v, "art").or_else(|| text(v, "grandparentArt"));
         // An episode's thumb is its still, wider than anything's poster.
         let wide = if kind == CatalogKind::Episode {
@@ -371,6 +377,20 @@ impl PlexSource {
     }
 
     fn query_path(&self, query: &CatalogQuery) -> Result<String> {
+        let page = format!(
+            "X-Plex-Container-Start={}&X-Plex-Container-Size={}",
+            query.start,
+            query.limit.clamp(1, PAGE_LIMIT)
+        );
+        if query.playlist {
+            let id = query.parent.as_deref().unwrap_or_default();
+            return Ok(format!("/playlists/{}/items?{page}", encode_form_value(id)));
+        }
+        if query.parent.as_deref() == Some(PLAYLISTS) {
+            return Ok(format!(
+                "/playlists?playlistType=video&sort=titleSort:asc&{page}"
+            ));
+        }
         if query.filter == CatalogFilter::Favorites
             || query.person.is_some()
             || !query.video_types.is_empty()
@@ -541,6 +561,22 @@ impl Catalog for PlexSource {
                 Ok(_) => {}
                 Err(e) => log::debug!("latest in {} on {}: {e}", library.name, self.name),
             }
+        }
+        let playlists = self
+            .json("/playlists?playlistType=video&X-Plex-Container-Start=0&X-Plex-Container-Size=1");
+        match playlists {
+            Ok(v) if !array(container(&v), "Metadata").is_empty() => {
+                // Named by the app, in the interface's language.
+                libraries.push(CatalogItem {
+                    id: PLAYLISTS.into(),
+                    kind: CatalogKind::Library,
+                    collection_type: Some("playlists".into()),
+                    location: self.location("playlists", "all", None),
+                    ..Default::default()
+                });
+            }
+            Ok(_) => {}
+            Err(e) => log::debug!("playlists on {}: {e}", self.name),
         }
         if lock(&self.config).folders_library {
             let location = self.location("folders", "all", None);

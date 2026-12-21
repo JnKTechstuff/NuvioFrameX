@@ -6,8 +6,8 @@ use common::{Req, TestServer, pattern, resp, serve_bytes};
 use fp_core::format::{Projection, StereoLayout};
 use fp_core::source::{Entry, EntryKind};
 use fp_sources::{
-    CatalogKind, Credentials, Error, ExtraKind, MediaBrowserConfig, SourceConfig, SourceKind,
-    WatchEvent, WatchKind, build,
+    CatalogKind, CatalogQuery, Credentials, Error, ExtraKind, MediaBrowserConfig, SourceConfig,
+    SourceKind, WatchEvent, WatchKind, build,
 };
 use std::sync::Arc;
 
@@ -674,4 +674,63 @@ fn extras_are_the_trailers_then_the_special_features_as_videos() {
     );
     assert_eq!(catalog.id_of(&extras[0].location).as_deref(), Some("t1"));
     assert_eq!(extras[0].runtime, Some(6.0));
+}
+
+#[test]
+fn playlists_are_a_library_whose_playlists_list_their_videos_in_order() {
+    // As Jellyfin 12.4 and Emby 4.10 list them: a Playlists library, and a
+    // playlist's items listed by it with no sort, in the playlist's order and
+    // of the kinds asked for.
+    let asked = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let seen = asked.clone();
+    let server = TestServer::start(move |req: &Req| {
+        let body = match req.path() {
+            "/System/Info/Public" => r#"{"ProductName":"Jellyfin Server"}"#,
+            "/Users/AuthenticateByName" => r#"{"AccessToken":"tok","User":{"Id":"u1"}}"#,
+            "/Users/u1/Views" => {
+                r#"{"Items":[
+                {"Id":"films","Name":"Movies","Type":"CollectionFolder","CollectionType":"movies"},
+                {"Id":"lists","Name":"Playlists","Type":"UserView","CollectionType":"playlists"}]}"#
+            }
+            "/Users/u1/Items" if req.url.contains("ParentId=lists") => {
+                r#"{"Items":[
+                {"Id":"pa","Name":"Songs","Type":"Playlist","MediaType":"Audio","ChildCount":9},
+                {"Id":"pv","Name":"Road trip","Type":"Playlist","MediaType":"Video","ChildCount":2}],
+                "TotalRecordCount":2}"#
+            }
+            "/Users/u1/Items" if req.url.contains("ParentId=pv") => {
+                seen.lock().unwrap().push(req.url.clone());
+                r#"{"Items":[
+                {"Id":"e1","Name":"Episode 1","Type":"Episode","MediaType":"Video"},
+                {"Id":"m1","Name":"Another Film","Type":"Movie","MediaType":"Video"}],
+                "TotalRecordCount":2}"#
+            }
+            _ => r#"{"Items":[]}"#,
+        };
+        resp(200, body, &[("Content-Type", "application/json")])
+    });
+    // Made at run time, for code scanning.
+    let password = std::process::id().to_string();
+    let config = mediabrowser_config(server.url(""), Some(Credentials::new("a", password)));
+    let src = build(&SourceConfig::MediaBrowser(config)).unwrap();
+    let catalog = src.as_catalog().unwrap();
+    let home = catalog.home().unwrap();
+    let names: Vec<_> = home.libraries.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(names, ["Movies", "Playlists"]);
+    let lists = catalog
+        .items(&CatalogQuery::children(&home.libraries[1]))
+        .unwrap();
+    let names: Vec<_> = lists.items.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(names, ["Songs", "Road trip"], "music playlists too");
+    let videos = catalog
+        .items(&CatalogQuery::children(&lists.items[1]))
+        .unwrap();
+    let ids: Vec<_> = videos.items.iter().map(|v| v.id.as_str()).collect();
+    assert_eq!(ids, ["e1", "m1"], "in the server's order");
+    let asked = asked.lock().unwrap();
+    assert!(
+        asked[0].contains("IncludeItemTypes=Movie,Episode,Video,MusicVideo,Trailer")
+            && !asked[0].contains("SortBy"),
+        "{asked:?}"
+    );
 }
