@@ -399,11 +399,14 @@ length, last watched, shuffle) and filtered by the server: unwatched, in
 progress, favorites, and **Filters** for genres, decades, resolution, video
 type, studios and tags. Video type has 3D, and on Jellyfin also DVD, Blu-ray
 and ISO, where 3D narrows the others: 3D and Blu-ray together are the 3D
-Blu-rays. Series open by season and episode, each episode opened on its own
+Blu-rays. Series open by season and episode, with the series' and the
+season's extras after the episodes, each episode opened on its own
 followed in [Up next](#up-next-and-playlists) by the next, with
 [Skip intro, Skip recap and Skip credits](#skipping-intros-recaps-and-credits)
-where the server marks them. A video's details have the story, cast, genres
-and tags (tap a tag to see everything that has it), and a *Version* row when
+where the server marks them. A video's details have the story, its *Extras*
+(the trailers, featurettes, deleted scenes and the like the server keeps
+with it, each played with a tap), cast, genres and tags (tap a tag to see
+everything that has it), and a *Version* row when
 the server keeps more than one version of a video (4K and 1080p, a director's
 cut): *Automatic* plays the tallest (within the source's
 [maximum height](#server-transcoding), if it has one); pick another and the
@@ -436,11 +439,13 @@ while you watch.
   on the server's disks; *Continue watching* and recent additions; a search of
   the server; sorted and shuffled grids with unwatched and in-progress
   filters, and genre, studio, decade and resolution filters. Shows open by
-  season and episode, each episode opened on its own followed in
+  season and episode, with the show's and the season's extras after the
+  episodes, each episode opened on its own followed in
   [Up next](#up-next-and-playlists) by the next, with
   [Skip intro and Skip credits](#skipping-intros-recaps-and-credits) where
-  Plex marks them; details include artwork, chapters and the versions
-  available. Plex's server favorites, people and tag browsing aren't offered;
+  Plex marks them; details include artwork, chapters, the versions
+  available and the extras (trailers, featurettes, deleted scenes and the
+  like). Plex's server favorites, people and tag browsing aren't offered;
   playlists, Up next, history and format adjustments work as with any other
   source.
 - **Watch state:** on the server, for the Plex account you linked. It

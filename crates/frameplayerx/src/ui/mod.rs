@@ -1568,6 +1568,7 @@ mod tests {
             error: None,
             body: catalog::Body::Item {
                 item: Box::default(),
+                extras: Vec::new(),
             },
         });
         s.source = Some(SourceView {
@@ -1615,6 +1616,7 @@ mod tests {
                 error: None,
                 body: catalog::Body::Item {
                     item: Box::default(),
+                    extras: Vec::new(),
                 },
             });
         }

@@ -6,7 +6,8 @@ use common::{Req, TestServer, pattern, resp, serve_bytes};
 use fp_core::format::{Projection, StereoLayout};
 use fp_core::source::{Entry, EntryKind};
 use fp_sources::{
-    Credentials, Error, MediaBrowserConfig, SourceConfig, SourceKind, WatchEvent, WatchKind, build,
+    CatalogKind, Credentials, Error, ExtraKind, MediaBrowserConfig, SourceConfig, SourceKind,
+    WatchEvent, WatchKind, build,
 };
 use std::sync::Arc;
 
@@ -621,4 +622,56 @@ fn folders_page_past_items_that_are_not_videos() {
         .unwrap();
     let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
     assert_eq!(names, ["Trip"]);
+}
+
+#[test]
+fn extras_are_the_trailers_then_the_special_features_as_videos() {
+    // As Jellyfin 12.4 and Emby 4.10 list a film's extras folders; Emby
+    // calls a featurette a clip.
+    let trailers = r#"[{"Id":"t1","Name":"Teaser","Type":"Trailer","ExtraType":"Trailer",
+        "RunTimeTicks":60000000,"MediaType":"Video"}]"#;
+    let features = r#"[
+        {"Id":"d1","Name":"Alternate Ending","Type":"Video","ExtraType":"DeletedScene",
+            "RunTimeTicks":60000000,"MediaType":"Video"},
+        {"Id":"c1","Name":"Making the Film","Type":"Video","ExtraType":"Clip","MediaType":"Video"},
+        {"Id":"th","Name":"Theme","Type":"Video","ExtraType":"ThemeVideo","MediaType":"Video"}]"#;
+    let server = jellyfin(
+        vec![
+            ("/Users/u1/Items/film/LocalTrailers".into(), trailers.into()),
+            (
+                "/Users/u1/Items/film/SpecialFeatures".into(),
+                features.into(),
+            ),
+        ],
+        Arc::new(pattern(10)),
+    );
+    // Made at run time, for code scanning.
+    let password = std::process::id().to_string();
+    let config = mediabrowser_config(server.url(""), Some(Credentials::new("a", password)));
+    let src = build(&SourceConfig::MediaBrowser(config)).unwrap();
+    let catalog = src.as_catalog().unwrap();
+    let extras = catalog.extras("film").unwrap();
+    let got: Vec<_> = extras
+        .iter()
+        .map(|e| (e.name.as_str(), e.kind, e.extra))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("Teaser", CatalogKind::Video, Some(ExtraKind::Trailer)),
+            (
+                "Alternate Ending",
+                CatalogKind::Video,
+                Some(ExtraKind::DeletedScene)
+            ),
+            (
+                "Making the Film",
+                CatalogKind::Video,
+                Some(ExtraKind::Other)
+            ),
+        ],
+        "theme videos are left out"
+    );
+    assert_eq!(catalog.id_of(&extras[0].location).as_deref(), Some("t1"));
+    assert_eq!(extras[0].runtime, Some(6.0));
 }

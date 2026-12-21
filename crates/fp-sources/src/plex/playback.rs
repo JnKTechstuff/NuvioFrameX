@@ -167,7 +167,9 @@ impl PlexSource {
         let item = self
             .catalog_item(&raw)
             .ok_or_else(|| Error::Unsupported("Plex item is not a video".into()))?;
+        let opened_as = entry.name.clone();
         let mut entry = item.to_entry();
+        entry.name = item.name_opened_as(&opened_as);
         // Only a version someone picked: the video otherwise keeps the one
         // location it is listed under, and with it one row in the library.
         entry.location = self.location("item", &location.id, selected.as_deref());

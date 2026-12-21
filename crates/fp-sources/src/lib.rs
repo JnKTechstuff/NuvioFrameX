@@ -62,7 +62,7 @@ pub use cache::{CacheOptions, CacheStats};
 pub use catalog::{
     Catalog, CatalogCapabilities, CatalogFacets, CatalogFilter, CatalogHome, CatalogItem,
     CatalogKind, CatalogPage, CatalogQuery, CatalogSort, CatalogVersion, CatalogVideoType,
-    CatalogWidth,
+    CatalogWidth, ExtraKind,
 };
 pub use config::{
     CardRef, Credentials, DlnaConfig, FeedConfig, HttpConfig, LibraryConfig, LocalConfig,
