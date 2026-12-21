@@ -672,7 +672,8 @@ Emby, Plex and HereSphere servers that let you delete. DeoVR feeds, DLNA
 servers and web folders can't delete, and a folder is never deleted. A
 server deletes the way its own apps do: Jellyfin takes a video's folder
 with it when the video has one to itself. The video also leaves your
-history, queue, playlists and downloads.
+history, queue, playlists and downloads, and when it was playing, the next
+video in Up next starts in its place.
 
 ### Downloading a video
 

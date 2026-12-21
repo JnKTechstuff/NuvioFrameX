@@ -516,7 +516,11 @@ impl App {
                 let _ = playback::wait_closed(Duration::from_secs(5));
             }
             let result = opener.delete_in(target.source_id.as_deref(), &target.location);
-            Job::Deleted { target, result }
+            Job::Deleted {
+                target,
+                playing: wait_playback,
+                result,
+            }
         });
     }
 
