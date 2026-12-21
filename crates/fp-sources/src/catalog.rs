@@ -126,6 +126,28 @@ pub struct CatalogItem {
     /// Whether the server lets this video be downloaded to the headset
     /// (never a series, a season or a folder).
     pub can_download: bool,
+    /// Of an extra (a trailer, a deleted scene...): what kind it is.
+    pub extra: Option<ExtraKind>,
+    /// Of an extra: the title it belongs to, which goes in front of its
+    /// name in [`full_title`](Self::full_title).
+    pub extra_of: Option<String>,
+}
+
+/// What kind of bonus video an extra is, in the order a details page
+/// lists them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ExtraKind {
+    Trailer,
+    Featurette,
+    BehindTheScenes,
+    Interview,
+    DeletedScene,
+    /// A scene or sample of the film.
+    Scene,
+    /// A short film.
+    Short,
+    /// Anything the server does not sort further.
+    Other,
 }
 
 /// One version of a film or video: a media source of the item.
@@ -209,13 +231,28 @@ impl CatalogItem {
             .or(self.format)
     }
 
-    /// The name to remember it by: episodes carry their series and number.
+    /// The name to remember it by: episodes carry their series and number,
+    /// extras what they belong to.
     pub fn full_title(&self) -> String {
+        if let Some(of) = &self.extra_of {
+            return format!("{of} · {}", self.name);
+        }
         match (&self.series_name, self.episode_label()) {
             (Some(series), Some(ep)) if self.kind == CatalogKind::Episode => {
                 format!("{series} {ep} · {}", self.name)
             }
             _ => self.name.clone(),
+        }
+    }
+
+    /// What it is called once opened as `opened_as`: its full title, but an
+    /// extra opened with its film's name ("Film · Teaser") keeps that, as
+    /// servers leave the film out.
+    pub(crate) fn name_opened_as(&self, opened_as: &str) -> String {
+        if self.extra.is_some() && opened_as.ends_with(&format!(" · {}", self.name)) {
+            opened_as.to_string()
+        } else {
+            self.full_title()
         }
     }
 
@@ -498,6 +535,12 @@ pub trait Catalog: Send + Sync {
     fn episodes(&self, series: &str, season: Option<&str>) -> Result<Vec<CatalogItem>>;
     fn set_favorite(&self, _id: &str, _favorite: bool) -> Result<()> {
         Err(Error::Unsupported("server favorites".into()))
+    }
+    /// The extras of film, series, season or episode `id` (trailers,
+    /// featurettes, deleted scenes...), each with
+    /// [`extra`](CatalogItem::extra) set, in the server's order.
+    fn extras(&self, _id: &str) -> Result<Vec<CatalogItem>> {
+        Ok(Vec::new())
     }
     fn set_played(&self, id: &str, played: bool) -> Result<()>;
     fn set_version(&self, location: &str, version: Option<&str>);

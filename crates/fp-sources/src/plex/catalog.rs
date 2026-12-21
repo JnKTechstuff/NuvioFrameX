@@ -4,7 +4,7 @@
 use super::{BACKDROP, LANDSCAPE, LISTING_LIMIT, PAGE_LIMIT, POSTER, PlexSource, container};
 use crate::catalog::{
     Catalog, CatalogCapabilities, CatalogFacets, CatalogFilter, CatalogHome, CatalogItem,
-    CatalogKind, CatalogPage, CatalogQuery, CatalogSort, CatalogVersion, CatalogWidth,
+    CatalogKind, CatalogPage, CatalogQuery, CatalogSort, CatalogVersion, CatalogWidth, ExtraKind,
 };
 use crate::error::{Error, Result};
 use crate::json::{array, boolean, num, text, uint};
@@ -196,6 +196,8 @@ impl PlexSource {
             version: selected,
             can_delete: kind.playable() && self.cached_allow_deletion().unwrap_or(false),
             can_download: kind.playable() && self.cached_allow_sync().unwrap_or(false),
+            extra: text(v, "extraType")
+                .map(|_| extra_kind(&text(v, "subtype").unwrap_or_default())),
             ..Default::default()
         })
     }
@@ -680,6 +682,17 @@ impl Catalog for PlexSource {
     fn seasons(&self, series: &str) -> Result<Vec<CatalogItem>> {
         self.all_children(series, Some(CatalogKind::Season))
     }
+    fn extras(&self, id: &str) -> Result<Vec<CatalogItem>> {
+        let v = self.json(&format!(
+            "/library/metadata/{}/extras",
+            encode_form_value(id)
+        ))?;
+        Ok(array(container(&v), "Metadata")
+            .iter()
+            .filter_map(|raw| self.catalog_item(raw))
+            .filter(|i| i.kind.playable() && i.extra.is_some())
+            .collect())
+    }
     fn episodes(&self, series: &str, season: Option<&str>) -> Result<Vec<CatalogItem>> {
         match season {
             Some(season) => self.all_children(season, Some(CatalogKind::Episode)),
@@ -762,6 +775,20 @@ fn tags(v: &Value, key: &str) -> Vec<String> {
         .filter_map(|t| text(t, "tag"))
         .collect()
 }
+/// An extra's kind, from its `subtype`.
+fn extra_kind(subtype: &str) -> ExtraKind {
+    match subtype {
+        "trailer" => ExtraKind::Trailer,
+        "featurette" => ExtraKind::Featurette,
+        "behindTheScenes" => ExtraKind::BehindTheScenes,
+        "interview" => ExtraKind::Interview,
+        "deletedScene" => ExtraKind::DeletedScene,
+        "sceneOrSample" => ExtraKind::Scene,
+        "short" => ExtraKind::Short,
+        _ => ExtraKind::Other,
+    }
+}
+
 fn type_number(kind: CatalogKind) -> Option<&'static str> {
     match kind {
         CatalogKind::Movie | CatalogKind::Video | CatalogKind::MusicVideo => Some("1"),

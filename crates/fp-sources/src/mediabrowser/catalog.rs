@@ -58,7 +58,7 @@ impl MbKind {
             "Series" => MbKind::Series,
             "Season" => MbKind::Season,
             "Episode" => MbKind::Episode,
-            "Video" => MbKind::Video,
+            "Video" | "Trailer" => MbKind::Video,
             "MusicVideo" => MbKind::MusicVideo,
             "BoxSet" => MbKind::BoxSet,
             "Folder" => MbKind::Folder,
@@ -507,8 +507,25 @@ pub(crate) fn parse_item(v: &Value, base: &str) -> Option<MbItem> {
         version: None,
         can_delete: kind.playable() && boolean(v, "CanDelete") == Some(true),
         can_download: kind.playable() && boolean(v, "CanDownload") == Some(true),
+        extra: text(v, "ExtraType").map(|t| extra_kind(&t)),
+        extra_of: None,
         id,
     })
+}
+
+/// An `ExtraType`'s kind. Emby calls featurettes and shorts clips.
+fn extra_kind(t: &str) -> crate::catalog::ExtraKind {
+    use crate::catalog::ExtraKind;
+    match t {
+        "Trailer" => ExtraKind::Trailer,
+        "Featurette" => ExtraKind::Featurette,
+        "BehindTheScenes" => ExtraKind::BehindTheScenes,
+        "Interview" => ExtraKind::Interview,
+        "DeletedScene" => ExtraKind::DeletedScene,
+        "Scene" | "Sample" => ExtraKind::Scene,
+        "Short" => ExtraKind::Short,
+        _ => ExtraKind::Other,
+    }
 }
 
 pub(super) fn strings(v: &Value, key: &str) -> Vec<String> {
@@ -816,6 +833,34 @@ impl MediaBrowserSource {
         Ok(self.stable_items(parse_list(&v, &self.base_url)))
     }
 
+    /// The trailers, then the other extras, of a film, series, season or
+    /// episode. Emby answers only the `/Users/{id}/Items` routes, which
+    /// Jellyfin keeps for older clients.
+    pub fn extras(&self, id: &str) -> Result<Vec<MbItem>> {
+        let user = self.user()?;
+        let mut extras = Vec::new();
+        for list in ["LocalTrailers", "SpecialFeatures"] {
+            let v = self.api_get_json(&format!(
+                "/Users/{user}/Items/{}/{list}",
+                encode_form_value(id)
+            ))?;
+            extras.extend(
+                v.as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|raw| {
+                        !matches!(
+                            text(raw, "ExtraType").as_deref(),
+                            Some("ThemeSong" | "ThemeVideo")
+                        )
+                    })
+                    .filter_map(|raw| parse_item(raw, &self.base_url))
+                    .filter(|item| item.kind.playable()),
+            );
+        }
+        Ok(self.stable_items(extras))
+    }
+
     /// The front page: libraries, then rows that are left out when the
     /// server cannot give them.
     pub fn home(&self) -> Result<MbHome> {
@@ -894,6 +939,9 @@ impl crate::Catalog for MediaBrowserSource {
     }
     fn episodes(&self, series: &str, season: Option<&str>) -> Result<Vec<MbItem>> {
         Self::episodes(self, series, season)
+    }
+    fn extras(&self, id: &str) -> Result<Vec<MbItem>> {
+        Self::extras(self, id)
     }
     fn set_favorite(&self, id: &str, favorite: bool) -> Result<()> {
         Self::set_favorite(self, id, favorite)

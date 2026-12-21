@@ -1009,6 +1009,17 @@ jf-add-to-playlist = Add to playlist
 jf-series = Series
 jf-cast = Cast
 jf-crew = Crew
+# A heading: a film's or series' bonus videos (trailers, deleted scenes...).
+jf-extras = Extras
+# Short: on an extra's card, what kind of bonus video it is.
+jf-extra-trailer = Trailer
+jf-extra-featurette = Featurette
+jf-extra-behind-the-scenes = Behind the scenes
+jf-extra-interview = Interview
+jf-extra-deleted-scene = Deleted scene
+jf-extra-scene = Scene
+jf-extra-short = Short film
+jf-extra-other = Extra
 # A heading: which copy of the video plays (4K, 1080p, director's cut).
 jf-version = Version
 # A tooltip.

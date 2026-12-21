@@ -12,7 +12,7 @@ use crate::playback::OpenRequest;
 use egui::{Align2, Color32, RichText, Sense, Vec2};
 use fp_sources::{
     Catalog, CatalogCapabilities, CatalogFacets, CatalogFilter, CatalogHome, CatalogItem,
-    CatalogKind, CatalogPage, CatalogQuery, CatalogSort, CatalogVideoType, CatalogWidth,
+    CatalogKind, CatalogPage, CatalogQuery, CatalogSort, CatalogVideoType, CatalogWidth, ExtraKind,
 };
 use std::time::{Duration, Instant};
 
@@ -74,9 +74,16 @@ pub enum Body {
         season: Option<String>,
         episodes: Vec<CatalogItem>,
         next_up: Option<Box<CatalogItem>>,
+        /// The series' extras, then the season's.
+        extras: Vec<CatalogItem>,
+        /// How many of `extras` are the series'.
+        series_extras: usize,
     },
     /// A film, episode or video.
-    Item { item: Box<CatalogItem> },
+    Item {
+        item: Box<CatalogItem>,
+        extras: Vec<CatalogItem>,
+    },
     /// The server's Folders library, in the folder browser other sources
     /// get: `name` is the library's.
     Folders { name: String, browse: Box<Browse> },
@@ -318,9 +325,15 @@ pub enum Loaded {
         season: Option<String>,
         episodes: Vec<CatalogItem>,
         next_up: Option<Box<CatalogItem>>,
+        extras: Vec<CatalogItem>,
+        series_extras: usize,
     },
-    Episodes(Vec<CatalogItem>),
-    Item(Box<CatalogItem>),
+    /// A season's episodes and extras.
+    Episodes {
+        episodes: Vec<CatalogItem>,
+        extras: Vec<CatalogItem>,
+    },
+    Item(Box<CatalogItem>, Vec<CatalogItem>),
 }
 
 /// Asks the server (blocking: run it on a job thread).
@@ -374,7 +387,10 @@ pub fn run(src: &dyn Catalog, load: &Load) -> fp_sources::Result<Loaded> {
             by_id: false,
         },
         Load::Facets(q) => Loaded::Facets(src.facets(q).map_err(|e| super::errors::source(&e))),
-        Load::Series { id, season } => {
+        // Extras are asked for beside the page's own requests, so they
+        // don't hold it up.
+        Load::Series { id, season } => std::thread::scope(|s| -> fp_sources::Result<Loaded> {
+            let series_extras = s.spawn(|| extras_of(src, id));
             let series = Box::new(src.item(id)?);
             let seasons = src.seasons(id)?;
             let next_up = src
@@ -386,18 +402,61 @@ pub fn run(src: &dyn Catalog, load: &Load) -> fp_sources::Result<Loaded> {
                 .clone()
                 .or_else(|| next_up.as_ref().and_then(|e| e.season_id.clone()))
                 .or_else(|| seasons.first().map(|s| s.id.clone()));
+            let season_extras = season
+                .clone()
+                .map(|season| s.spawn(move || extras_of(src, &season)));
             let episodes = src.episodes(id, season.as_deref())?;
-            Loaded::Series {
+            let mut extras = series_extras.join().unwrap_or_default();
+            let series_extras = extras.len();
+            if let Some(h) = season_extras {
+                extras.extend(h.join().unwrap_or_default());
+            }
+            Ok(Loaded::Series {
                 series,
                 seasons,
                 season,
                 episodes,
                 next_up,
-            }
+                extras,
+                series_extras,
+            })
+        })?,
+        Load::Episodes { series, season } => {
+            std::thread::scope(|s| -> fp_sources::Result<Loaded> {
+                let extras = s.spawn(|| extras_of(src, season));
+                let episodes = src.episodes(series, Some(season))?;
+                Ok(Loaded::Episodes {
+                    episodes,
+                    extras: extras.join().unwrap_or_default(),
+                })
+            })?
         }
-        Load::Episodes { series, season } => Loaded::Episodes(src.episodes(series, Some(season))?),
-        Load::Item { id } => Loaded::Item(Box::new(src.item(id)?)),
+        Load::Item { id } => std::thread::scope(|s| -> fp_sources::Result<Loaded> {
+            let extras = s.spawn(|| extras_of(src, id));
+            let item = Box::new(src.item(id)?);
+            Ok(Loaded::Item(item, extras.join().unwrap_or_default()))
+        })?,
     })
+}
+
+/// `id`'s extras, trailers first and then by kind; none when the server
+/// can't say, as they are only a row of the page.
+fn extras_of(src: &dyn Catalog, id: &str) -> Vec<CatalogItem> {
+    let mut extras = src.extras(id).unwrap_or_else(|e| {
+        log::debug!("extras of {id}: {e}");
+        Vec::new()
+    });
+    extras.sort_by_key(|e| e.extra);
+    extras
+}
+
+/// `extras`, each knowing the title it belongs to unless its name already
+/// starts with it (Emby's trailers).
+fn belonging_to(mut extras: Vec<CatalogItem>, of: &str) -> Vec<CatalogItem> {
+    for e in extras.iter_mut().filter(|e| !e.name.starts_with(of)) {
+        e.extra_of = Some(of.to_string());
+    }
+    extras
 }
 
 impl CatalogView {
@@ -509,6 +568,8 @@ impl CatalogView {
                     season,
                     episodes,
                     next_up,
+                    extras,
+                    series_extras,
                 },
                 Loaded::Series {
                     series: s,
@@ -516,16 +577,39 @@ impl CatalogView {
                     season: chosen,
                     episodes: es,
                     next_up: n,
+                    extras: ex,
+                    series_extras: count,
                 },
             ) => {
+                *extras = belonging_to(ex, &s.name);
+                *series_extras = count;
                 *series = s;
                 *seasons = ss;
                 *season = chosen;
                 *episodes = es;
                 *next_up = n;
             }
-            (Body::Series { episodes, .. }, Loaded::Episodes(es)) => *episodes = es,
-            (Body::Item { item }, Loaded::Item(i)) => *item = i,
+            (
+                Body::Series {
+                    series,
+                    episodes,
+                    extras,
+                    series_extras,
+                    ..
+                },
+                Loaded::Episodes {
+                    episodes: es,
+                    extras: ex,
+                },
+            ) => {
+                *episodes = es;
+                extras.truncate(*series_extras);
+                extras.extend(belonging_to(ex, &series.name));
+            }
+            (Body::Item { item, extras }, Loaded::Item(i, ex)) => {
+                *extras = belonging_to(ex, &i.full_title());
+                *item = i;
+            }
             _ => {}
         }
     }
@@ -564,7 +648,7 @@ impl CatalogView {
                 id: series.id.clone(),
                 season: season.clone(),
             },
-            Body::Item { item } => Load::Item {
+            Body::Item { item, .. } => Load::Item {
                 id: item.id.clone(),
             },
             // Its folder is listed again as any source's is.
@@ -645,7 +729,7 @@ impl CatalogView {
                         set(n);
                     }
                 }
-                Body::Item { item } => set(item),
+                Body::Item { item, .. } => set(item),
                 _ => {}
             }
         }
@@ -733,7 +817,7 @@ impl CatalogView {
                 }
                 true
             }
-            Body::Item { item } => {
+            Body::Item { item, .. } => {
                 if matches(item) {
                     push_thumbs(item, &mut forgotten);
                     false
@@ -887,6 +971,8 @@ pub fn page(
                 season,
                 episodes,
                 next_up,
+                extras,
+                ..
             } => series_page(
                 ui,
                 v,
@@ -895,9 +981,10 @@ pub fn page(
                 season,
                 episodes,
                 next_up.as_deref(),
+                extras,
                 caps,
             ),
-            Body::Item { item } => details(ui, v, source, item, caps),
+            Body::Item { item, extras } => details(ui, v, source, item, extras, caps),
             // Drawn by the folder browser before this.
             Body::Folders { .. } => None,
         };
@@ -989,6 +1076,7 @@ fn follow(v: &mut View, source: &str, j: &mut CatalogView, go: Go) {
                 seq,
                 Body::Item {
                     item: Box::new(item),
+                    extras: Vec::new(),
                 },
             );
         }
@@ -1078,6 +1166,8 @@ fn page_for(item: CatalogItem) -> (Load, Body) {
                 season,
                 episodes: Vec::new(),
                 next_up: None,
+                extras: Vec::new(),
+                series_extras: 0,
             };
             (load, body)
         }
@@ -1099,7 +1189,7 @@ pub fn page_name(p: &Page) -> String {
         Body::Search { asked, .. } => tr!("jf-trail-search", text = asked.as_str()),
         Body::Grid(g) => g.title.clone(),
         Body::Series { series, .. } => series.name.clone(),
-        Body::Item { item } => item.name.clone(),
+        Body::Item { item, .. } => item.name.clone(),
         Body::Folders { name, .. } => name.clone(),
     }
 }
@@ -1182,10 +1272,11 @@ pub(crate) fn request(source: &str, item: &CatalogItem, from_start: bool) -> Ope
     }
 }
 
-/// "1982 · 1:57:00", "S1:E3 · Westworld", "4 seasons".
+/// "1982 · 1:57:00", "S1:E3 · Westworld", "4 seasons", "Trailer · 2:31".
 fn card_facts(item: &CatalogItem) -> String {
     let mut f = Vec::new();
     match item.kind {
+        _ if item.extra.is_some() => f.extend(item.extra.map(|k| extra_label(k).to_string())),
         CatalogKind::Episode => {
             if let Some(e) = item.episode_label() {
                 f.push(e);
@@ -1220,6 +1311,20 @@ fn card_facts(item: &CatalogItem) -> String {
         f.push(fmt_time(d));
     }
     f.join("  ·  ")
+}
+
+/// An extra's kind, as its card names it.
+fn extra_label(kind: ExtraKind) -> &'static str {
+    match kind {
+        ExtraKind::Trailer => tr!("jf-extra-trailer"),
+        ExtraKind::Featurette => tr!("jf-extra-featurette"),
+        ExtraKind::BehindTheScenes => tr!("jf-extra-behind-the-scenes"),
+        ExtraKind::Interview => tr!("jf-extra-interview"),
+        ExtraKind::DeletedScene => tr!("jf-extra-deleted-scene"),
+        ExtraKind::Scene => tr!("jf-extra-scene"),
+        ExtraKind::Short => tr!("jf-extra-short"),
+        ExtraKind::Other => tr!("jf-extra-other"),
+    }
 }
 
 /// A VR format worth a badge (flat films get none).
@@ -1273,7 +1378,8 @@ fn item_card(
             progress: item.progress(),
             watched: item.played,
             favorite: item.favorite,
-            more: item.kind.playable(),
+            // An extra has nothing more to show than its card.
+            more: item.kind.playable() && item.extra.is_none(),
             play: item.kind.playable(),
             ..Card::default()
         },
@@ -1700,6 +1806,7 @@ fn series_page(
     season: &mut Option<String>,
     episodes: &[CatalogItem],
     next_up: Option<&CatalogItem>,
+    extras: &[CatalogItem],
     caps: CatalogCapabilities,
 ) -> Option<Go> {
     let mut go = None;
@@ -1770,6 +1877,10 @@ fn series_page(
         if more {
             go = Some(Go::Details(e.clone()));
         }
+    }
+    if !extras.is_empty() {
+        ui.add_space(18.0);
+        go = go.or(item_row(ui, v, tr!("jf-extras"), extras, true));
     }
     ui.add_space(20.0);
     go
@@ -1924,6 +2035,7 @@ fn details(
     v: &mut View,
     source: &str,
     item: &mut CatalogItem,
+    extras: &[CatalogItem],
     caps: CatalogCapabilities,
 ) -> Option<Go> {
     let mut go = None;
@@ -2035,6 +2147,7 @@ fn details(
         page::prose(ui, o);
         ui.add_space(14.0);
     }
+    go = go.or(item_row(ui, v, tr!("jf-extras"), extras, true));
     let line = |ui: &mut egui::Ui, label: &str, text: String| {
         if text.is_empty() {
             return;
@@ -2477,11 +2590,12 @@ mod tests {
             error: None,
             body: Body::Item {
                 item: Box::new(watched),
+                extras: Vec::new(),
             },
         });
         j.mark("e1", Mark::Played, true);
         j.mark("e1", Mark::Favorite, true);
-        let Body::Item { item } = &j.pages[1].body else {
+        let Body::Item { item, .. } = &j.pages[1].body else {
             panic!()
         };
         assert!(item.played && item.favorite && item.position == 0.0);
@@ -2575,7 +2689,10 @@ mod tests {
             request_seq: None,
             loading: false,
             error: None,
-            body: Body::Item { item: Box::new(m1) },
+            body: Body::Item {
+                item: Box::new(m1),
+                extras: Vec::new(),
+            },
         });
 
         let forgotten = j.remove_item(Some("m1"), &["fp-source://jf/mediabrowser/m1".into()]);
@@ -2622,5 +2739,134 @@ mod tests {
         assert_eq!(g.order.as_deref(), Some(&["m2".into(), "m3".into()][..]));
         // The next page starts after what is shown.
         assert_eq!(g.next_page().ids, ["m3"]);
+    }
+
+    /// A server whose items are all films named "Film", with `extras`
+    /// (failing without).
+    struct Server {
+        extras: Option<Vec<CatalogItem>>,
+    }
+
+    impl Catalog for Server {
+        fn home(&self) -> fp_sources::Result<CatalogHome> {
+            Ok(CatalogHome::default())
+        }
+        fn search(
+            &self,
+            _: &str,
+            _: usize,
+        ) -> fp_sources::Result<Vec<(&'static str, Vec<CatalogItem>)>> {
+            Ok(Vec::new())
+        }
+        fn items(&self, _: &CatalogQuery) -> fp_sources::Result<CatalogPage> {
+            Ok(CatalogPage::default())
+        }
+        fn shuffled(&self, _: &CatalogQuery) -> fp_sources::Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        fn facets(&self, _: &CatalogQuery) -> fp_sources::Result<CatalogFacets> {
+            Ok(CatalogFacets::default())
+        }
+        fn item(&self, id: &str) -> fp_sources::Result<CatalogItem> {
+            Ok(CatalogItem {
+                name: "Film".into(),
+                ..item(id, CatalogKind::Movie)
+            })
+        }
+        fn seasons(&self, _: &str) -> fp_sources::Result<Vec<CatalogItem>> {
+            Ok(Vec::new())
+        }
+        fn next_up(&self, _: Option<&str>, _: usize) -> fp_sources::Result<Vec<CatalogItem>> {
+            Ok(Vec::new())
+        }
+        fn episodes(&self, _: &str, _: Option<&str>) -> fp_sources::Result<Vec<CatalogItem>> {
+            Ok(Vec::new())
+        }
+        fn extras(&self, _: &str) -> fp_sources::Result<Vec<CatalogItem>> {
+            self.extras
+                .clone()
+                .ok_or_else(|| fp_sources::Error::NotFound("extras".into()))
+        }
+        fn set_played(&self, _: &str, _: bool) -> fp_sources::Result<()> {
+            Ok(())
+        }
+        fn set_version(&self, _: &str, _: Option<&str>) {}
+    }
+
+    fn extra(id: &str, kind: ExtraKind) -> CatalogItem {
+        CatalogItem {
+            extra: Some(kind),
+            ..item(id, CatalogKind::Video)
+        }
+    }
+
+    #[test]
+    fn a_films_extras_come_with_it_trailers_first_and_named_for_it() {
+        let server = Server {
+            extras: Some(vec![
+                extra("Cut", ExtraKind::DeletedScene),
+                extra("Teaser", ExtraKind::Trailer),
+                extra("Film - Teaser (Trailer)", ExtraKind::Trailer),
+            ]),
+        };
+        let mut j = CatalogView::new(1);
+        j.open(
+            2,
+            Body::Item {
+                item: Box::new(item("m1", CatalogKind::Movie)),
+                extras: Vec::new(),
+            },
+        );
+        j.loaded(
+            2,
+            Ok(run(&server, &Load::Item { id: "m1".into() }).unwrap()),
+        );
+        let Body::Item { extras, .. } = &j.pages[1].body else {
+            panic!()
+        };
+        let titles: Vec<String> = extras.iter().map(CatalogItem::full_title).collect();
+        assert_eq!(
+            titles,
+            ["Film · Teaser", "Film - Teaser (Trailer)", "Film · Cut"]
+        );
+        assert_eq!(card_facts(&extras[0]), tr!("jf-extra-trailer"));
+
+        // Only the row is missing when the server can't list them.
+        let failing = Server { extras: None };
+        let loaded = run(&failing, &Load::Item { id: "m1".into() });
+        assert!(matches!(loaded, Ok(Loaded::Item(i, e)) if i.name == "Film" && e.is_empty()));
+    }
+
+    #[test]
+    fn another_season_changes_only_the_seasons_extras() {
+        let mut j = CatalogView::new(1);
+        j.open(
+            2,
+            Body::Series {
+                series: Box::new(item("Show", CatalogKind::Series)),
+                seasons: Vec::new(),
+                season: Some("s1".into()),
+                episodes: Vec::new(),
+                next_up: None,
+                extras: vec![
+                    extra("Show featurette", ExtraKind::Featurette),
+                    extra("Season 1 cut", ExtraKind::DeletedScene),
+                ],
+                series_extras: 1,
+            },
+        );
+        j.loaded(
+            2,
+            Ok(Loaded::Episodes {
+                episodes: Vec::new(),
+                extras: vec![extra("Season 2 cut", ExtraKind::DeletedScene)],
+            }),
+        );
+        let Body::Series { extras, .. } = &j.pages[1].body else {
+            panic!()
+        };
+        let names: Vec<&str> = extras.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["Show featurette", "Season 2 cut"]);
+        assert_eq!(extras[1].full_title(), "Show · Season 2 cut");
     }
 }

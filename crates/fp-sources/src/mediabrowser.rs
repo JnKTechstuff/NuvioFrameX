@@ -458,7 +458,7 @@ pub(crate) fn apply_item_details(
     // Named as the server names it: an entry made from the library may
     // know no more than the address.
     if let Some(item) = catalog::parse_item(v, base_url).filter(|i| !i.name.trim().is_empty()) {
-        entry.name = item.full_title();
+        entry.name = item.name_opened_as(&entry.name);
     }
     if let Some(ticks) = num(v, "RunTimeTicks") {
         entry.duration = Some(ticks_to_seconds(ticks));
@@ -2516,6 +2516,18 @@ mod tests {
             None,
         );
         assert_eq!(entry.name, "Westworld S1:E1 · The Original");
+        // An extra keeps its film, which the server doesn't name.
+        let v = json!({"Id": "t1", "Name": "Teaser", "Type": "Trailer", "ExtraType": "Trailer"});
+        let mut entry = Entry::new(
+            "Blade Runner · Teaser",
+            "mb:https://s#item=t1",
+            EntryKind::Video,
+        );
+        apply_item_details(&mut entry, &v, "https://s", "t1", None, None);
+        assert_eq!(entry.name, "Blade Runner · Teaser");
+        let mut entry = Entry::new("s", "mb:https://s#item=t1", EntryKind::Video);
+        apply_item_details(&mut entry, &v, "https://s", "t1", None, None);
+        assert_eq!(entry.name, "Teaser");
         // Without a name the entry keeps its own.
         let mut entry = Entry::new("Kept", "mb:https://s#item=x", EntryKind::Video);
         apply_item_details(

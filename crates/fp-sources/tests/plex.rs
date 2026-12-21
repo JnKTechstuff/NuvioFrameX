@@ -6,7 +6,7 @@ use common::{Req, Resp, TestServer, resp, serve_bytes};
 use fp_core::source::EntryKind;
 use fp_sources::plex::{PlexSource, owner};
 use fp_sources::{
-    Catalog, CatalogKind, CatalogQuery, CatalogSort, CatalogWidth, PlexConfig, Source,
+    Catalog, CatalogKind, CatalogQuery, CatalogSort, CatalogWidth, ExtraKind, PlexConfig, Source,
     SourceConfig, SourceKind, WatchEvent, WatchKind,
 };
 use serde_json::{Value, json};
@@ -24,6 +24,13 @@ fn movie(id: &str) -> Value {
             "id":101,"key":"/library/parts/101/file.mp4","file":"/movies/Example_180_LR.mp4","size":4096,
             "Stream":[{"id":201,"index":1,"streamType":2,"codec":"aac","selected":true},{"id":301,"streamType":3,"codec":"srt","languageCode":"en","key":"/library/streams/301.srt"}]}]},
             {"id":11,"height":2160,"width":3840,"bitrate":20000,"videoCodec":"hevc","Part":[{"id":111,"key":"/library/parts/111/file.mp4","file":"/movies/Example_180_LR.mp4","size":4096}]}]})
+}
+
+fn deleted_scene() -> Value {
+    json!({"ratingKey":"8","type":"clip","subtype":"deletedScene","extraType":2,
+        "title":"Ending","duration":6000,"index":2,
+        "Media":[{"id":80,"Part":[{"id":801,"key":"/library/parts/801/file.mp4",
+            "file":"/data/movies/Film/Deleted Scenes/Alternate Ending.mp4"}]}]})
 }
 
 fn reply(request: &Req) -> Resp {
@@ -59,6 +66,16 @@ fn reply(request: &Req) -> Resp {
             json!({"MediaContainer":{"Metadata":[movie("100"),movie("101")]}})
         }
         "/library/metadata/101" => json!({"MediaContainer":{"Metadata":[movie("101")]}}),
+        // As Plex Media Server 1.43 lists a film's extras folders.
+        "/library/metadata/100/extras" => {
+            json!({"MediaContainer":{"size":2,"Metadata":[
+                {"ratingKey":"7","type":"clip","subtype":"trailer","extraType":1,"title":"Teaser",
+                    "duration":6000,"index":1,"thumb":"/library/metadata/7/thumb/1",
+                    "Media":[{"id":70,"Part":[{"id":701,"key":"/library/parts/701/file.mp4",
+                        "file":"/data/movies/Film/Trailers/Teaser.mp4"}]}]},
+                deleted_scene()]}})
+        }
+        "/library/metadata/8" => json!({"MediaContainer":{"Metadata":[deleted_scene()]}}),
         "/photo/:/transcode" => return serve_bytes(request, b"picture", true),
         "/library/streams/301.srt" => {
             return serve_bytes(request, b"1\n00:00:00,000 --> 00:00:05,000\nHello\n", true);
@@ -1428,4 +1445,29 @@ fn section_one() -> CatalogQuery {
         parent: Some("section:1".into()),
         ..Default::default()
     }
+}
+
+#[test]
+fn a_films_extras_say_their_kind_and_play_as_videos() {
+    let server = TestServer::start(reply);
+    let source = PlexSource::new(&config(&server)).unwrap();
+    let extras = source.extras("100").unwrap();
+    let got: Vec<_> = extras
+        .iter()
+        .map(|e| (e.name.as_str(), e.kind, e.extra))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("Teaser", CatalogKind::Video, Some(ExtraKind::Trailer)),
+            ("Ending", CatalogKind::Video, Some(ExtraKind::DeletedScene)),
+        ]
+    );
+    assert_eq!(source.id_of(&extras[1].location).as_deref(), Some("8"));
+    assert_eq!(extras[0].runtime, Some(6.0));
+    assert!(extras[0].landscape.is_some(), "its thumbnail");
+    // Plex names it without its film, which it keeps once opened.
+    let mut entry = extras[1].to_entry();
+    entry.name = format!("Film · {}", entry.name);
+    assert_eq!(source.details(&entry).unwrap().name, "Film · Ending");
 }
