@@ -574,6 +574,7 @@ fn run_xr(args: &Args) -> Result<(), Error> {
                     .map(|ns| 1e9 / ns as f32),
                 recentred,
                 unfocused: !session.is_focused(),
+                headset_off: session.taken_off(),
                 floor: session.floor(),
             },
         );

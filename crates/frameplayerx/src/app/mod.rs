@@ -69,6 +69,8 @@ pub struct FrameInput {
     /// True while the OpenXR session does not have focus (e.g. SteamVR
     /// dashboard open); physical keyboard and mouse events are ignored.
     pub unfocused: bool,
+    /// The headset was taken off and is still off.
+    pub headset_off: bool,
     /// The floor's height in the play space, metres, where the runtime
     /// knows it.
     pub floor: Option<f32>,
@@ -301,6 +303,8 @@ pub struct App {
     /// The video being opened replaces one watched with the controls
     /// hidden, so they stay hidden.
     open_hidden: bool,
+    /// The headset was off last frame ([`FrameInput::headset_off`]).
+    headset_off: bool,
     jobs: Jobs<Job>,
     folder_play_all: Option<FolderPlayAll>,
     anchor: Option<Mat4>,
@@ -547,6 +551,7 @@ impl App {
             subtitle_search,
             open_started: Instant::now(),
             open_hidden: false,
+            headset_off: false,
             jobs: Jobs::new(),
             folder_play_all: None,
             anchor: None,

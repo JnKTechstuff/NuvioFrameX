@@ -1528,6 +1528,12 @@ as you set it from video to video; it's in Settings › Sound and subtitles too,
 with **Audio device**, where `default` plays through whatever the headset
 does.
 
+Take the headset off and the video pauses about a second later, and a server
+it plays from hears so. It stays paused when you put the headset back on, with
+the controls showing. A video that starts while the headset is off, such as the
+next in Up next, waits paused too. Your phone can still
+[play it](#remote-control).
+
 Pointing along the seek bar shows the time there and a picture of that moment:
 the server's own where it has made them (Jellyfin's trickplay images, Emby's
 and Plex's video preview thumbnails, or a DeoVR feed's timeline preview), else
