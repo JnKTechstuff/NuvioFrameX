@@ -557,6 +557,7 @@ fn run_xr(args: &Args) -> Result<(), Error> {
             gaze_set_aside += gaze.is_none() as usize;
         }
         renderer.begin_frame()?;
+        session.release_quads(|frame| renderer.finished(frame))?;
         gpu_ms.push(renderer.gpu_times());
         let out = app.frame(
             &mut renderer,
@@ -610,10 +611,11 @@ fn run_xr(args: &Args) -> Result<(), Error> {
                         }
                         // Only a changed picture is copied; the compositor
                         // keeps showing the last one.
-                        if copied.get(&key) != Some(&(panel, version))
-                            || !session.quad_layer_ready(key)
-                        {
-                            let image = session.quad_layer_image(key, px[0], px[1])?;
+                        let changed = copied.get(&key) != Some(&(panel, version))
+                            || !session.quad_layer_ready(key);
+                        if changed && !session.quad_layer_busy(key) {
+                            let image =
+                                session.quad_layer_image(key, px[0], px[1], renderer.frame())?;
                             renderer.copy_panel_to(panel, image)?;
                             copied.insert(key, (panel, version));
                         }
@@ -656,6 +658,10 @@ fn run_xr(args: &Args) -> Result<(), Error> {
         let ms = work.elapsed().as_secs_f32() * 1000.0;
         frame_ms.push(ms);
         last_frame_ms = Some(ms);
+        if session.quads_awaited(&submits) {
+            renderer.wait_finished()?;
+            session.release_quads(|frame| renderer.finished(frame))?;
+        }
         session.end_frame(frame, &submits)?;
         let want = app.settings.display;
         if display != Some(want) {

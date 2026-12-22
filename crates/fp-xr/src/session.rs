@@ -38,10 +38,24 @@ struct QuadLayer {
     images: Vec<vk::Image>,
     width: u32,
     height: u32,
-    /// Acquired this frame, to release before xrEndFrame.
-    acquired: bool,
+    /// The renderer's frame that draws the acquired image. It is released
+    /// only when the GPU has finished that frame: SteamVR may show an image
+    /// as soon as it is released, with an older picture still in it.
+    drawn_in: Option<u64>,
     /// An image has been released at least once: the layer can be shown.
     ready: bool,
+}
+
+impl QuadLayer {
+    /// Lets the compositor show the acquired image.
+    fn release(&mut self) -> Result<()> {
+        self.swapchain
+            .release_image()
+            .ctx("xrReleaseSwapchainImage (quad layer)")?;
+        self.drawn_in = None;
+        self.ready = true;
+        Ok(())
+    }
 }
 
 /// A quad layer to show this frame.
@@ -531,7 +545,7 @@ impl XrSession {
                     images,
                     width,
                     height,
-                    acquired: false,
+                    drawn_in: None,
                     ready: false,
                 },
             );
@@ -539,11 +553,18 @@ impl XrSession {
         Ok(self.quads.get_mut(&key).expect("inserted above"))
     }
 
-    /// The image to draw a quad layer's new picture into this frame
-    /// (created on first use, `width`x`height`). The caller records the
-    /// writes into this frame's GPU work; [`XrSession::end_frame`] releases
-    /// it. Call at most once per key and frame.
-    pub fn quad_layer_image(&mut self, key: u64, width: u32, height: u32) -> Result<vk::Image> {
+    /// The image to draw a quad layer's new picture into (created on first
+    /// use, `width`x`height`). The caller records the writes into the
+    /// renderer's frame `frame`; the picture shows once
+    /// [`XrSession::release_quads`] finds that done. Not for a layer that is
+    /// [`XrSession::quad_layer_busy`].
+    pub fn quad_layer_image(
+        &mut self,
+        key: u64,
+        width: u32,
+        height: u32,
+        frame: u64,
+    ) -> Result<vk::Image> {
         let q = self.quad_layer(key, width, height)?;
         let i = q
             .swapchain
@@ -552,13 +573,42 @@ impl XrSession {
         q.swapchain
             .wait_image(xr::Duration::INFINITE)
             .ctx("xrWaitSwapchainImage (quad layer)")?;
-        q.acquired = true;
+        q.drawn_in = Some(frame);
         Ok(q.images[i])
+    }
+
+    /// Whether a quad layer's last picture is still being drawn.
+    pub fn quad_layer_busy(&self, key: u64) -> bool {
+        self.quads.get(&key).is_some_and(|q| q.drawn_in.is_some())
+    }
+
+    /// Shows the quad layers' new pictures whose frame is `finished`.
+    pub fn release_quads(&mut self, finished: impl Fn(u64) -> bool) -> Result<()> {
+        for q in self.quads.values_mut() {
+            if q.drawn_in.is_some_and(&finished) {
+                q.release()?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether one of `quads` comes into view this frame with its picture
+    /// still being drawn. That is worth waiting for: until it is released
+    /// the layer shows what it held when it was last in view, or nothing.
+    pub fn quads_awaited(&self, quads: &[QuadSubmit]) -> bool {
+        quads.iter().any(|s| {
+            let shown = self.shown_quads.iter().any(|old| old.key == s.key);
+            self.quads
+                .get(&s.key)
+                .is_some_and(|q| q.drawn_in.is_some() && !(shown && q.ready))
+        })
     }
 
     /// Whether a quad layer has a picture to show.
     pub fn quad_layer_ready(&self, key: u64) -> bool {
-        self.quads.get(&key).is_some_and(|q| q.ready || q.acquired)
+        self.quads
+            .get(&key)
+            .is_some_and(|q| q.ready || q.drawn_in.is_some())
     }
 
     /// A quad layer whose picture never changes: `fill` writes it once,
@@ -573,33 +623,18 @@ impl XrSession {
         if self.quad_layer_ready(key) {
             return Ok(());
         }
-        let image = self.quad_layer_image(key, width, height)?;
+        let image = self.quad_layer_image(key, width, height, 0)?;
         fill(image).map_err(Error::Runtime)?;
-        let q = self.quads.get_mut(&key).expect("created above");
-        q.swapchain
-            .release_image()
-            .ctx("xrReleaseSwapchainImage (quad layer)")?;
-        q.acquired = false;
-        q.ready = true;
-        Ok(())
+        self.quads.get_mut(&key).expect("created above").release()
     }
 
-    /// Releases the images and submits the projection layer, then `quads`
+    /// Releases the eye pictures and submits them, then `quads`
     /// on top of it in order. A frame without [`FrameCtx::eyes`] shows the
     /// last one's again while it would be seen: for a frame with no layers
     /// SteamVR shows a picture of its own, over passthrough too, and hides
     /// the quads, so a single one flashed everything black.
     pub fn end_frame(&mut self, ctx: FrameCtx, quads: &[QuadSubmit]) -> Result<()> {
         let time = ctx.state.predicted_display_time;
-        for q in self.quads.values_mut() {
-            if q.acquired {
-                q.swapchain
-                    .release_image()
-                    .ctx("xrReleaseSwapchainImage (quad layer)")?;
-                q.acquired = false;
-                q.ready = true;
-            }
-        }
         if ctx.targets.is_some() {
             for e in &mut self.eyes {
                 e.swapchain.release_image().ctx("xrReleaseSwapchainImage")?;

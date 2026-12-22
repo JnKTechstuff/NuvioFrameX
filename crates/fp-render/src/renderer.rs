@@ -415,6 +415,8 @@ struct Panel {
 struct Slot {
     cmd: vk::CommandBuffer,
     fence: vk::Fence,
+    /// The frame `fence` was last submitted with.
+    frame: u64,
     uniform: Buffer,
     scene_set: vk::DescriptorSet,
     scene_set_dirty: bool,
@@ -474,6 +476,8 @@ pub struct Renderer {
     dummy: Image,
     panels: Vec<Option<Panel>>,
     slots: Vec<Slot>,
+    /// Frames submitted so far.
+    submitted: u64,
     /// Two video image sets shared by the slots (see `set_video`), which
     /// is newest, and how often each was recreated.
     videos: [Option<VideoPlanes>; 2],
@@ -741,6 +745,7 @@ impl Renderer {
                 )?,
                 panels: Vec::new(),
                 slots: Vec::new(),
+                submitted: 0,
                 videos: [None, None],
                 video_cur: 0,
                 video_gen: [0, 0],
@@ -1018,6 +1023,7 @@ impl Renderer {
             Ok(Slot {
                 cmd,
                 fence,
+                frame: 0,
                 uniform,
                 scene_set,
                 scene_set_dirty: true,
@@ -2826,8 +2832,38 @@ impl Renderer {
             )
             .ctx("submit frame")?;
         }
+        self.submitted += 1;
+        self.slots[self.current].frame = self.submitted;
         self.recording = false;
         Ok(())
+    }
+
+    /// The number of the frame being recorded, for [`Self::finished`].
+    pub fn frame(&self) -> u64 {
+        self.submitted + 1
+    }
+
+    /// Whether the GPU is done with the frame numbered `frame`.
+    pub fn finished(&self, frame: u64) -> bool {
+        if frame > self.submitted {
+            return false;
+        }
+        // A slot taken over by a later frame waited for this one first.
+        self.slots.iter().filter(|s| s.frame == frame).all(|s| {
+            // SAFETY: the fence is ours, and submitted.
+            unsafe { self.gpu.device.get_fence_status(s.fence) }.unwrap_or(false)
+        })
+    }
+
+    /// Waits for the GPU to be done with the frame just submitted.
+    pub fn wait_finished(&self) -> Result<()> {
+        // SAFETY: the fence is ours, and submitted.
+        unsafe {
+            self.gpu
+                .device
+                .wait_for_fences(&[self.slots[self.current].fence], true, u64::MAX)
+                .ctx("wait for the submitted frame")
+        }
     }
 
     /// How many times a panel has been painted (0: never, or no such panel).

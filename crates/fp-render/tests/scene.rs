@@ -92,6 +92,27 @@ fn params(projection: Projection, stereo: StereoLayout, settings: ViewSettings) 
 }
 
 #[test]
+fn a_frame_is_finished_once_the_gpu_is_done_with_it() {
+    let Some((mut r, _)) = setup() else {
+        return;
+    };
+    let first = r.frame();
+    r.begin_frame().unwrap();
+    assert!(!r.finished(first), "still being recorded");
+    r.end_frame().unwrap();
+    r.wait_finished().unwrap();
+    assert!(r.finished(first));
+    assert!(!r.finished(r.frame()), "not begun");
+    // More frames than are in flight at once.
+    for _ in 0..3 {
+        r.begin_frame().unwrap();
+        assert!(r.finished(first));
+        r.end_frame().unwrap();
+    }
+    assert!(r.finished(first));
+}
+
+#[test]
 fn chroma_key_makes_the_green_screen_see_through() {
     let Some((mut r, mut e)) = setup() else {
         return;
