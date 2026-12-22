@@ -446,6 +446,38 @@ lights 1
 camera 1650 1045 84 0 2
 frames 10
 shot scene-luxe-seats
+# The Den and the Park take a while to load in a debug build.
+environment den
+open $movies/Tears of Steel.mp4
+wait-playing 60
+wait 12
+wait 12
+wait-cinema
+seek 11
+wait 1
+pause
+hide-controls
+look 26 -5
+lights 1
+camera 1650 1045 103 0 2
+frames 10
+shot scene-den
+environment park
+open $movies/Big Buck Bunny_TB.mp4
+wait-playing 60
+wait 12
+wait 12
+wait-cinema
+seek 5.2
+wait 1
+pause
+hide-controls
+view seat_distance 30
+look 14 1
+lights 1
+camera 1650 1045 107 0 2
+frames 10
+shot scene-park
 
 # A film in front of the aurora.
 environment aurora
