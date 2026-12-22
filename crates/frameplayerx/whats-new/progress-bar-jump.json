@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "The progress bar on the control bar no longer jumps back for a moment, again and again, while a video plays. It showed most in short videos.",
+  "de": "Der Fortschrittsbalken in der Steuerleiste springt während der Wiedergabe nicht mehr immer wieder kurz zurück. Am deutlichsten war das bei kurzen Videos.",
+  "es": "La barra de progreso de la barra de control ya no salta hacia atrás un instante, una y otra vez, mientras se reproduce un vídeo. Se notaba sobre todo en los vídeos cortos.",
+  "fr": "La barre de progression de la barre de commandes ne revient plus sans cesse en arrière un court instant pendant la lecture. Cela se voyait surtout avec les vidéos courtes.",
+  "pl": "Pasek postępu na pasku sterowania nie przeskakuje już co chwilę na moment do tyłu podczas odtwarzania. Było to widać głównie przy krótkich filmach.",
+  "ja": "再生中に、コントロールバーの進捗バーが繰り返し一瞬だけ戻って見えることがなくなりました。短い動画で特に目立っていました。",
+  "zh-CN": "播放视频时，控制栏上的进度条不会再反复短暂往回跳。这个问题在短视频中最明显。",
+  "zh-TW": "播放影片時，控制列上的進度列不會再反覆短暫往回跳。這個問題在短片中最明顯。"
+}
