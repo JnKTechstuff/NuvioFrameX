@@ -73,6 +73,8 @@ struct Mesh {
 pub(crate) struct Cinema {
     pub layout: vk::PipelineLayout,
     pub pipeline: vk::Pipeline,
+    /// The same for the meshes drawn whole.
+    pub whole_pipe: vk::Pipeline,
     /// The open sky's, over what the room leaves uncovered.
     pub sky_pipe: vk::Pipeline,
     pub scene_pipe: vk::Pipeline,
@@ -115,6 +117,7 @@ impl Cinema {
             mut meshes,
             mut textures,
             detail,
+            one_seat: _,
         } = data;
         // Without a detail texture, a flat mid-grey one changes nothing.
         let detail = detail.unwrap_or_else(|| {
@@ -416,7 +419,6 @@ impl Cinema {
         // renderer.
         unsafe {
             let bind = vk::PipelineBindPoint::GRAPHICS;
-            d.cmd_bind_pipeline(cmd, bind, self.pipeline);
             d.cmd_push_constants(
                 cmd,
                 self.layout,
@@ -432,13 +434,19 @@ impl Cinema {
             );
             d.cmd_bind_index_buffer(cmd, geometry.buffer, self.indices_at, vk::IndexType::UINT32);
             d.cmd_bind_descriptor_sets(cmd, bind, self.layout, 1, &[self.detail_set], &[]);
-            let mut bound = None;
+            let (mut bound, mut piped) = (None, None);
             for (mesh, &(first, count)) in self.meshes.iter().zip(&self.runs) {
                 if count == 0 {
                     continue;
                 }
-                if mesh.sky {
-                    d.cmd_bind_pipeline(cmd, bind, self.sky_pipe);
+                let pipeline = match mesh {
+                    m if m.sky => self.sky_pipe,
+                    m if m.culled => self.pipeline,
+                    _ => self.whole_pipe,
+                };
+                if piped != Some(pipeline) {
+                    d.cmd_bind_pipeline(cmd, bind, pipeline);
+                    piped = Some(pipeline);
                 }
                 if bound != Some(mesh.texture) {
                     let set = [self.texture_sets[mesh.texture]];
@@ -472,6 +480,7 @@ impl Cinema {
         unsafe {
             for pipeline in [
                 self.pipeline,
+                self.whole_pipe,
                 self.sky_pipe,
                 self.scene_pipe,
                 self.quad_pipe,
@@ -497,6 +506,7 @@ pub(crate) fn pipeline(
     fragment: &CStr,
     layout: vk::PipelineLayout,
     color_format: vk::Format,
+    depth: Depth,
     shading_rate: ShadingRate,
 ) -> Result<vk::Pipeline> {
     let attributes = [
@@ -533,7 +543,7 @@ pub(crate) fn pipeline(
             fragment,
             layout,
             color_format,
-            depth: Depth::Tested,
+            depth,
             vertex_stride: size_of::<Vertex>() as u32,
             instance_stride: size_of::<Placement>() as u32,
             attributes: &attributes,

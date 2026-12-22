@@ -1708,6 +1708,9 @@ def export(out, samples, check_dir=None):
              "mesh": 2 + k}
             for k, (width, bottom) in enumerate(SCREENS)
         ],
+        # Nothing comes nearer your eyes, even slouched on the sofa. Any less,
+        # and the clock's back, 2 mm behind its face, shows through it.
+        "near": 0.2,
     }
     (out / "params.json").write_text(json.dumps(params, indent=2) + "\n")
     print("Exported to", out, flush=True)

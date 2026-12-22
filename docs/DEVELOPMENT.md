@@ -764,7 +764,8 @@ altogether with the house lights: a lantern's in the park, and in the den the
 TV unit's own lamps and part of what else shows beside the picture. `dimmed`
 is how much of the room's light stays with the house lights down, 0.042
 unless given. `near` is how near your eyes the room is cut off, 0.05 m unless
-given: the park's 0.2 lets the player tell things 45 m away apart in depth.
+given: 0.2 in the den and the park lets the player tell apart in depth things
+45 m away, or a clock's face from its back.
 `sky`, if there, is the mesh of a room under the open sky: the player draws
 it last and works its colour out, with the aurora's stars
 (`shaders/stars.wgsl`), its texture `sky.png` saying where trees hide it

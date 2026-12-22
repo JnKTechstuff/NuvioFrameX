@@ -7,6 +7,7 @@
 
 use crate::{CinemaRoom, Error, Result};
 use bytemuck::{Pod, Zeroable};
+use glam::Vec3;
 
 #[derive(Clone, Copy)]
 pub(crate) struct CinemaAsset {
@@ -44,6 +45,16 @@ pub(crate) struct ScreenSize {
     pub height: f32,
     pub center: [f32; 3],
     pub mesh: u32,
+}
+
+impl CinemaAsset {
+    /// Where the eyes are in a room with one seat, before it moves.
+    fn only_seat(&self) -> Option<Vec3> {
+        match self.seats {
+            [seat] => Some(Vec3::from(*seat)),
+            _ => None,
+        }
+    }
 }
 
 include!(concat!(env!("OUT_DIR"), "/cinema_assets.rs"));
@@ -94,8 +105,7 @@ pub(crate) struct MeshData {
     /// The open sky: drawn last, with stars.
     pub sky: bool,
     /// Copies out of view are left out and the rest drawn nearest first;
-    /// otherwise it is drawn whole, its triangles ordered from the back of
-    /// the room.
+    /// otherwise it is drawn whole, its triangles ordered nearest first.
     pub culled: bool,
     /// The distance from the eyes, metres, its copies are drawn from and to.
     pub near: f32,
@@ -118,6 +128,9 @@ pub(crate) struct RoomData {
     pub textures: Vec<Texture>,
     /// Which texture is the tiling detail texture.
     pub detail: Option<usize>,
+    /// It has one seat, so what is drawn whole comes nearest first whichever
+    /// way you look.
+    pub one_seat: bool,
 }
 
 fn damaged() -> Error {
@@ -159,18 +172,23 @@ pub(crate) fn load(room: CinemaRoom) -> Result<RoomData> {
     if let Some(sky) = asset.sky {
         meshes.get_mut(sky as usize).ok_or_else(damaged)?.sky = true;
     }
+    let seat = asset.only_seat();
     for mesh in &mut meshes {
         if mesh.texture >= textures.len() || Some(mesh.texture) == detail {
             return Err(damaged());
         }
         if !mesh.culled {
-            nearest_first(&mesh.vertices, &mut mesh.indices);
+            nearest_first(&mesh.vertices, &mut mesh.indices, seat);
         }
+    }
+    if let Some(seat) = seat {
+        meshes.sort_by(|a, b| reach(a, seat).total_cmp(&reach(b, seat)));
     }
     Ok(RoomData {
         meshes,
         textures,
         detail,
+        one_seat: seat.is_some(),
     })
 }
 
@@ -259,15 +277,44 @@ fn check(vertices: &[Vertex], indices: &[u32]) -> Result<()> {
     Ok(())
 }
 
-/// Orders the triangles from the back of the room to the screen, which is
-/// nearest first from any seat looking at the screen. The depth test then
-/// skips shading what nearer chairs hide: about 1.5 ms a frame at 3744
-/// pixels an eye on the Frame.
-fn nearest_first(vertices: &[Vertex], indices: &mut Vec<u32>) {
-    let depth = |t: &[u32; 3]| -> f32 { t.iter().map(|&i| vertices[i as usize].position[2]).sum() };
-    let mut triangles: Vec<[u32; 3]> = indices.as_chunks::<3>().0.to_vec();
-    triangles.sort_by(|a, b| depth(b).total_cmp(&depth(a)));
-    *indices = triangles.into_iter().flatten().collect();
+/// Orders the triangles nearest first, so that the depth test skips shading
+/// what nearer things hide: about 1.5 ms a frame at 3744 pixels an eye on
+/// the Frame.
+fn nearest_first(vertices: &[Vertex], indices: &mut Vec<u32>, seat: Option<Vec3>) {
+    let triangles = indices.as_chunks::<3>().0.iter();
+    let mut placed: Vec<_> = triangles
+        .map(|t| (farness(vertices, t, seat), *t))
+        .collect();
+    placed.sort_by(|a, b| a.0.total_cmp(&b.0));
+    *indices = placed.into_iter().flat_map(|(_, t)| t).collect();
+}
+
+/// How late a triangle is drawn. With one seat, its farthest corner's
+/// distance from it, so that a floor comes after what stands on it. With
+/// rows, its place from the back of the room to the screen, which is nearest
+/// first from any seat, but only looking at the screen.
+fn farness(vertices: &[Vertex], triangle: &[u32; 3], seat: Option<Vec3>) -> f32 {
+    let corners = triangle.map(|i| Vec3::from(vertices[i as usize].position));
+    match seat {
+        Some(seat) => corners
+            .iter()
+            .map(|c| c.distance_squared(seat))
+            .fold(0.0, f32::max),
+        None => -corners.iter().map(|c| c.z).sum::<f32>(),
+    }
+}
+
+/// How late a mesh drawn whole comes, by its farthest corner: the sofa you
+/// sit on, then the furniture, then the walls. The copies of the others keep
+/// their places, before all of these.
+fn reach(mesh: &MeshData, seat: Vec3) -> f32 {
+    if mesh.culled {
+        return 0.0;
+    }
+    let corners = mesh.vertices.iter().map(|v| Vec3::from(v.position));
+    corners
+        .map(|c| c.distance_squared(seat))
+        .fold(0.0, f32::max)
 }
 
 #[cfg(test)]
@@ -275,30 +322,52 @@ mod tests {
     use super::*;
 
     #[test]
+    fn from_one_seat_what_is_near_comes_first_behind_it_too() {
+        let at = |x: f32, z: f32| Vertex {
+            position: [x, 0.0, z],
+            ..Zeroable::zeroed()
+        };
+        // Behind the seat at the origin: a wall, then a sofa in front of it.
+        let vertices = [
+            at(-1.0, 3.0),
+            at(0.0, 3.0),
+            at(1.0, 3.0),
+            at(-1.0, 1.0),
+            at(0.0, 1.0),
+            at(1.0, 1.0),
+        ];
+        let mut indices = vec![0, 1, 2, 3, 4, 5];
+        nearest_first(&vertices, &mut indices, None);
+        assert_eq!(indices, [0, 1, 2, 3, 4, 5]);
+        nearest_first(&vertices, &mut indices, Some(Vec3::ZERO));
+        assert_eq!(indices, [3, 4, 5, 0, 1, 2]);
+    }
+
+    #[test]
     fn every_room_built_in_loads() {
         for room in CinemaRoom::ALL.into_iter().filter(|r| r.is_available()) {
+            let seat = asset(room).unwrap().only_seat();
             let RoomData {
                 meshes,
                 textures,
                 detail,
+                one_seat,
             } = load(room).unwrap();
+            assert_eq!(one_seat, seat.is_some());
             for t in &textures {
                 assert_eq!(t.pixels.len(), (t.width * t.height * 4) as usize);
             }
             assert!(detail.is_none_or(|d| d < textures.len()));
+            if let Some(seat) = seat {
+                let reaches = meshes.iter().map(|m| reach(m, seat));
+                assert!(reaches.is_sorted(), "nearest mesh first in {room:?}");
+            }
             for mesh in meshes.iter().filter(|m| !m.culled) {
-                let depths: Vec<f32> = mesh
-                    .indices
-                    .as_chunks::<3>()
-                    .0
-                    .iter()
-                    .map(|t| {
-                        t.iter()
-                            .map(|&i| mesh.vertices[i as usize].position[2])
-                            .sum()
-                    })
-                    .collect();
-                assert!(depths.is_sorted_by(|a, b| a >= b), "back of the room first");
+                let triangles = mesh.indices.as_chunks::<3>().0.iter();
+                assert!(
+                    triangles.is_sorted_by_key(|t| farness(&mesh.vertices, t, seat)),
+                    "nearest first in {room:?}"
+                );
             }
         }
     }

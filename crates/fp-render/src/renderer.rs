@@ -936,11 +936,20 @@ impl Renderer {
                 crate::cinema::PUSH_BYTES,
             )?;
             let layout = room.layout;
-            let mesh = |fragment| {
-                crate::cinema::pipeline(&self.gpu, fragment, layout, self.color_format, video_rate)
+            let mesh = |fragment, depth| {
+                let format = self.color_format;
+                crate::cinema::pipeline(&self.gpu, fragment, layout, format, depth, video_rate)
             };
-            room.pipeline = mesh(c"fs_main")?;
-            room.sky_pipe = mesh(c"fs_sky")?;
+            room.pipeline = mesh(c"fs_main", Depth::Tested)?;
+            // A picture and its backing can be at the same depth: the nearer
+            // shows.
+            let whole = if data.one_seat {
+                Depth::TestedFirst
+            } else {
+                Depth::Tested
+            };
+            room.whole_pipe = mesh(c"fs_main", whole)?;
+            room.sky_pipe = mesh(c"fs_sky", Depth::Tested)?;
             room.scene_pipe = pipeline::create(
                 &self.gpu,
                 &PipelineDesc {
