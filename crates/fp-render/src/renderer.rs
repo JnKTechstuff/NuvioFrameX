@@ -2163,7 +2163,12 @@ impl Renderer {
             let to_room = cinema.pose.inverse();
             let eye = |e: &EyeView| (to_room * e.view.inverse()).w_axis.truncate();
             let between = (eye(&eyes[0]) + eye(&eyes[1])) * 0.5;
-            room.place(self.current, vp.map(|m| m * cinema.pose), between);
+            room.place(
+                self.current,
+                vp.map(|m| m * cinema.pose),
+                between,
+                cinema.size,
+            );
         }
         let slot_idx = self.current;
         let s = &self.slots[slot_idx];

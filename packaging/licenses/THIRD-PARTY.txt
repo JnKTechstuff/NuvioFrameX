@@ -70,6 +70,46 @@ Steam Frame controllers (Settings > Controller): renders of Valve's own
   FramePlayerX's Apache-2.0 licence. Steam and the Steam logo are
   trademarks of Valve Corporation.
 
+The den's sofa: based on "Couch Sofa"
+  (https://sketchfab.com/3d-models/couch-sofa-4c21287f43c24e91a79f983dab90f771)
+  by Pixion (https://sketchfab.com/pixion), licensed under CC-BY 4.0
+  (http://creativecommons.org/licenses/by/4.0/). Changed: simplified, its
+  middle cushion left out, one cushion given its cover and the other's
+  print dyed green, and lighting baked into it
+  (crates/fp-render/rooms/den).
+
+The den's coat: based on "Wool Coat"
+  (https://sketchfab.com/3d-models/wool-coat-216b5f7332b5475099c930c29acf9f37)
+  by 3DECraft (https://sketchfab.com/3DECraft), licensed under CC-BY 4.0
+  (http://creativecommons.org/licenses/by/4.0/). Changed: simplified,
+  pressed flatter, dyed charcoal and lighting baked into it
+  (crates/fp-render/rooms/den).
+
+The den's hat and scarf: from "Hanger with hat and scarf"
+  (https://sketchfab.com/3d-models/hanger-with-hat-and-scarf-fed658f0bdca4f6c9aca90d42522fa11)
+  by Farkhad (https://sketchfab.com/farik2311), licensed under CC-BY 4.0
+  (http://creativecommons.org/licenses/by/4.0/). Changed: the coat stand
+  left out, both made thicker, the scarf narrower and lighting baked into
+  them
+  (crates/fp-render/rooms/den).
+
+The den's photographs: "The Flatiron" (1903) and "The Street, Fifth
+  Avenue" (1900/01) by Alfred Stieglitz, Art Institute of Chicago, Alfred
+  Stieglitz Collection, CC0 1.0. Changed: their paper edges trimmed and
+  lighting baked into them (crates/fp-render/rooms/den).
+
+The den's city view: "Empire State Building at night" by Carol M.
+  Highsmith, Library of Congress Prints and Photographs Division
+  (highsm.12450), public domain. Changed: laid round the window and baked
+  into its texture (crates/fp-render/rooms/den).
+
+The den's other furniture, plants and print: Poly Haven models and
+  the kiara_1_dawn panorama (https://polyhaven.com/), and its floor, wall,
+  rug and marble materials from ambientCG (https://ambientcg.com/), all CC0
+  1.0 (https://creativecommons.org/publicdomain/zero/1.0/). Changed:
+  simplified, rearranged and lighting baked into them
+  (crates/fp-render/rooms/den).
+
 The Luxe cinema room's seats: based on "Recliner Brown_Leather"
   (https://sketchfab.com/3d-models/recliner-brown-leather-4e3e06cf74fe48c8b7472a3549f6b5d2)
   by Puneet Sharma (https://sketchfab.com/Eshi_Nito), licensed under

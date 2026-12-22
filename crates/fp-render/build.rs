@@ -66,14 +66,26 @@ struct RoomParams {
     max_curvature: f32,
     /// Eye positions on or near the screen's centre line, one per row.
     seats: Vec<[f32; 3]>,
+    /// The sizes the screen comes in, smallest first, each with its panel's
+    /// mesh; the screen above is one of them.
+    #[serde(default)]
+    screens: Vec<ScreenParams>,
+}
+
+#[derive(Deserialize)]
+struct ScreenParams {
+    width: f32,
+    height: f32,
+    center: [f32; 3],
+    mesh: u32,
 }
 
 fn prepare_cinema(out: &Path) {
-    let rooms = ["classic", "luxe"].map(cinema_asset);
+    let rooms = ["classic", "luxe", "den"].map(cinema_asset);
     std::fs::write(
         out.join("cinema_assets.rs"),
         format!(
-            "const ASSETS: [Option<CinemaAsset>; 2] = [{}];\n",
+            "const ASSETS: [Option<CinemaAsset>; 3] = [{}];\n",
             rooms.join(", ")
         ),
     )
@@ -82,8 +94,8 @@ fn prepare_cinema(out: &Path) {
 
 /// The room in `rooms/<name>`, if it is there (`tools/cinema/make_cinema.py`
 /// writes it): its mesh file, and its textures in the order the mesh file
-/// counts them: `cinema-hall.jpg`, then `props.jpg` and `detail.png` where
-/// the room has them.
+/// counts them: `cinema-hall.jpg`, then `props.jpg`, `sofa.jpg` and
+/// `detail.png` where the room has them.
 fn cinema_asset(name: &str) -> String {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("rooms")
@@ -111,17 +123,33 @@ fn cinema_asset(name: &str) -> String {
                 .all(|seat| finite(seat) && seat[2] > room.screen_center[2]),
         "{name} params.json: needs a screen and at least one seat in front of it"
     );
+    assert!(
+        room.screens
+            .iter()
+            .all(|s| s.width > 0.0 && s.height > 0.0 && finite(&s.center)),
+        "{name} params.json: a screen size needs a size and a centre"
+    );
     let embed = |file: &str| {
         let path = dir.join(file);
         assert!(path.exists(), "{} is missing", path.display());
         format!("include_bytes!({:?})", path.display().to_string())
     };
-    let textures: Vec<String> = ["cinema-hall.jpg", "props.jpg", "detail.png"]
+    let textures: Vec<String> = ["cinema-hall.jpg", "props.jpg", "sofa.jpg", "detail.png"]
         .into_iter()
         .filter(|file| *file == "cinema-hall.jpg" || dir.join(file).exists())
         .map(embed)
         .collect();
     let seats: Vec<String> = room.seats.iter().map(|s| format!("{s:?}")).collect();
+    let screens: Vec<String> = room
+        .screens
+        .iter()
+        .map(|s| {
+            format!(
+                "ScreenSize {{ width: {:?}, height: {:?}, center: {:?}, mesh: {} }}",
+                s.width, s.height, s.center, s.mesh
+            )
+        })
+        .collect();
     format!(
         r#"Some(CinemaAsset {{
             geometry: {},
@@ -131,6 +159,7 @@ fn cinema_asset(name: &str) -> String {
             screen_center: {:?},
             max_curvature: {:?},
             seats: &[{}],
+            screens: &[{}],
         }})"#,
         embed("cinema.bin"),
         textures.join(", "),
@@ -139,5 +168,6 @@ fn cinema_asset(name: &str) -> String {
         room.screen_center,
         room.max_curvature,
         seats.join(", "),
+        screens.join(", "),
     )
 }

@@ -20,6 +20,19 @@ pub(crate) struct CinemaAsset {
     pub max_curvature: f32,
     /// Eye positions, one per row, in the room's metres.
     pub seats: &'static [[f32; 3]],
+    /// The sizes its screen comes in, smallest first; none for a screen of
+    /// one size, the one above.
+    pub screens: &'static [ScreenSize],
+}
+
+/// One of the sizes a room's screen comes in. Its own panel, the mesh
+/// `mesh` of the room file, is drawn only while it is chosen.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ScreenSize {
+    pub width: f32,
+    pub height: f32,
+    pub center: [f32; 3],
+    pub mesh: u32,
 }
 
 include!(concat!(env!("OUT_DIR"), "/cinema_assets.rs"));
@@ -61,6 +74,8 @@ pub(crate) struct Placement {
 
 pub(crate) struct MeshData {
     pub texture: usize,
+    /// The screen size, from 1, whose panel this is: drawn only with it.
+    pub screen: Option<u8>,
     /// Copies out of view are left out and the rest drawn nearest first;
     /// otherwise it is drawn whole, its triangles ordered from the back of
     /// the room.
@@ -114,6 +129,12 @@ pub(crate) fn load(room: CinemaRoom) -> Result<RoomData> {
         placed_meshes(asset.geometry.strip_prefix(b"FPXC").ok_or_else(damaged)?)?;
     if detail.is_some_and(|d| d >= textures.len()) {
         return Err(damaged());
+    }
+    for (size, screen) in (1..).zip(asset.screens) {
+        meshes
+            .get_mut(screen.mesh as usize)
+            .ok_or_else(damaged)?
+            .screen = Some(size);
     }
     for mesh in &mut meshes {
         if mesh.texture >= textures.len() || Some(mesh.texture) == detail {
@@ -184,6 +205,7 @@ fn placed_meshes(bytes: &[u8]) -> Result<(Vec<MeshData>, Option<usize>)> {
             }
             Ok(MeshData {
                 texture,
+                screen: None,
                 culled,
                 near,
                 far,

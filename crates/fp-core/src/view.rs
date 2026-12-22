@@ -23,6 +23,8 @@ pub enum BackgroundEnvironment {
     Colour,
     Classic,
     Luxe,
+    /// The den: a modern flat at night, its lamps on.
+    Den,
     /// A night sky with northern lights over a dark floor.
     Aurora,
 }
@@ -94,6 +96,9 @@ pub struct ViewSettings {
     /// How much the cinema's screen curves, from 0 (flat) to 1 (as deep as
     /// the room allows); `None` follows Settings › Video position.
     pub cinema_curvature: Option<f32>,
+    /// The size of a room's screen that comes in sizes (the den's),
+    /// 1 being the smallest; `None` follows Settings › Video position.
+    pub screen_size: Option<u8>,
     /// Subtitle depth in metres.
     pub subtitle_distance: f32,
     /// How big subtitles look, 1 being their usual size, at any depth.
@@ -167,6 +172,7 @@ impl Default for ViewSettings {
             environment: BackgroundEnvironment::UseGlobal,
             cinema_row: None,
             cinema_curvature: None,
+            screen_size: None,
             subtitle_distance: 2.5,
             subtitle_size: 1.0,
             subtitle_height: -16.0,
@@ -254,6 +260,11 @@ impl ViewSettings {
                 other.cinema_row
             },
             cinema_curvature: blend(self.cinema_curvature, other.cinema_curvature),
+            screen_size: if t < 0.5 {
+                self.screen_size
+            } else {
+                other.screen_size
+            },
             subtitle_distance: l(self.subtitle_distance, other.subtitle_distance),
             subtitle_size: l(self.subtitle_size, other.subtitle_size),
             subtitle_height: l(self.subtitle_height, other.subtitle_height),

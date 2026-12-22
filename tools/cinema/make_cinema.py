@@ -1170,11 +1170,12 @@ def bake_into(image):
         nodes.active = node
 
 
-def bake(active, image, kind, samples, sources=(), reach=(0.03, 0.08)):
+def bake(active, image, kind, samples, sources=(), reach=(0.03, 0.08), margin=8):
     """Bakes `kind` (COMBINED light, LIGHT without the surfaces' own colour,
     SHINE, DIFFUSE colour or NORMAL) into `image`, from `sources` if any,
     looking `reach` (cage, ray; metres) for them. Only SHINE has glossy
-    reflections: they change with where you look from."""
+    reflections: they change with where you look from. `margin` texels round
+    each piece are filled, for the mip levels that blend past its edge."""
     bake_into(image)
     select([*sources, active], active)
     scene = bpy.context.scene
@@ -1183,7 +1184,7 @@ def bake(active, image, kind, samples, sources=(), reach=(0.03, 0.08)):
     settings.use_selected_to_active = bool(sources)
     settings.cage_extrusion = reach[0]
     settings.max_ray_distance = reach[1] if sources else 0.0
-    settings.margin = 8
+    settings.margin = margin
     settings.margin_type = "EXTEND"
     # The seat and the end standard share an image: keep what each baked.
     settings.use_clear = False
@@ -1199,7 +1200,7 @@ def bake(active, image, kind, samples, sources=(), reach=(0.03, 0.08)):
     print("Baked", kind.lower(), "of", active.name, flush=True)
 
 
-def baked(name, size, parts, samples, path, quality, reach=(0.03, 0.08)):
+def baked(name, size, parts, samples, path, quality, reach=(0.03, 0.08), margin=8):
     """Bakes the light on `parts`, (object, sources) pairs sharing one
     texture, and writes it to `path` denoised. Path tracing leaves grain
     that baking keeps; the surfaces' colour and direction, baked alongside,
@@ -1209,7 +1210,7 @@ def baked(name, size, parts, samples, path, quality, reach=(0.03, 0.08)):
         image = bpy.data.images.new(f"{name} {kind.lower()}", size, size, alpha=False,
                                     float_buffer=True)
         for obj, sources in parts:
-            bake(obj, image, kind, n, sources, reach)
+            bake(obj, image, kind, n, sources, reach, margin)
         passes.append(image)
     denoise(*passes, path, quality)
 

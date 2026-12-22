@@ -2458,6 +2458,7 @@ fn environment_picker(
             tr!("background-luxe"),
             CinemaRoom::Luxe.is_available(),
         ),
+        (Den, tr!("background-den"), CinemaRoom::Den.is_available()),
     ];
     let mut picked = None;
     ui.horizontal_wrapped(|ui| {
@@ -2495,13 +2496,17 @@ pub(super) fn global_background(ui: &mut egui::Ui, settings: &mut crate::setting
             row_default: crate::settings::DEFAULT_CINEMA_ROW,
             curvature: settings.cinema_curvature(),
             curvature_default: 0.0,
+            size: settings.screen_size(),
         };
-        let (row, curvature) = seat_sliders(ui, room, seat);
+        let (row, curvature, size) = seat_sliders(ui, room, seat);
         if let Some(row) = row {
             settings.set_cinema_row(row);
         }
         if let Some(curvature) = curvature {
             settings.set_cinema_curvature(curvature);
+        }
+        if let Some(size) = size {
+            settings.set_screen_size(size);
         }
         // The colour is still round the menus and the videos that aren't flat.
         ui.add_space(6.0);
@@ -2645,48 +2650,88 @@ pub(super) fn house_lights(ui: &mut egui::Ui, lights: &mut crate::settings::Hous
     });
 }
 
-/// Where a cinema seats you: its row and how much its screen curves, now
-/// and when reset.
+/// Where a cinema seats you: its row and how much its screen curves, and in
+/// a room whose screen comes in sizes the size, now and when reset.
 struct Seat {
     row: u8,
     row_default: u8,
     curvature: f32,
     curvature_default: f32,
+    size: u8,
+}
+
+/// A screen size's name: Small, Medium or Large of three.
+pub(crate) fn screen_size_name(size: u8, sizes: u8) -> &'static str {
+    match (size, sizes) {
+        (1, _) => tr!("screen-size-small"),
+        (s, n) if s >= n => tr!("screen-size-large"),
+        _ => tr!("screen-size-medium"),
+    }
 }
 
 /// The row of `room` to sit in and how much its screen curves; what was
 /// changed.
-fn seat_sliders(ui: &mut egui::Ui, room: CinemaRoom, seat: Seat) -> (Option<u8>, Option<f32>) {
+fn seat_sliders(
+    ui: &mut egui::Ui,
+    room: CinemaRoom,
+    seat: Seat,
+) -> (Option<u8>, Option<f32>, Option<u8>) {
     let rows = room.rows();
+    let sizes = room.sizes();
     let mut row = f32::from(seat.row.clamp(1, rows));
     let mut curvature = seat.curvature;
     let desc = tr!("adjust-row-desc", rows = rows);
-    let (mut new_row, mut new_curvature) = (None, None);
+    let (mut new_row, mut new_curvature, mut new_size) = (None, None, None);
+    // A room with one seat, a flat screen and one screen size has nothing
+    // to pick.
+    if rows < 2 && !room.curves() && sizes < 2 {
+        return (None, None, None);
+    }
     widgets::rows(ui, |r| {
-        if r.slider(
-            tr!("adjust-row"),
-            Some(&desc),
-            &mut row,
-            1.0..=f32::from(rows),
-            f32::from(seat.row_default.clamp(1, rows)),
-            "",
-            0,
-        ) {
+        if sizes > 1 {
+            r.row(
+                tr!("adjust-screen-size"),
+                Some(tr!("adjust-screen-size-desc")),
+                |ui| {
+                    // Laid out from the right: the largest first.
+                    let now = seat.size.clamp(1, sizes);
+                    for size in (1..=sizes).rev() {
+                        let name = screen_size_name(size, sizes);
+                        if widgets::chip(ui, name, size == now).clicked() {
+                            new_size = Some(size);
+                        }
+                    }
+                },
+            );
+        }
+        if rows > 1
+            && r.slider(
+                tr!("adjust-row"),
+                Some(&desc),
+                &mut row,
+                1.0..=f32::from(rows),
+                f32::from(seat.row_default.clamp(1, rows)),
+                "",
+                0,
+            )
+        {
             new_row = Some(row.round() as u8);
         }
-        if r.slider(
-            tr!("adjust-curvature"),
-            Some(tr!("adjust-cinema-curvature-desc")),
-            &mut curvature,
-            0.0..=1.0,
-            seat.curvature_default,
-            "",
-            2,
-        ) {
+        if room.curves()
+            && r.slider(
+                tr!("adjust-curvature"),
+                Some(tr!("adjust-cinema-curvature-desc")),
+                &mut curvature,
+                0.0..=1.0,
+                seat.curvature_default,
+                "",
+                2,
+            )
+        {
             new_curvature = Some(curvature);
         }
     });
-    (new_row, new_curvature)
+    (new_row, new_curvature, new_size)
 }
 
 /// A video's background: with `rooms`, a cinema room can be chosen too.
@@ -2720,13 +2765,17 @@ fn video_background(
                 .cinema_curvature
                 .unwrap_or_else(|| settings.cinema_curvature()),
             curvature_default: settings.cinema_curvature(),
+            size: view.screen_size.unwrap_or_else(|| settings.screen_size()),
         };
-        let (row, curvature) = seat_sliders(ui, room, seat);
+        let (row, curvature, size) = seat_sliders(ui, room, seat);
         if row.is_some() {
             view.cinema_row = row;
         }
         if curvature.is_some() {
             view.cinema_curvature = curvature;
+        }
+        if size.is_some() {
+            view.screen_size = size;
         }
         return;
     }

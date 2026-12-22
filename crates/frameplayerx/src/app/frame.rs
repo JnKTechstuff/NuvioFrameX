@@ -1388,17 +1388,19 @@ impl App {
                         house.dim_secs,
                     );
                     let curvature = room.curvature(p.cinema_curvature(&self.settings));
+                    let size = p.screen_size(&self.settings);
                     video.cinema = Some(CinemaParams {
                         room,
                         pose,
                         lights,
                         lights_down: house.playing,
                         curvature,
+                        size,
                     });
-                    video.screen_pose = pose * Mat4::from_translation(room.screen_centre());
+                    video.screen_pose = pose * Mat4::from_translation(room.screen_centre(size));
                     // Below the screen's middle as below a flat screen's, and
                     // never behind the screen.
-                    let to = room.screen_centre() - seat;
+                    let to = room.screen_centre(size) - seat;
                     let flat = Vec2::new(to.x, to.z).length();
                     subtitles = player * Mat4::from_rotation_x(to.y.atan2(flat));
                     s.subtitle_distance = s.subtitle_distance.min(flat);

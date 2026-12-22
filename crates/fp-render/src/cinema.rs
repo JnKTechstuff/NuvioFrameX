@@ -49,6 +49,8 @@ pub(crate) const PUSH_BYTES: u32 = size_of::<PushConstants>() as u32;
 /// A mesh's part of the geometry buffer and where its copies stand.
 struct Mesh {
     texture: usize,
+    /// The screen size whose panel this is: drawn only with it.
+    screen: Option<u8>,
     culled: bool,
     near: f32,
     far: f32,
@@ -136,6 +138,7 @@ impl Cinema {
             copies += mesh.placements.len();
             self.meshes.push(Mesh {
                 texture: mesh.texture,
+                screen: mesh.screen,
                 culled: mesh.culled,
                 near: mesh.near,
                 far: mesh.far,
@@ -265,9 +268,10 @@ impl Cinema {
 
     /// Chooses frame slot `slot`'s copies: each at the detail for its
     /// distance from `eyes`, the point between the eyes in room metres, and
-    /// of a culled mesh only those in view, nearest first. `room_to_clip`
-    /// takes room metres to each eye's clip space.
-    pub fn place(&mut self, slot: usize, room_to_clip: [Mat4; 2], eyes: Vec3) {
+    /// of a culled mesh only those in view, nearest first; of the screen's
+    /// panels only the one at `size`. `room_to_clip` takes room metres to
+    /// each eye's clip space.
+    pub fn place(&mut self, slot: usize, room_to_clip: [Mat4; 2], eyes: Vec3, size: u8) {
         let planes = room_to_clip.map(|m| {
             let (x, y, w) = (m.row(0), m.row(1), m.row(3));
             [w + x, w - x, w + y, w - y].map(|p: Vec4| p / p.truncate().length().max(1e-6))
@@ -282,6 +286,10 @@ impl Cinema {
         self.runs.clear();
         for mesh in &self.meshes {
             let first = drawn.len();
+            if mesh.screen.is_some_and(|s| s != size) {
+                self.runs.push((first as u32, 0));
+                continue;
+            }
             drawn.extend(mesh.placements.iter().filter_map(|&p| {
                 let at = Vec3::from_array(p.at);
                 let distance = at.distance(eyes);
@@ -365,7 +373,10 @@ impl Cinema {
     /// Draws the copies [`Self::place`] chose.
     pub fn draw(&self, gpu: &Gpu, cmd: vk::CommandBuffer, view_proj: Mat4, cinema: CinemaParams) {
         let geometry = self.geometry.as_ref().expect("uploaded cinema mesh");
-        let (centre, size) = (cinema.room.screen_centre(), cinema.room.screen_size());
+        let (centre, size) = (
+            cinema.room.screen_centre(cinema.size),
+            cinema.room.screen_size(cinema.size),
+        );
         let push = PushConstants {
             view_proj_model: (view_proj * cinema.pose).to_cols_array(),
             lights: cinema.lights.clamp(0.0, 1.0),

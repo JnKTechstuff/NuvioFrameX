@@ -362,8 +362,9 @@ impl App {
             Cmd::Zoom(d) => {
                 if let Some(p) = &mut self.playback {
                     let room = p.cinema_room(&self.settings, input.passthrough_available);
-                    // In a cinema, zooming in moves you a row forward: at
-                    // once, then again for each ROW_PULL held.
+                    // In a cinema, zooming in moves you a row forward, and
+                    // in a room of one seat makes its screen a size larger:
+                    // at once, then again for each ROW_PULL held.
                     if let Some(room) = room {
                         let pull = &mut self.cinema;
                         if input.time - pull.pulled_at > 0.2 {
@@ -372,7 +373,23 @@ impl App {
                             pull.row_pull += d;
                         }
                         pull.pulled_at = input.time;
-                        if pull.row_pull.abs() >= frame::ROW_PULL {
+                        if pull.row_pull.abs() >= frame::ROW_PULL && room.rows() < 2 {
+                            pull.row_pull -= frame::ROW_PULL.copysign(pull.row_pull);
+                            let sizes = room.sizes();
+                            let now = p.screen_size(&self.settings).clamp(1, sizes);
+                            let size = if d > 0.0 {
+                                (now + 1).min(sizes)
+                            } else {
+                                now.saturating_sub(1).max(1)
+                            };
+                            // At the smallest or largest there is nowhere to go.
+                            if size != now {
+                                p.settings.screen_size = Some(size);
+                                p.settings_dirty = true;
+                                let name = ui::player::screen_size_name(size, sizes);
+                                self.ui.toast(tr!("toast-screen-size", size = name));
+                            }
+                        } else if pull.row_pull.abs() >= frame::ROW_PULL {
                             pull.row_pull -= frame::ROW_PULL.copysign(pull.row_pull);
                             let rows = room.rows();
                             let now = p.cinema_row(&self.settings).min(rows);
@@ -441,6 +458,7 @@ impl App {
                         p.settings.screen_distance = d.screen_distance;
                         p.settings.screen_height = d.screen_height;
                         p.settings.cinema_row = None;
+                        p.settings.screen_size = None;
                     }
                     p.settings_dirty = true;
                     self.ui.toast(tr!("toast-view-reset"));
