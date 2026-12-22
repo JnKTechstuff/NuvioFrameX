@@ -60,6 +60,14 @@ fetch() {
   fi
 }
 
+# have CLIP...: whether these clips are made, so that their source isn't needed.
+have() {
+  local clip
+  for clip in "$@"; do
+    [ -s "$clips/$clip" ] || return 1
+  done
+}
+
 # encode NAME ARGS...: a clip without sound, made once.
 encode() {
   local dst="$clips/$1"
@@ -72,8 +80,8 @@ encode() {
 
 # panorama NAME HDRI: 10 seconds of a still 8K 360° picture.
 panorama() {
-  fetch "$2.jpg" "https://dl.polyhaven.org/file/ph-assets/HDRIs/extra/Tonemapped%20JPG/$2.jpg"
-  if [ ! -s "$clips/$1" ]; then
+  if ! have "$1"; then
+    fetch "$2.jpg" "https://dl.polyhaven.org/file/ph-assets/HDRIs/extra/Tonemapped%20JPG/$2.jpg"
     echo "Encoding $1..."
     "$FFMPEG" -y -loglevel error -loop 1 -framerate 10 -i "$(ff_path "$raw/$2.jpg")" -t 10 \
       -c:v libx265 -pix_fmt yuv420p -preset ultrafast -crf 14 "$(ff_path "$clips/$1")"
@@ -82,12 +90,13 @@ panorama() {
 
 wikimedia=https://upload.wikimedia.org/wikipedia/commons
 bunny=http://distribution.bbb3d.renderfarming.net/video/mp4/bbb_sunflower_1080p_30fps_stereo_abl.mp4
-fetch sintel_trailer.ogv "$wikimedia/0/06/Sintel_trailer-1080p.ogv"
-fetch spring.webm "$wikimedia/a/a5/Spring_-_Blender_Open_Movie.webm"
-# Large, and not needed again once their clips are made.
-[ -s "$clips/Tears of Steel.mp4" ] ||
+have Sintel.mp4 sintel-bars.mp4 ||
+  fetch sintel_trailer.ogv "$wikimedia/0/06/Sintel_trailer-1080p.ogv"
+have Spring.mp4 spring-forest.mp4 ||
+  fetch spring.webm "$wikimedia/a/a5/Spring_-_Blender_Open_Movie.webm"
+have "Tears of Steel.mp4" ||
   fetch tos.webm "$wikimedia/c/cb/Tears_of_Steel_1080p.webm"
-[ -s "$clips/Cosmos Laundromat.mp4" ] ||
+have "Cosmos Laundromat.mp4" ||
   fetch cosmos.webm "$wikimedia/3/36/Cosmos_Laundromat_-_First_Cycle_-_Official_Blender_Foundation_release.webm"
 
 encode "Big Buck Bunny_TB.mp4" -ss 88 -i "$bunny" -t 10
