@@ -478,12 +478,6 @@ impl App {
         let mut buzz = Vec::new();
         let head_hit = self.route_input(&input, anchor, head, mouse_frame, &km_events, &mut buzz);
         self.panels[KEYBOARD].visible = self.keyboard_target().is_some();
-        // Faint until the dot is on it.
-        self.panels[WAKE].opacity = if head_hit.is_some_and(|(i, _)| i == WAKE) {
-            1.0
-        } else {
-            0.4
-        };
         // Where the compositor draws the rays, it draws the hands' dot too.
         let dot_apart = input.layers && self.pointer.rays_shown && self.pointer.hands_point();
         for p in pointable(&mut self.panels, &mut self.perf, &mut self.scroll_strips) {
@@ -887,14 +881,12 @@ impl App {
         // Pushed back or pulled in, it stays as far below where you look.
         let bar_drop = (bar_up - 0.32) * bar_k;
         self.panels[BAR].pose = place(bar_anchor, 0.0, BAR_DISTANCE * bar_k, bar_drop, 22.0);
-        // Above the picture, clear of what you watch: a default screen's top
-        // edge is about 23° up. It goes up with a raised screen, which would
-        // otherwise cover it.
+        // It goes down with a lowered screen, which would otherwise cover it.
         self.panels[WAKE].pose = place_around(
             self.player_turned(anchor, [0.0; 2], true),
             0.0,
-            30.0,
-            1.05,
+            -WAKE_DOWN_DEG,
+            WAKE_DISTANCE,
             0.0,
         );
         // Each scroll strip's left edge meets its panel's body, which stops
@@ -2056,6 +2048,22 @@ mod tests {
             back_to_front(&[0, 9], vec![(0, 1.47), (9, 1.5), (5, 1.0)]),
             [0, 9, 5]
         );
+    }
+
+    #[test]
+    fn the_dot_shows_wherever_show_controls_does() {
+        let mut wake = growing_panel(WAKE_PX, WAKE_PX[0] as f32 * BAR_M_PER_PX, 1.25);
+        wake.set_scale(*UI_SCALES.start());
+        wake.pose = Mat4::from_translation(Vec3::new(0.0, 0.0, -WAKE_DISTANCE));
+        wake.visible = true;
+        for way in 0..16 {
+            let way = Quat::from_rotation_z(way as f32 * std::f32::consts::TAU / 16.0);
+            let tilt = Quat::from_rotation_x((WAKE_REVEAL_DEG - 0.1).to_radians());
+            let head = (Vec3::ZERO, way * tilt);
+            assert!(looks_near(head, &wake, WAKE_REVEAL_DEG));
+            let hit = Pointer::default().route_head(&mut [&mut wake], head, true);
+            assert!(hit.is_some(), "{way:?}");
+        }
     }
 
     #[test]

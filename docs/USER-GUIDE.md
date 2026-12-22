@@ -1747,8 +1747,9 @@ press the same button again, look off it and back.
 What doesn't fit scrolls with keys just outside a panel's right edge: up and
 down beside a page, and back and on level with each row of pictures, each
 moving it by most of what shows. While a video plays the control bar hides as
-usual: look up above the picture and **Show controls** appears there; rest the
-dot on it to bring the bar back. It stays out of sight while you watch.
+usual: look down to where it was and **Show controls** appears there, with the
+dot; rest the dot on it to bring the bar back. Both stay out of sight while you
+watch.
 
 The screen and the menus stay where they are, since you couldn't point at
 them if they followed your head: **Screen follows you** is off, and on the

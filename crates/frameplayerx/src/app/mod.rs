@@ -117,12 +117,21 @@ const ADJUST: usize = 2;
 const KEYBOARD: usize = 3;
 /// The audio and subtitles picker, above the control bar.
 const TRACKS: usize = 4;
-/// Show controls, above the picture while the control bar is hidden: with
+/// Show controls, below the picture while the control bar is hidden: with
 /// hands-free navigation there is no trigger to bring the bar back.
 const WAKE: usize = 5;
+/// How far down it is: about where the bar starts, and clear of what you
+/// watch, as a default screen's bottom edge is about 23° down and a cinema's
+/// screen may stand well above you.
+const WAKE_DOWN_DEG: f32 = 36.0;
+/// Metres away.
+const WAKE_DISTANCE: f32 = 1.05;
 /// Show controls shows only while the head points this close to it, so it is
 /// out of sight while you watch.
-const WAKE_REVEAL_DEG: f32 = 12.0;
+const WAKE_REVEAL_DEG: f32 = 10.0;
+/// Its panel, mostly clear, reaches as far as that at the smallest interface
+/// size too: wherever the key shows, so does the dot to bring onto it.
+const WAKE_PX: [u32; 2] = [560, 560];
 /// A toast over the video, above where the control bar sits. Nothing to point
 /// at, so the rays pass through it and don't show for it.
 const TOAST: usize = 6;
@@ -473,7 +482,7 @@ impl App {
             // As fine as the bar it sits on, and growing with it.
             growing_panel(PICKER_PX, PICKER_PX[0] as f32 * BAR_M_PER_PX, 1.25),
             // As fine as the bar it stands in for.
-            growing_panel([400, 100], 400.0 * BAR_M_PER_PX, 1.25),
+            growing_panel(WAKE_PX, WAKE_PX[0] as f32 * BAR_M_PER_PX, 1.25),
             growing_panel([1100, 90], 1100.0 * BAR_M_PER_PX, 1.25),
             clock_panel(),
             growing_panel([760, 240], 760.0 * BAR_M_PER_PX, 1.25),

@@ -393,13 +393,20 @@ fn title_row(
     });
 }
 
+/// The Show controls key, points.
+const WAKE_KEY: Vec2 = Vec2::new(320.0, 80.0);
+
 /// Show controls, where the hidden control bar was: with hands-free
-/// navigation there's no trigger to bring it back. All of it is the key, so
-/// the head finds it easily.
+/// navigation there's no trigger to bring it back. The panel round the key is
+/// clear, there for the dot to show on while the head brings it to the key.
 pub fn wake_panel(ctx: &egui::Context, v: &mut View) {
-    let frame = egui::Frame::NONE.outer_margin(widgets::SHADOW_ROOM);
+    let frame = egui::Frame::NONE;
     egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
-        let (_, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click());
+        let key = egui::Rect::from_center_size(ui.max_rect().center(), WAKE_KEY);
+        let resp = ui.interact(key, ui.id().with("show-controls"), Sense::click());
+        // Faint until the dot is on it.
+        let on = ui.ctx().animate_bool(resp.id.with("on"), resp.hovered());
+        ui.set_opacity(egui::lerp(0.4..=1.0, on));
         let (face, fg) = widgets::key_face(ui, &resp, 24.0, false);
         ui.painter().text(
             face.center(),

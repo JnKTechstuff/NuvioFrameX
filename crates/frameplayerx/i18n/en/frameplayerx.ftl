@@ -465,7 +465,7 @@ player-last-video = Last video in this list
 player-close = Close
 # A tooltip: hides the controls.
 player-hide = Hide
-# A key above the picture, shown when you look up to it, that brings
+# A key below the picture, shown when you look down to it, that brings
 # back the hidden controls with hands-free navigation.
 player-show-controls = Show controls
 # A tooltip: shows your room round the video.
