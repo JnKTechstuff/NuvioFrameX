@@ -761,7 +761,8 @@ room without rows, metres; its one seat is where you start, and the meshes
 in `yours` go with you from there. The park has them: your blanket, and the
 grass round it. A vertex's last byte is how much of its light goes out
 altogether with the house lights: a lantern's in the park, and in the den the
-TV unit's own lamps and part of what else shows beside the picture. `dimmed`
+ceiling lights', the TV unit's own lamps' and part of what else shows beside
+the picture. `dimmed`
 is how much of the room's light stays with the house lights down, 0.042
 unless given. `near` is how near your eyes the room is cut off, 0.05 m unless
 given: 0.2 in the den and the park lets the player tell apart in depth things

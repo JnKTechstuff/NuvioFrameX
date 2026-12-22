@@ -144,7 +144,8 @@ def build_materials():
         "Pages": mc.material("Pages", (0.78, 0.75, 0.68), 0.9),
         "Print mat": mc.material("Print mat", (0.82, 0.81, 0.78), 0.9),
         "Print photo": photo_material(),
-        "Lens": mc.material("Lens", (0.5, 0.5, 0.48), 0.4),
+        "Downlight lens": mc.material("Downlight lens", (1, 1, 1), 1.0, emission=(1.0, 0.8, 0.6),
+                                      strength=6.0),
         "Steel": mc.material("Steel", (0.16, 0.16, 0.17), 0.45),
         "Speaker cloth": mc.material("Speaker cloth", (0.045, 0.045, 0.05), 0.95),
         "Opal": mc.material("Opal", (0.8, 0.74, 0.62), 0.6, emission=warm, strength=0.9),
@@ -250,9 +251,11 @@ def wall_with_holes(name, axis, at, span, holes, mat, collection, facing):
 def build_shell(mats, c):
     floor = plane("Floor", [(-HALF_W, BACK_Y, 0), (HALF_W, BACK_Y, 0), (HALF_W, FRONT_Y, 0),
                             (-HALF_W, FRONT_Y, 0)], mats["Floor"], c)
-    # Before the TV unit, whose light falls there.
+    # Fine enough for the light that goes out with the room's: the ceiling
+    # lights' and, before the TV unit, that unit's own.
     cut(floor, 0, *np.arange(-2.4, 2.5, 0.3))
-    cut(floor, 1, *(FRONT_Y - back for back in (1.7, 1.2, 0.9, 0.7, 0.6, 0.5)))
+    cut(floor, 1, *np.arange(BACK_Y + 0.3, 1.2, 0.3),
+        *(FRONT_Y - back for back in (1.7, 1.2, 0.9, 0.7, 0.6, 0.5)))
     plane("Ceiling", [(-HALF_W, BACK_Y, CEILING), (-HALF_W, FRONT_Y, CEILING),
                       (HALF_W, FRONT_Y, CEILING), (HALF_W, BACK_Y, CEILING)], mats["Ceiling"], c)
     # The window wall, open from WINDOW_Y0 to WINDOW_Y1.
@@ -500,6 +503,19 @@ def point_light(name, at, power, radius, colour=(1.0, 0.78, 0.56)):
     data = bpy.data.lights.new(name, "POINT")
     data.energy = power
     data.color = colour
+    data.shadow_soft_size = radius
+    obj = mc.link(bpy.data.objects.new(name, data))
+    obj.location = at
+    LIGHTS.append(obj)
+    return obj
+
+
+def spot_light(name, at, power, angle, radius, colour=(1.0, 0.78, 0.56)):
+    """A light shining straight down in a cone `angle` degrees wide."""
+    data = bpy.data.lights.new(name, "SPOT")
+    data.energy = power
+    data.color = colour
+    data.spot_size, data.spot_blend = math.radians(angle), 0.8
     data.shadow_soft_size = radius
     obj = mc.link(bpy.data.objects.new(name, data))
     obj.location = at
@@ -976,14 +992,16 @@ def console(mats, x, y, width, c):
 
 
 def downlights(mats, c):
-    """Recessed ceiling lights, off: dark rims round frosted lenses."""
+    """Recessed ceiling lights, on only with the room's: dark rims round
+    bright lenses, each throwing a soft pool of light down."""
     parts = []
     for x in (-1.6, 0.0, 1.6):
         for y in (-1.9, 1.4):
             parts.append(mc.cylinder("Downlight rim", (x, y, CEILING - 0.004), 0.055, 0.008,
                                      mats["Black metal"], 24, c))
             parts.append(mc.cylinder("Downlight lens", (x, y, CEILING - 0.009), 0.04, 0.004,
-                                     mats["Lens"], 24, c))
+                                     mats["Downlight lens"], 24, c))
+            spot_light("Downlight", Vector((x, y, CEILING - 0.02)), 140.0, 80, 0.03)
     return mc.join(parts, "Downlights")
 
 
@@ -1368,6 +1386,8 @@ def build_furniture(mats, c):
         add(place(hung_photo(name, trim), (HALF_W - 0.02, y), -90, bottom=1.05))
     rug = mc.box("Rug", (-1.55, -0.6, 0.0), (1.55, 1.75, 0.012), mats["Rug"], bevel=0.004,
                  segments=1, collection=c)
+    cut(rug, 0, *np.arange(-1.2, 1.3, 0.3))
+    cut(rug, 1, *np.arange(-0.3, 1.6, 0.3))
     add(rug)
     lamp, shade = floor_lamp(mats, 1.62, SOFA_FRONT - 0.85, c)
     add(lamp)
@@ -1478,12 +1498,11 @@ def preview(out, frame, wanted, samples):
 
 # Stays lit with the room's lights down: the city outside.
 GLOW = {"City"}
-# The TV unit's own lamps and what glows of them. With the lights down they go
-# out: right under the picture, even what is left of the others' light would
-# draw the eye. Past UNIT_REACH, metres, their light is nothing.
-UNIT_LAMPS = ("Unit light", "Mushroom lamp")
-UNIT_GLOWS = ("Unit LED", "Opal")
-UNIT_REACH = 1.8
+# The lamps that go out altogether with the lights down, and what glows of
+# them: the ceiling lights, and the TV unit's own, as right under the picture
+# even what is left of the others' light would draw the eye.
+OUT_LAMPS = ("Downlight", "Unit light", "Mushroom lamp")
+OUT_GLOWS = ("Downlight lens", "Unit LED", "Opal")
 # How much of the others' light stays on the unit and beside it, next to the
 # picture: all of it again from the second distance to the wall, metres.
 BY_THE_PICTURE, BY_THE_WALL = 0.4, (0.55, 1.2)
@@ -1585,28 +1604,28 @@ def city_uvs(obj):
                    1.0 - CITY_SHARE + 0.005 + (e - lo_e) / (hi_e - lo_e) * (CITY_SHARE - 0.01))
 
 
-def unit_lamps(on):
-    """Lights the TV unit's lamps or puts them out."""
+def out_lamps(on):
+    """Lights OUT_LAMPS or puts them out."""
     for light in LIGHTS:
-        if light.name.split(".")[0] in UNIT_LAMPS:
+        if light.name.split(".")[0] in OUT_LAMPS:
             light.hide_render = not on
-    for name in UNIT_GLOWS:
+    for name in OUT_GLOWS:
         glow = mc.nodes_of(bpy.data.materials[name])[2].inputs["Emission Strength"]
         if not on:
             bpy.data.materials[name]["lit"] = glow.default_value
         glow.default_value = bpy.data.materials[name]["lit"] if on else 0.0
 
 
-def unit_share(obj, lit, dark):
+def out_share(obj, lit, dark):
     """For each corner of `obj`'s faces, how much of its light goes out with
-    the room's, of 255: all of the TV unit's own, from the textures `lit` and
-    `dark` baked with and without its lamps, and by the picture some of the
-    rest. `dark` is needed no more."""
+    the room's, of 255: all of OUT_LAMPS', from the textures `lit` and `dark`
+    baked with and without them, and by the picture some of the rest. `dark`
+    is needed no more."""
     share = mc.lamp_share(obj, mc.light_shown(mc.picture(lit)), mc.light_shown(mc.picture(dark)))
     dark.unlink()
     back = [FRONT_Y - (obj.matrix_world @ v.co).y for v in obj.data.vertices]
     back = np.array([back[loop.vertex_index] for loop in obj.data.loops])
-    kept = 1.0 - np.where(back < UNIT_REACH, share, 0) / 255
+    kept = 1.0 - share / 255
     kept *= np.interp(back, BY_THE_WALL, (BY_THE_PICTURE, 1.0))
     return np.round((1.0 - kept) * 255).astype(int)
 
@@ -1620,7 +1639,7 @@ def export(out, samples, check_dir=None):
     scene.world = bpy.data.worlds.new("Night")
     scene.world.color = (0.0, 0.0, 0.0)
     mc.origin = lambda: EYE.copy()
-    mc.GLOW, mc.OUT, mc.WHITE, mc.BENDS = GLOW, set(), set(), set()
+    mc.GLOW, mc.OUT, mc.WHITE, mc.BENDS = GLOW, {"Downlight lens"}, set(), set()
     mc.DETAIL = DETAIL
     room = bpy.data.collections["Room"]
     city = bpy.data.objects["City"]
@@ -1671,24 +1690,26 @@ def export(out, samples, check_dir=None):
     for o in screens:
         o.hide_render = True
     mc.baked("Shell", 4096, [(shell, ())], samples, out / "cinema-hall.jpg", 95)
-    unit_lamps(False)
+    out_lamps(False)
     mc.baked("Shell dark", mc.SHARE, [(shell, ())], 64, out / "shell-dark.jpg", 95, margin=2)
     for o in screens:
         o.hide_render = False
     mc.baked("Props dark", mc.SHARE, [(props, ())], 64, out / "props-dark.jpg", 95, margin=2)
-    unit_lamps(True)
+    mc.baked("Sofa dark", mc.SHARE, [(sofa, ())], 64, out / "sofa-dark.jpg", 95, margin=2)
+    out_lamps(True)
     mc.baked("Props", 4096, [(props, ()), *((o, ()) for o in screens)], samples,
              out / "props.jpg", 95)
     # Seen close: wide filled margins, so shrinking the texture with
     # distance never blends the empty space between pieces into a seam.
     mc.baked("Sofa", 4096, [(sofa, ())], samples, out / "near.jpg", 95, margin=32)
-    shell_gone = unit_share(shell, out / "cinema-hall.jpg", out / "shell-dark.jpg")
-    props_gone = unit_share(props, out / "props.jpg", out / "props-dark.jpg")
+    shell_gone = out_share(shell, out / "cinema-hall.jpg", out / "shell-dark.jpg")
+    props_gone = out_share(props, out / "props.jpg", out / "props-dark.jpg")
+    sofa_gone = out_share(sofa, out / "near.jpg", out / "sofa-dark.jpg")
     records = [
         mc.mesh_record(shell, 0, 0, 0.0, 1e9, [tuple(EYE)], True, shell_gone),
         mc.mesh_record(props, 1, 0, 0.0, 1e9, [tuple(EYE)], True, props_gone),
         *(mc.mesh_record(o, 1, 0, 0.0, 1e9, [tuple(EYE)], True) for o in screens),
-        mc.mesh_record(sofa, 2, 0, 0.0, 1e9, [tuple(EYE)], True),
+        mc.mesh_record(sofa, 2, 0, 0.0, 1e9, [tuple(EYE)], True, sofa_gone),
     ]
     # The player's textures: cinema-hall.jpg, props.jpg, near.jpg, then
     # detail.png.
