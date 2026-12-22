@@ -1422,6 +1422,7 @@ pub fn room_for(environment: BackgroundEnvironment) -> Option<fp_render::CinemaR
         BackgroundEnvironment::Classic => fp_render::CinemaRoom::Classic,
         BackgroundEnvironment::Luxe => fp_render::CinemaRoom::Luxe,
         BackgroundEnvironment::Den => fp_render::CinemaRoom::Den,
+        BackgroundEnvironment::Park => fp_render::CinemaRoom::Park,
         BackgroundEnvironment::Colour
         | BackgroundEnvironment::Aurora
         | BackgroundEnvironment::UseGlobal => return None,
@@ -1603,6 +1604,14 @@ impl Playback {
         self.current_settings()
             .screen_size
             .unwrap_or_else(|| settings.screen_size())
+    }
+
+    /// How far from the screen this video is watched in a room without rows,
+    /// its own distance or the global one; `None` where the room has you.
+    pub fn seat_distance(&self, settings: &Settings) -> Option<f32> {
+        self.current_settings()
+            .seat_distance
+            .or_else(|| settings.seat_distance())
     }
 
     /// How much the cinema's screen curves for this video, its own or the

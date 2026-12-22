@@ -393,13 +393,20 @@ fn title_row(
     });
 }
 
+/// The Show controls key, points.
+const WAKE_KEY: Vec2 = Vec2::new(320.0, 80.0);
+
 /// Show controls, where the hidden control bar was: with hands-free
-/// navigation there's no trigger to bring it back. All of it is the key, so
-/// the head finds it easily.
+/// navigation there's no trigger to bring it back. The panel round the key is
+/// clear, there for the dot to show on while the head brings it to the key.
 pub fn wake_panel(ctx: &egui::Context, v: &mut View) {
-    let frame = egui::Frame::NONE.outer_margin(widgets::SHADOW_ROOM);
+    let frame = egui::Frame::NONE;
     egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
-        let (_, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click());
+        let key = egui::Rect::from_center_size(ui.max_rect().center(), WAKE_KEY);
+        let resp = ui.interact(key, ui.id().with("show-controls"), Sense::click());
+        // Faint until the dot is on it.
+        let on = ui.ctx().animate_bool(resp.id.with("on"), resp.hovered());
+        ui.set_opacity(egui::lerp(0.4..=1.0, on));
         let (face, fg) = widgets::key_face(ui, &resp, 24.0, false);
         ui.painter().text(
             face.center(),
@@ -2459,6 +2466,11 @@ fn environment_picker(
             CinemaRoom::Luxe.is_available(),
         ),
         (Den, tr!("background-den"), CinemaRoom::Den.is_available()),
+        (
+            Park,
+            tr!("background-park"),
+            CinemaRoom::Park.is_available(),
+        ),
     ];
     let mut picked = None;
     ui.horizontal_wrapped(|ui| {
@@ -2497,16 +2509,21 @@ pub(super) fn global_background(ui: &mut egui::Ui, settings: &mut crate::setting
             curvature: settings.cinema_curvature(),
             curvature_default: 0.0,
             size: settings.screen_size(),
+            distance: settings.seat_distance(),
+            distance_default: None,
         };
-        let (row, curvature, size) = seat_sliders(ui, room, seat);
-        if let Some(row) = row {
+        let pick = seat_sliders(ui, room, seat);
+        if let Some(row) = pick.row {
             settings.set_cinema_row(row);
         }
-        if let Some(curvature) = curvature {
+        if let Some(curvature) = pick.curvature {
             settings.set_cinema_curvature(curvature);
         }
-        if let Some(size) = size {
+        if let Some(size) = pick.size {
             settings.set_screen_size(size);
+        }
+        if let Some(metres) = pick.distance {
+            settings.set_seat_distance(metres);
         }
         // The colour is still round the menus and the videos that aren't flat.
         ui.add_space(6.0);
@@ -2658,6 +2675,18 @@ struct Seat {
     curvature: f32,
     curvature_default: f32,
     size: u8,
+    /// Metres from the screen, `None` where the room has you.
+    distance: Option<f32>,
+    distance_default: Option<f32>,
+}
+
+/// What was changed of a [`Seat`].
+#[derive(Default)]
+struct SeatPick {
+    row: Option<u8>,
+    curvature: Option<f32>,
+    size: Option<u8>,
+    distance: Option<f32>,
 }
 
 /// A screen size's name: Small, Medium or Large of three.
@@ -2669,23 +2698,20 @@ pub(crate) fn screen_size_name(size: u8, sizes: u8) -> &'static str {
     }
 }
 
-/// The row of `room` to sit in and how much its screen curves; what was
-/// changed.
-fn seat_sliders(
-    ui: &mut egui::Ui,
-    room: CinemaRoom,
-    seat: Seat,
-) -> (Option<u8>, Option<f32>, Option<u8>) {
+/// The row of `room` to sit in or how far from its screen, how large that is
+/// and how much it curves: what the room offers of those.
+fn seat_sliders(ui: &mut egui::Ui, room: CinemaRoom, seat: Seat) -> SeatPick {
     let rows = room.rows();
     let sizes = room.sizes();
     let mut row = f32::from(seat.row.clamp(1, rows));
     let mut curvature = seat.curvature;
     let desc = tr!("adjust-row-desc", rows = rows);
-    let (mut new_row, mut new_curvature, mut new_size) = (None, None, None);
+    let mut pick = SeatPick::default();
+    let mut distance = room.distance(seat.distance);
     // A room with one seat, a flat screen and one screen size has nothing
     // to pick.
-    if rows < 2 && !room.curves() && sizes < 2 {
-        return (None, None, None);
+    if rows < 2 && !room.curves() && sizes < 2 && room.distances().is_none() {
+        return pick;
     }
     widgets::rows(ui, |r| {
         if sizes > 1 {
@@ -2698,7 +2724,7 @@ fn seat_sliders(
                     for size in (1..=sizes).rev() {
                         let name = screen_size_name(size, sizes);
                         if widgets::chip(ui, name, size == now).clicked() {
-                            new_size = Some(size);
+                            pick.size = Some(size);
                         }
                     }
                 },
@@ -2715,7 +2741,20 @@ fn seat_sliders(
                 0,
             )
         {
-            new_row = Some(row.round() as u8);
+            pick.row = Some(row.round() as u8);
+        }
+        if let Some(all) = room.distances()
+            && r.slider(
+                tr!("adjust-distance"),
+                Some(tr!("adjust-seat-distance-desc")),
+                &mut distance,
+                all,
+                room.distance(seat.distance_default),
+                " m",
+                0,
+            )
+        {
+            pick.distance = Some(distance.round());
         }
         if room.curves()
             && r.slider(
@@ -2728,10 +2767,10 @@ fn seat_sliders(
                 2,
             )
         {
-            new_curvature = Some(curvature);
+            pick.curvature = Some(curvature);
         }
     });
-    (new_row, new_curvature, new_size)
+    pick
 }
 
 /// A video's background: with `rooms`, a cinema room can be chosen too.
@@ -2766,17 +2805,14 @@ fn video_background(
                 .unwrap_or_else(|| settings.cinema_curvature()),
             curvature_default: settings.cinema_curvature(),
             size: view.screen_size.unwrap_or_else(|| settings.screen_size()),
+            distance: view.seat_distance.or_else(|| settings.seat_distance()),
+            distance_default: settings.seat_distance(),
         };
-        let (row, curvature, size) = seat_sliders(ui, room, seat);
-        if row.is_some() {
-            view.cinema_row = row;
-        }
-        if curvature.is_some() {
-            view.cinema_curvature = curvature;
-        }
-        if size.is_some() {
-            view.screen_size = size;
-        }
+        let pick = seat_sliders(ui, room, seat);
+        view.cinema_row = pick.row.or(view.cinema_row);
+        view.cinema_curvature = pick.curvature.or(view.cinema_curvature);
+        view.screen_size = pick.size.or(view.screen_size);
+        view.seat_distance = pick.distance.or(view.seat_distance);
         return;
     }
     // While it follows the global colour that one shows, and changing it

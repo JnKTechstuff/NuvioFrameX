@@ -44,10 +44,10 @@ CEILING = 2.8
 # The window wall (left): glass from WINDOW_Y0 to WINDOW_Y1, floor to ceiling.
 WINDOW_Y0, WINDOW_Y1 = -1.4, 2.3
 # The screen: a 16:9 panel on the front wall in three sizes, Small, Medium
-# and Large, each (width, bottom edge's height); its middle a little above
-# the eyes on the sofa. Large is as big as fits under the ceiling and inside
-# the slats; Medium is the one shown at first.
-SCREENS = [(2.4, 0.70), (3.0, 0.68), (3.6, 0.64)]
+# and Large, each (width, bottom edge's height), as low as the unit under it
+# lets it be: its middle is a little above the eyes on the sofa. Large is as
+# big as fits inside the slats; Medium is the one shown at first.
+SCREENS = [(2.4, 0.56), (3.0, 0.50), (3.6, 0.44)]
 MEDIUM = 1
 SCREEN_W, SCREEN_BOTTOM = SCREENS[MEDIUM]
 SCREEN_H = SCREEN_W * 9 / 16
@@ -130,6 +130,7 @@ def build_materials():
         "Wire": mc.material("Wire", (0.6, 0.6, 0.62), 0.35),
         "Shelf LED": mc.material("Shelf LED", (1, 1, 1), 1.0, emission=(1.0, 0.8, 0.6),
                                  strength=6.0),
+        "Unit LED": mc.material("Unit LED", (1, 1, 1), 1.0, emission=(1.0, 0.8, 0.6), strength=6.0),
         "Black metal": mc.material("Black metal", (0.02, 0.02, 0.02), 0.35, 0.8),
         "Frame": mc.material("Frame", (0.025, 0.025, 0.027), 0.4, 0.6),
         "Screen": mc.material("Screen", (0.004, 0.004, 0.005), 0.15),
@@ -143,7 +144,14 @@ def build_materials():
         "Pages": mc.material("Pages", (0.78, 0.75, 0.68), 0.9),
         "Print mat": mc.material("Print mat", (0.82, 0.81, 0.78), 0.9),
         "Print photo": photo_material(),
-        "Lens": mc.material("Lens", (0.5, 0.5, 0.48), 0.4),
+        "Downlight lens": mc.material("Downlight lens", (1, 1, 1), 1.0, emission=(1.0, 0.8, 0.6),
+                                      strength=6.0),
+        "Steel": mc.material("Steel", (0.16, 0.16, 0.17), 0.45),
+        "Speaker cloth": mc.material("Speaker cloth", (0.045, 0.045, 0.05), 0.95),
+        "Opal": mc.material("Opal", (0.8, 0.74, 0.62), 0.6, emission=warm, strength=0.9),
+        "Vinyl": mc.material("Vinyl", (0.012, 0.012, 0.013), 0.3),
+        "Label": mc.material("Label", (0.55, 0.2, 0.1), 0.7),
+        "Console white": mc.material("Console white", (0.7, 0.7, 0.71), 0.4),
     }
 
 
@@ -241,8 +249,13 @@ def wall_with_holes(name, axis, at, span, holes, mat, collection, facing):
 
 
 def build_shell(mats, c):
-    plane("Floor", [(-HALF_W, BACK_Y, 0), (HALF_W, BACK_Y, 0), (HALF_W, FRONT_Y, 0),
-                    (-HALF_W, FRONT_Y, 0)], mats["Floor"], c)
+    floor = plane("Floor", [(-HALF_W, BACK_Y, 0), (HALF_W, BACK_Y, 0), (HALF_W, FRONT_Y, 0),
+                            (-HALF_W, FRONT_Y, 0)], mats["Floor"], c)
+    # Fine enough for the light that goes out with the room's: the ceiling
+    # lights' and, before the TV unit, that unit's own.
+    cut(floor, 0, *np.arange(-2.4, 2.5, 0.3))
+    cut(floor, 1, *np.arange(BACK_Y + 0.3, 1.2, 0.3),
+        *(FRONT_Y - back for back in (1.7, 1.2, 0.9, 0.7, 0.6, 0.5)))
     plane("Ceiling", [(-HALF_W, BACK_Y, CEILING), (-HALF_W, FRONT_Y, CEILING),
                       (HALF_W, FRONT_Y, CEILING), (HALF_W, BACK_Y, CEILING)], mats["Ceiling"], c)
     # The window wall, open from WINDOW_Y0 to WINDOW_Y1.
@@ -287,6 +300,9 @@ def build_shell(mats, c):
     for p in slats.data.polygons:
         if p.normal.y > 0.5:
             p.flip()
+    # Behind the lamp on the TV unit.
+    cut(slats, 2, *(UNIT_TOP + up for up in (0.0, 0.06, 0.12, 0.18, 0.24, 0.3, 0.38, 0.48, 0.6, 0.76, 0.96)),
+        beyond=1.2)
     # Skirting along the plain walls.
     for name, lo, hi in (
             ("Skirting right", (HALF_W - 0.012, BACK_Y, 0), (HALF_W, FRONT_Y, 0.08)),
@@ -494,6 +510,19 @@ def point_light(name, at, power, radius, colour=(1.0, 0.78, 0.56)):
     return obj
 
 
+def spot_light(name, at, power, angle, radius, colour=(1.0, 0.78, 0.56)):
+    """A light shining straight down in a cone `angle` degrees wide."""
+    data = bpy.data.lights.new(name, "SPOT")
+    data.energy = power
+    data.color = colour
+    data.spot_size, data.spot_blend = math.radians(angle), 0.8
+    data.shadow_soft_size = radius
+    obj = mc.link(bpy.data.objects.new(name, data))
+    obj.location = at
+    LIGHTS.append(obj)
+    return obj
+
+
 # ---------------------------------------------------------------- furniture
 
 
@@ -529,6 +558,27 @@ def import_model(asset, pick=None, most=None):
         d.ratio = most / count
         mc.apply_modifiers(obj)
     obj["unwrapped"] = True
+    return obj
+
+
+def vase(number):
+    """A Poly Haven vase without its inner wall, which would show through the
+    outer one from the sofa: the headset can't tell so little apart."""
+    obj = import_model(f"ceramic_vase_{number:02}", most=3000)
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bm.normal_update()
+    low, high = (Vector(f(v.co[i] for v in bm.verts) for i in range(3)) for f in (min, max))
+    middle = (low + high) / 2
+
+    def inner(face):
+        out = face.calc_center_median() - middle
+        out.z = 0
+        return out.length > 1e-6 and face.normal.dot(out.normalized()) < -0.05
+
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if inner(f)], context="FACES")
+    bm.to_mesh(obj.data)
+    bm.free()
     return obj
 
 
@@ -942,14 +992,16 @@ def console(mats, x, y, width, c):
 
 
 def downlights(mats, c):
-    """Recessed ceiling lights, off: dark rims round frosted lenses."""
+    """Recessed ceiling lights, on only with the room's: dark rims round
+    bright lenses, each throwing a soft pool of light down."""
     parts = []
     for x in (-1.6, 0.0, 1.6):
         for y in (-1.9, 1.4):
             parts.append(mc.cylinder("Downlight rim", (x, y, CEILING - 0.004), 0.055, 0.008,
                                      mats["Black metal"], 24, c))
             parts.append(mc.cylinder("Downlight lens", (x, y, CEILING - 0.009), 0.04, 0.004,
-                                     mats["Lens"], 24, c))
+                                     mats["Downlight lens"], 24, c))
+            spot_light("Downlight", Vector((x, y, CEILING - 0.02)), 140.0, 80, 0.03)
     return mc.join(parts, "Downlights")
 
 
@@ -1030,6 +1082,135 @@ def sideboard(mats, y_mid, length, c):
             parts.append(mc.cylinder("Sideboard leg", (x, y, low / 2), 0.014, low, mats["Brass"],
                                      16, c))
     return mc.join(parts, "Sideboard"), high
+
+
+# How far the unit under the screen reaches either side, and its top.
+UNIT_HALF, UNIT_TOP = 2.2, 0.36
+
+
+def media_unit(mats, c):
+    """A long, low walnut unit under the screen, nearly as wide as the slats:
+    a drawer in its middle, a cupboard at each end and an open bay between,
+    lit like the wall unit's niches."""
+    depth, low, board = 0.46, 0.10, 0.026
+    y1 = FRONT_Y - 0.036
+    y0 = y1 - depth
+    half, top = UNIT_HALF, UNIT_TOP
+    parts = [
+        mc.box("Media plinth", (-half + 0.08, y0 + 0.10, 0.0), (half - 0.08, y1, low), mats["Felt"], collection=c),
+        mc.box("Media back", (-half + 0.01, y1 - 0.012, low), (half - 0.01, y1, top - board), mats["Walnut"],
+               collection=c),
+        mc.box("Media top", (-half, y0, top - board), (half, y1, top), mats["Walnut"], bevel=0.004, segments=1,
+               collection=c),
+        mc.box("Media floor", (-half, y0, low), (half, y1, low + board), mats["Walnut"], bevel=0.004, segments=1,
+               collection=c),
+    ]
+    edges = (-half, -1.42, -0.62, 0.62, 1.42, half)
+    for k, x in enumerate(edges):
+        a = x - board / 2 if 0 < k < len(edges) - 1 else (x if k == 0 else x - board)
+        parts.append(mc.box("Media side", (a, y0, low + board), (a + board, y1 - 0.012, top - board),
+                            mats["Walnut"], collection=c))
+    for k, (a, b) in enumerate(zip(edges, edges[1:])):
+        a, b = a + board, b - board
+        if k in (0, 2, 4):
+            parts.append(mc.box("Media front", (a - 0.008, y0 + 0.004, low + board + 0.003),
+                                (b + 0.008, y0 + 0.024, top - board - 0.012), mats["Walnut"], bevel=0.002,
+                                segments=1, collection=c))
+            mid = (a + b) / 2
+            parts.append(mc.box("Media pull", (mid - 0.09, y0 - 0.008, top - board - 0.045),
+                                (mid + 0.09, y0 + 0.006, top - board - 0.036), mats["Brass"], collection=c))
+        else:
+            parts.append(mc.box("Shelf LED", (a + 0.02, y0 + 0.03, top - board - 0.006),
+                                (b - 0.02, y0 + 0.045, top - board), mats["Unit LED"], collection=c))
+            at = Vector(((a + b) / 2, y0 + 0.05, top - board - 0.02))
+            light = area_light("Unit light", at, at + Vector((0, 0.5, -0.6)), 1.2, b - a - 0.06, 0.02,
+                               colour=(1.0, 0.78, 0.55))
+            light.data.shape = "RECTANGLE"
+    unit = mc.join(parts, "Media unit")
+    # In and out of the bays' light, and round the lamp's.
+    cut(unit, 0, *(x + side * 0.03 for x in edges for side in (-1, 1)), *np.arange(-half + 0.1, half, 0.1))
+    cut(unit, 1, *np.arange(y0 + 0.05, y1, 0.1))
+    cut(unit, 2, low + board + 0.02, (low + top) / 2, top - board - 0.02)
+    return unit
+
+
+def cut(obj, axis, *places, beyond=-math.inf):
+    """Cuts `obj`'s faces across `axis` at each of `places`, only those further
+    right than `beyond`: how much of the light on a surface is a lamp's
+    (make_cinema.lamp_share) is said at its corners."""
+    normal = Vector([float(k == axis) for k in range(3)])
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    for at in places:
+        faces = [f for f in bm.faces if f.calc_center_median().x > beyond]
+        geom = [*faces, *{e for f in faces for e in f.edges}, *{v for f in faces for v in f.verts}]
+        bmesh.ops.bisect_plane(bm, geom=geom, plane_co=normal * at, plane_no=normal)
+    bm.to_mesh(obj.data)
+    bm.free()
+
+
+def turntable(mats, x, y, z, c):
+    """A record player with a record on it."""
+    parts = [mc.box("Turntable", (x - 0.21, y - 0.16, z + 0.008), (x + 0.21, y + 0.16, z + 0.062),
+                    mats["Walnut"], bevel=0.004, segments=1, collection=c)]
+    for dx in (-0.17, 0.17):
+        for dy in (-0.12, 0.12):
+            parts.append(mc.cylinder("Turntable foot", (x + dx, y + dy, z + 0.005), 0.018, 0.01, mats["Felt"], 12, c))
+    for name, r, low, high, mat in (("Platter", 0.150, 0.062, 0.070, "Wire"), ("Record", 0.146, 0.070, 0.0735, "Vinyl"),
+                                    ("Label", 0.048, 0.0735, 0.0745, "Label")):
+        parts.append(mc.cylinder(name, (x - 0.04, y, z + (low + high) / 2), r, high - low, mats[mat], 48, c))
+    parts.append(mc.cylinder("Tonearm base", (x + 0.16, y + 0.10, z + 0.075), 0.022, 0.026, mats["Wire"], 20, c))
+    arm = mc.box("Tonearm", (-0.004, -0.21, -0.004), (0.004, 0.0, 0.004), mats["Wire"], collection=c)
+    arm.data.transform(Matrix.Translation((x + 0.16, y + 0.10, z + 0.086)) @ Matrix.Rotation(math.radians(-24), 4, "Z"))
+    parts.append(arm)
+    return mc.join(parts, "Turntable")
+
+
+def media_things(mats, add, c):
+    """What stands on the unit and in it. In front of the largest screen
+    nothing is high enough to hide its edge from the sofa."""
+    y1, top = FRONT_Y - 0.036, UNIT_TOP
+    add(mc.box("Soundbar", (-0.58, y1 - 0.22, top + 0.004), (0.58, y1 - 0.12, top + 0.066), mats["Speaker cloth"],
+               bevel=0.012, segments=3, collection=c))
+    add(turntable(mats, -1.35, y1 - 0.27, top, c))
+    add(book_stack(mats, 1.42, y1 - 0.24, top, 8, c))
+    # At its ends, past the screen.
+    add(place(vase(1), (-2.05, y1 - 0.20), 0, bottom=top))
+    add(place(vase(3), (-1.90, y1 - 0.28), 25, bottom=top, scale=0.8))
+    x, y = 2.02, y1 - 0.22
+    add(mc.cylinder("Mushroom lamp foot", (x, y, top + 0.008), 0.065, 0.016, mats["Brass"], 32, c))
+    add(mc.cylinder("Mushroom lamp stem", (x, y, top + 0.11), 0.013, 0.20, mats["Brass"], 16, c))
+    dome = bmesh.new()
+    bmesh.ops.create_uvsphere(dome, u_segments=40, v_segments=20, radius=0.125)
+    bmesh.ops.bisect_plane(dome, geom=dome.verts[:] + dome.edges[:] + dome.faces[:], plane_co=(0, 0, 0),
+                           plane_no=(0, 0, -1), clear_outer=True)
+    bmesh.ops.transform(dome, verts=dome.verts[:],
+                        matrix=Matrix.Translation((x, y, top + 0.20)) @ Matrix.Diagonal((1, 1, 0.8, 1)))
+    # One sheet: an inner side would show through it.
+    add(mc.to_object("Mushroom lamp shade", dome, [mats["Opal"]], c, smooth=True))
+    point_light("Mushroom lamp", Vector((x, y, top + 0.19)), 6.0, 0.03)
+    # The open bays: an amplifier, and a games console with its controller.
+    shelf = 0.127
+    amp = [mc.box("Amplifier", (-1.24, y1 - 0.38, shelf + 0.01), (-0.80, y1 - 0.06, shelf + 0.125), mats["Steel"],
+                  bevel=0.003, segments=1, collection=c)]
+    for dx, r in ((0.06, 0.012), (0.10, 0.012), (0.14, 0.012), (0.36, 0.030)):
+        knob = mc.cylinder("Knob", (0, 0, 0), r, 0.018, mats["Wire"], 24, c)
+        knob.data.transform(Matrix.Translation((-1.24 + dx, y1 - 0.388, shelf + 0.066))
+                            @ Matrix.Rotation(math.pi / 2, 4, "X"))
+        amp.append(knob)
+    add(mc.join(amp, "Amplifier"))
+    add(mc.box("Games console", (0.76, y1 - 0.36, shelf), (1.06, y1 - 0.08, shelf + 0.062), mats["Console white"],
+               bevel=0.012, segments=3, collection=c))
+    add(mc.box("Games console middle", (0.759, y1 - 0.362, shelf + 0.026), (1.061, y1 - 0.082, shelf + 0.036),
+               mats["Frame"], collection=c))
+    pad = [mc.box("Gamepad", (1.16, y1 - 0.36, shelf), (1.27, y1 - 0.29, shelf + 0.035), mats["Console white"],
+                  bevel=0.012, segments=3, collection=c)]
+    for gx in (1.165, 1.265):
+        pad.append(mc.cylinder("Gamepad grip", (gx, y1 - 0.365, shelf + 0.018), 0.022, 0.034, mats["Console white"],
+                               20, c))
+    for gx, gy in ((1.19, -0.335), (1.24, -0.335)):
+        pad.append(mc.cylinder("Gamepad stick", (gx, y1 + gy, shelf + 0.039), 0.009, 0.012, mats["Frame"], 14, c))
+    add(mc.join(pad, "Gamepad"))
 
 
 def hung_photo(name, trim):
@@ -1115,18 +1296,18 @@ def build_decor(mats, add, c):
                          scale=scale))
 
     # A few chosen things a niche, not filled.
-    niche(import_model("ceramic_vase_02", most=3000), 0, 0, along=0.35)
+    niche(vase(2), 0, 0, along=0.35)
     niche(books(1, 9, 3500), 0, 1, 180, along=0.45)
     niche(import_model("standing_picture_frame_01"), 0, 2, 165)
     niche(book_stack(mats, 0, 0, 0, 175, c), 1, 0, along=0.4)
-    niche(import_model("ceramic_vase_04", most=3000), 1, 1, along=0.55)
+    niche(vase(4), 1, 1, along=0.55)
     niche(books(10, 20, 4000), 1, 2, 180)
     niche(import_model("potted_plant_04", most=4000), 2, 0, along=0.5)
-    niche(import_model("ceramic_vase_01", most=3000), 2, 1, along=0.4, scale=0.8)
+    niche(vase(1), 2, 1, along=0.4, scale=0.8)
     niche(book_stack(mats, 0, 0, 0, 190, c), 2, 2, along=0.5)
     niche(books(3, 10, 3000), 3, 0, 180, along=0.4)
     niche(import_model("standing_picture_frame_02"), 3, 0, 200, along=0.85)
-    niche(import_model("ceramic_vase_03", most=3000), 3, 1, along=0.5)
+    niche(vase(3), 3, 1, along=0.5)
     niche(import_model("wooden_bowl_01", most=2500), 3, 2, along=0.5)
     # The print over a marble-topped console.
     print_x = 0.45
@@ -1134,7 +1315,7 @@ def build_decor(mats, add, c):
     for part in framed_print(mats, Vector((print_x, BACK_Y + 0.005, 1.62)), 1.45, 1.0, c):
         add(part)
     top = 0.78
-    add(place(import_model("ceramic_vase_04", most=3000), (print_x - 0.55, BACK_Y + 0.2), 0,
+    add(place(vase(4), (print_x - 0.55, BACK_Y + 0.2), 0,
               bottom=top))
     add(place(import_model("bronze_whale_statue"), (print_x - 0.05, BACK_Y + 0.2), 95, bottom=top,
               scale=0.27))
@@ -1150,8 +1331,8 @@ def build_decor(mats, add, c):
     add(lamp_base)
     add(lamp_shade("Sideboard lamp shade", (bx, -0.82, high + 0.43), 0.16, 0.22, mats, c))
     point_light("Sideboard lamp", Vector((bx, -0.82, high + 0.4)), 16.0, 0.04)
-    add(place(import_model("ceramic_vase_02", most=3000), (bx, -0.25), 0, bottom=high))
-    add(place(import_model("ceramic_vase_04", most=3000), (bx + 0.02, -0.05), 0, bottom=high,
+    add(place(vase(2), (bx, -0.25), 0, bottom=high))
+    add(place(vase(4), (bx + 0.02, -0.05), 0, bottom=high,
               scale=0.8))
     add(book_stack(mats, bx, 0.35, high, 85, c))
     add(place(import_model("wooden_bowl_01", most=2500), (bx, 0.62), 0, bottom=high))
@@ -1191,12 +1372,11 @@ def build_furniture(mats, c):
     add(place(import_model("wooden_bowl_01", most=2500), (-0.2, 0.5), 0, bottom=top))
     add(place(import_model("potted_plant_04", most=4000), (0.22, 0.68), 30, bottom=top))
     add(book_stack(mats, 0.1, 0.38, top, -12, c))
-    add(place(import_model("modern_wooden_cabinet", most=14000), (0.0, FRONT_Y - 0.05 - 0.24), 0, scale=0.85))
+    add(media_unit(mats, c))
+    media_things(mats, add, c)
     add(place(import_model("mid_century_lounge_chair"), (2.15, 0.9), -40))
     add(place(import_model("Ottoman_01"), (1.55, 0.15), -40))
     add(side_table(mats, -1.85, SOFA_FRONT - 0.5, 0.55, c))
-    add(place(import_model("ceramic_vase_01", most=3000), (-1.6, FRONT_Y - 0.35), 0))
-    add(place(import_model("ceramic_vase_03", most=3000), (-1.42, FRONT_Y - 0.3), 0))
     tree = place(import_model("pachira_aquatica_01", pick=("_d",)), (-2.75, FRONT_Y - 0.55), 20,
                  bottom=0.42)
     add(tree)
@@ -1206,6 +1386,8 @@ def build_furniture(mats, c):
         add(place(hung_photo(name, trim), (HALF_W - 0.02, y), -90, bottom=1.05))
     rug = mc.box("Rug", (-1.55, -0.6, 0.0), (1.55, 1.75, 0.012), mats["Rug"], bevel=0.004,
                  segments=1, collection=c)
+    cut(rug, 0, *np.arange(-1.2, 1.3, 0.3))
+    cut(rug, 1, *np.arange(-0.3, 1.6, 0.3))
     add(rug)
     lamp, shade = floor_lamp(mats, 1.62, SOFA_FRONT - 0.85, c)
     add(lamp)
@@ -1316,6 +1498,14 @@ def preview(out, frame, wanted, samples):
 
 # Stays lit with the room's lights down: the city outside.
 GLOW = {"City"}
+# The lamps that go out altogether with the lights down, and what glows of
+# them: the ceiling lights, and the TV unit's own, as right under the picture
+# even what is left of the others' light would draw the eye.
+OUT_LAMPS = ("Downlight", "Unit light", "Mushroom lamp")
+OUT_GLOWS = ("Downlight lens", "Unit LED", "Opal")
+# How much of the others' light stays on the unit and beside it, next to the
+# picture: all of it again from the second distance to the wall, metres.
+BY_THE_PICTURE, BY_THE_WALL = 0.4, (0.55, 1.2)
 # The tiling patterns laid over the baked textures (make_cinema.DETAIL).
 DETAIL = {
     "Rug": (mc.CARPET, 0.5, 0.3),
@@ -1338,7 +1528,7 @@ def surface_area(obj):
 def atlas_uvs(objs, padding=0.003):
     """Lays out the furniture's texture: each model keeps its own unwrap
     and what is made here gets one, each in a square of the atlas sized by
-    its surface area, packed in shelves."""
+    its surface area (or its own "side"), packed in shelves."""
     cells = []
     for obj in objs:
         mesh = obj.data
@@ -1369,7 +1559,7 @@ def atlas_uvs(objs, padding=0.003):
         size = max(max(us) - lo.x, max(vs) - lo.y, 1e-6)
         for l in atlas.data:
             l.uv = (l.uv - lo) / size
-        cells.append([obj, math.sqrt(surface_area(obj))])
+        cells.append([obj, obj.get("side") or math.sqrt(surface_area(obj))])
     cells.sort(key=lambda c: -c[1])
 
     def shelves(scale):
@@ -1390,9 +1580,11 @@ def atlas_uvs(objs, padding=0.003):
         mid = (lo + hi) / 2
         lo, hi = (mid, hi) if shelves(mid) is not None else (lo, mid)
     for obj, x, y, d in shelves(lo):
-        inner = d - 2 * padding
+        # The least things have squares hardly wider than two margins.
+        margin = min(padding, d / 4)
+        inner = d - 2 * margin
         for l in obj.data.uv_layers["Atlas"].data:
-            l.uv = (x + padding + l.uv.x * inner, y + padding + l.uv.y * inner)
+            l.uv = (x + margin + l.uv.x * inner, y + margin + l.uv.y * inner)
         obj.data.uv_layers.active = obj.data.uv_layers["Atlas"]
 
 
@@ -1412,6 +1604,32 @@ def city_uvs(obj):
                    1.0 - CITY_SHARE + 0.005 + (e - lo_e) / (hi_e - lo_e) * (CITY_SHARE - 0.01))
 
 
+def out_lamps(on):
+    """Lights OUT_LAMPS or puts them out."""
+    for light in LIGHTS:
+        if light.name.split(".")[0] in OUT_LAMPS:
+            light.hide_render = not on
+    for name in OUT_GLOWS:
+        glow = mc.nodes_of(bpy.data.materials[name])[2].inputs["Emission Strength"]
+        if not on:
+            bpy.data.materials[name]["lit"] = glow.default_value
+        glow.default_value = bpy.data.materials[name]["lit"] if on else 0.0
+
+
+def out_share(obj, lit, dark):
+    """For each corner of `obj`'s faces, how much of its light goes out with
+    the room's, of 255: all of OUT_LAMPS', from the textures `lit` and `dark`
+    baked with and without them, and by the picture some of the rest. `dark`
+    is needed no more."""
+    share = mc.lamp_share(obj, mc.light_shown(mc.picture(lit)), mc.light_shown(mc.picture(dark)))
+    dark.unlink()
+    back = [FRONT_Y - (obj.matrix_world @ v.co).y for v in obj.data.vertices]
+    back = np.array([back[loop.vertex_index] for loop in obj.data.loops])
+    kept = 1.0 - share / 255
+    kept *= np.interp(back, BY_THE_WALL, (BY_THE_PICTURE, 1.0))
+    return np.round((1.0 - kept) * 255).astype(int)
+
+
 def export(out, samples, check_dir=None):
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
@@ -1421,7 +1639,7 @@ def export(out, samples, check_dir=None):
     scene.world = bpy.data.worlds.new("Night")
     scene.world.color = (0.0, 0.0, 0.0)
     mc.origin = lambda: EYE.copy()
-    mc.GLOW, mc.OUT, mc.WHITE, mc.BENDS = GLOW, set(), set(), set()
+    mc.GLOW, mc.OUT, mc.WHITE, mc.BENDS = GLOW, {"Downlight lens"}, set(), set()
     mc.DETAIL = DETAIL
     room = bpy.data.collections["Room"]
     city = bpy.data.objects["City"]
@@ -1472,20 +1690,28 @@ def export(out, samples, check_dir=None):
     for o in screens:
         o.hide_render = True
     mc.baked("Shell", 4096, [(shell, ())], samples, out / "cinema-hall.jpg", 95)
+    out_lamps(False)
+    mc.baked("Shell dark", mc.SHARE, [(shell, ())], 64, out / "shell-dark.jpg", 95, margin=2)
     for o in screens:
         o.hide_render = False
+    mc.baked("Props dark", mc.SHARE, [(props, ())], 64, out / "props-dark.jpg", 95, margin=2)
+    mc.baked("Sofa dark", mc.SHARE, [(sofa, ())], 64, out / "sofa-dark.jpg", 95, margin=2)
+    out_lamps(True)
     mc.baked("Props", 4096, [(props, ()), *((o, ()) for o in screens)], samples,
              out / "props.jpg", 95)
     # Seen close: wide filled margins, so shrinking the texture with
     # distance never blends the empty space between pieces into a seam.
-    mc.baked("Sofa", 4096, [(sofa, ())], samples, out / "sofa.jpg", 95, margin=32)
+    mc.baked("Sofa", 4096, [(sofa, ())], samples, out / "near.jpg", 95, margin=32)
+    shell_gone = out_share(shell, out / "cinema-hall.jpg", out / "shell-dark.jpg")
+    props_gone = out_share(props, out / "props.jpg", out / "props-dark.jpg")
+    sofa_gone = out_share(sofa, out / "near.jpg", out / "sofa-dark.jpg")
     records = [
-        mc.mesh_record(shell, 0, 0, 0.0, 1e9, [tuple(EYE)], True),
-        mc.mesh_record(props, 1, 0, 0.0, 1e9, [tuple(EYE)], True),
+        mc.mesh_record(shell, 0, 0, 0.0, 1e9, [tuple(EYE)], True, shell_gone),
+        mc.mesh_record(props, 1, 0, 0.0, 1e9, [tuple(EYE)], True, props_gone),
         *(mc.mesh_record(o, 1, 0, 0.0, 1e9, [tuple(EYE)], True) for o in screens),
-        mc.mesh_record(sofa, 2, 0, 0.0, 1e9, [tuple(EYE)], True),
+        mc.mesh_record(sofa, 2, 0, 0.0, 1e9, [tuple(EYE)], True, sofa_gone),
     ]
-    # The player's textures: cinema-hall.jpg, props.jpg, sofa.jpg, then
+    # The player's textures: cinema-hall.jpg, props.jpg, near.jpg, then
     # detail.png.
     mc.detail_texture(out / "detail.png")
     (out / "cinema.bin").write_bytes(
@@ -1503,6 +1729,9 @@ def export(out, samples, check_dir=None):
              "mesh": 2 + k}
             for k, (width, bottom) in enumerate(SCREENS)
         ],
+        # Nothing comes nearer your eyes, even slouched on the sofa. Any less,
+        # and the clock's back, 2 mm behind its face, shows through it.
+        "near": 0.2,
     }
     (out / "params.json").write_text(json.dumps(params, indent=2) + "\n")
     print("Exported to", out, flush=True)
@@ -1515,7 +1744,7 @@ def check(out, check_dir, shell, props, sofa):
     baked textures, each surface's light as baked."""
     scene = bpy.context.scene
     for obj, image, uv in ((shell, "cinema-hall.jpg", "UVMap"), (props, "props.jpg", "Atlas"),
-                           (sofa, "sofa.jpg", "Atlas")):
+                           (sofa, "near.jpg", "Atlas")):
         m = bpy.data.materials.new(f"Baked {image}")
         m.use_nodes = True
         nodes, links = m.node_tree.nodes, m.node_tree.links
@@ -1570,7 +1799,8 @@ def main():
                         help="path tracing samples: 128 for previews, 512 for baking")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
     MODELS = args.models.resolve()
-    args.out.mkdir(parents=True, exist_ok=True)
+    out = args.out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     mats = build_materials()
     room = bpy.data.collections.new("Room")
@@ -1580,10 +1810,10 @@ def main():
     build_shell(mats, room)
     build_furniture(mats, furniture)
     if args.preview:
-        preview(args.out, args.frame, [s for s in args.shots.split(",") if s],
+        preview(out, args.frame, [s for s in args.shots.split(",") if s],
                 args.samples or 128)
     if args.export:
-        export(args.out, args.samples or 512, args.check)
+        export(out, args.samples or 512, args.check)
 
 
 if __name__ == "__main__":

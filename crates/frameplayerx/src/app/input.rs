@@ -362,9 +362,10 @@ impl App {
             Cmd::Zoom(d) => {
                 if let Some(p) = &mut self.playback {
                     let room = p.cinema_room(&self.settings, input.passthrough_available);
-                    // In a cinema, zooming in moves you a row forward, and
-                    // in a room of one seat makes its screen a size larger:
-                    // at once, then again for each ROW_PULL held.
+                    // In a cinema, zooming in moves you a row forward, in a
+                    // room without rows two metres, and in a room of one
+                    // seat makes its screen a size larger: at once, then
+                    // again for each ROW_PULL held.
                     if let Some(room) = room {
                         let pull = &mut self.cinema;
                         if input.time - pull.pulled_at > 0.2 {
@@ -373,7 +374,20 @@ impl App {
                             pull.row_pull += d;
                         }
                         pull.pulled_at = input.time;
-                        if pull.row_pull.abs() >= frame::ROW_PULL && room.rows() < 2 {
+                        if pull.row_pull.abs() < frame::ROW_PULL {
+                            // Not held long enough for the next step.
+                        } else if room.distances().is_some() {
+                            pull.row_pull -= frame::ROW_PULL.copysign(pull.row_pull);
+                            let now = room.distance(p.seat_distance(&self.settings)).round();
+                            let metres = room.distance(Some(now - 2.0_f32.copysign(d)));
+                            // At the nearest or farthest there is nowhere to go.
+                            if metres != now {
+                                p.settings.seat_distance = Some(metres);
+                                p.settings_dirty = true;
+                                self.ui
+                                    .toast(tr!("toast-seat-distance", metres = (metres as u32)));
+                            }
+                        } else if room.rows() < 2 {
                             pull.row_pull -= frame::ROW_PULL.copysign(pull.row_pull);
                             let sizes = room.sizes();
                             let now = p.screen_size(&self.settings).clamp(1, sizes);
@@ -389,7 +403,7 @@ impl App {
                                 let name = ui::player::screen_size_name(size, sizes);
                                 self.ui.toast(tr!("toast-screen-size", size = name));
                             }
-                        } else if pull.row_pull.abs() >= frame::ROW_PULL {
+                        } else {
                             pull.row_pull -= frame::ROW_PULL.copysign(pull.row_pull);
                             let rows = room.rows();
                             let now = p.cinema_row(&self.settings).min(rows);
@@ -459,6 +473,7 @@ impl App {
                         p.settings.screen_height = d.screen_height;
                         p.settings.cinema_row = None;
                         p.settings.screen_size = None;
+                        p.settings.seat_distance = None;
                     }
                     p.settings_dirty = true;
                     self.ui.toast(tr!("toast-view-reset"));

@@ -890,6 +890,7 @@ fn cinema_lights_and_stereo_video_render_behind_panel_quads() {
         let room = |lights, lights_down| CinemaParams {
             room: cinema,
             pose,
+            seat,
             lights,
             lights_down,
             curvature: 0.0,
@@ -936,6 +937,95 @@ fn cinema_lights_and_stereo_video_render_behind_panel_quads() {
     let [without_room, _] = render(&mut r, &mut e, Some(&hdr), &p, &[]);
     assert_ne!(centre(&with_room), [0, 0, 0], "HDR picture remains visible");
     assert!(near(centre(&with_room), centre(&without_room), 1));
+    e.destroy(&r);
+}
+
+#[test]
+fn a_park_keeps_its_sky_while_its_lights_go_down() {
+    let park = CinemaRoom::Park;
+    if !park.is_available() {
+        return;
+    }
+    let Some((mut r, mut e)) = setup() else {
+        return;
+    };
+    let started = Instant::now();
+    while !r.load_cinema(park) {
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "the room loads"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let mut p = params(
+        Projection::Flat,
+        StereoLayout::Mono,
+        ViewSettings::default(),
+    );
+    p.background = [0.0, 0.0, 0.0, 1.0];
+    // Lying back enough for the screen to leave the view, or looking down.
+    let mut look_from = |metres: f32, up: f32, lights, lights_down| {
+        let seat = park.seat_away(Some(metres));
+        let viewer =
+            Mat4::from_translation(Vec3::Y * 1.6) * Mat4::from_rotation_x(-up.to_radians());
+        p.cinema = Some(CinemaParams {
+            room: park,
+            pose: park.pose(viewer, seat),
+            seat,
+            lights,
+            lights_down,
+            curvature: 0.0,
+            size: 1,
+        });
+        let [eye, _] = render(&mut r, &mut e, None, &p, &[]);
+        eye.as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| u64::from(p[0]) + u64::from(p[1]) + u64::from(p[2]))
+            .collect::<Vec<u64>>()
+    };
+    let total = |view: &[u64]| view.iter().sum::<u64>();
+    let sky = look_from(26.0, 80.0, 1.0, 1.0);
+    assert_eq!(sky, look_from(26.0, 80.0, 0.0, 1.0), "the sky stays lit");
+    assert_eq!(
+        total(&look_from(26.0, 80.0, 0.0, 0.0)),
+        0,
+        "until none is left on"
+    );
+    let brightest = *sky.iter().max().expect("a picture");
+    let mean = total(&sky) / sky.len() as u64;
+    assert!(
+        brightest > 2 * mean + 10,
+        "stars stand out of the sky: {brightest} of {mean}"
+    );
+    // Its lantern goes out, so more goes than the 0.8 the rest loses.
+    let (lit, dimmed) = (
+        look_from(26.0, -60.0, 1.0, 1.0),
+        look_from(26.0, -60.0, 0.0, 1.0),
+    );
+    assert!(
+        total(&dimmed) * 2 < total(&lit) && total(&dimmed) > 0,
+        "the picnic dims: {} {}",
+        total(&lit),
+        total(&dimmed)
+    );
+    // The blanket goes wherever you sit, and there is no sitting past the
+    // ends.
+    let ends = park.distances().expect("the park has no rows");
+    let near = look_from(*ends.start(), -75.0, 1.0, 1.0);
+    let differ = |a: &[u64], b: &[u64]| {
+        a.iter()
+            .zip(b)
+            .filter(|(a, b)| a.abs_diff(**b) > 12)
+            .count()
+            * 100
+            / a.len()
+    };
+    let far = look_from(*ends.end(), -75.0, 1.0, 1.0);
+    assert!(differ(&near, &far) < 2, "the same picnic from both ends");
+    assert_eq!(park.distance(Some(1000.0)), *ends.end());
+    assert_eq!(park.distance(Some(0.0)), *ends.start());
+    assert!(ends.contains(&park.distance(None)));
     e.destroy(&r);
 }
 

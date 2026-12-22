@@ -7,10 +7,10 @@ use std::path::{Path, PathBuf};
 /// Each SPIR-V module and the WGSL files joined into it: WGSL has no
 /// includes, so shared code is put in front.
 const MODULES: [(&str, &[&str]); 10] = [
-    ("scene", &["hdr", "scene", "planes"]),
-    ("scene_tp10", &["hdr", "scene", "planes_tp10"]),
+    ("scene", &["stars", "hdr", "scene", "planes"]),
+    ("scene_tp10", &["stars", "hdr", "scene", "planes_tp10"]),
     ("quad", &["quad"]),
-    ("cinema", &["cinema"]),
+    ("cinema", &["stars", "cinema"]),
     ("egui", &["egui"]),
     ("q10c", &["q10c", "dovi"]),
     ("dovi_planes", &["dovi_planes", "dovi"]),
@@ -70,6 +70,37 @@ struct RoomParams {
     /// mesh; the screen above is one of them.
     #[serde(default)]
     screens: Vec<ScreenParams>,
+    /// Where you may sit in a room without rows; its one seat is where you
+    /// start.
+    distances: Option<Distances>,
+    /// The meshes that go with you from there: what you sit on.
+    #[serde(default)]
+    yours: Vec<u32>,
+    /// The mesh that is the open sky over it, if it has one.
+    sky: Option<u32>,
+    /// How much of its light stays with the house lights down.
+    #[serde(default = "cinema_dimmed")]
+    dimmed: f32,
+    /// How near the eyes it is cut off, metres. The farther that is,
+    /// the finer things far away are told apart in depth.
+    #[serde(default = "cinema_near")]
+    near: f32,
+}
+
+/// How near the screen and how far from it, metres.
+#[derive(Deserialize)]
+struct Distances {
+    nearest: f32,
+    farthest: f32,
+}
+
+/// What stays of a cinema's light with the house lights down.
+fn cinema_dimmed() -> f32 {
+    0.042
+}
+
+fn cinema_near() -> f32 {
+    0.05
 }
 
 #[derive(Deserialize)]
@@ -81,11 +112,11 @@ struct ScreenParams {
 }
 
 fn prepare_cinema(out: &Path) {
-    let rooms = ["classic", "luxe", "den"].map(cinema_asset);
+    let rooms = ["classic", "luxe", "den", "park"].map(cinema_asset);
     std::fs::write(
         out.join("cinema_assets.rs"),
         format!(
-            "const ASSETS: [Option<CinemaAsset>; 3] = [{}];\n",
+            "const ASSETS: [Option<CinemaAsset>; 4] = [{}];\n",
             rooms.join(", ")
         ),
     )
@@ -94,8 +125,8 @@ fn prepare_cinema(out: &Path) {
 
 /// The room in `rooms/<name>`, if it is there (`tools/cinema/make_cinema.py`
 /// writes it): its mesh file, and its textures in the order the mesh file
-/// counts them: `cinema-hall.jpg`, then `props.jpg`, `sofa.jpg` and
-/// `detail.png` where the room has them.
+/// counts them: `cinema-hall.jpg`, then `props.jpg`, `near.jpg`, `sky.png`
+/// and `detail.png` where the room has them.
 fn cinema_asset(name: &str) -> String {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("rooms")
@@ -129,16 +160,37 @@ fn cinema_asset(name: &str) -> String {
             .all(|s| s.width > 0.0 && s.height > 0.0 && finite(&s.center)),
         "{name} params.json: a screen size needs a size and a centre"
     );
+    assert!(
+        (0.0..=1.0).contains(&room.dimmed),
+        "{name} params.json: dimmed is a share of the light, 0 to 1"
+    );
+    assert!(
+        (0.01..=0.5).contains(&room.near),
+        "{name} params.json: near is where the eyes stop seeing it, 0.01 to 0.5 m"
+    );
+    let start = room.seats[0][2] - room.screen_center[2];
+    assert!(
+        room.distances
+            .as_ref()
+            .is_none_or(|d| 0.0 < d.nearest && (d.nearest..=d.farthest).contains(&start)),
+        "{name} params.json: its seat is one of the distances you may sit at"
+    );
     let embed = |file: &str| {
         let path = dir.join(file);
         assert!(path.exists(), "{} is missing", path.display());
         format!("include_bytes!({:?})", path.display().to_string())
     };
-    let textures: Vec<String> = ["cinema-hall.jpg", "props.jpg", "sofa.jpg", "detail.png"]
-        .into_iter()
-        .filter(|file| *file == "cinema-hall.jpg" || dir.join(file).exists())
-        .map(embed)
-        .collect();
+    let textures: Vec<String> = [
+        "cinema-hall.jpg",
+        "props.jpg",
+        "near.jpg",
+        "sky.png",
+        "detail.png",
+    ]
+    .into_iter()
+    .filter(|file| *file == "cinema-hall.jpg" || dir.join(file).exists())
+    .map(embed)
+    .collect();
     let seats: Vec<String> = room.seats.iter().map(|s| format!("{s:?}")).collect();
     let screens: Vec<String> = room
         .screens
@@ -160,6 +212,11 @@ fn cinema_asset(name: &str) -> String {
             max_curvature: {:?},
             seats: &[{}],
             screens: &[{}],
+            distances: {:?},
+            yours: &{:?},
+            sky: {:?},
+            dimmed: {:?},
+            near: {:?},
         }})"#,
         embed("cinema.bin"),
         textures.join(", "),
@@ -169,5 +226,10 @@ fn cinema_asset(name: &str) -> String {
         room.max_curvature,
         seats.join(", "),
         screens.join(", "),
+        room.distances.map(|d| [d.nearest, d.farthest]),
+        room.yours,
+        room.sky,
+        room.dimmed,
+        room.near,
     )
 }
