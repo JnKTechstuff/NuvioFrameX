@@ -251,6 +251,8 @@ pub struct CinemaParams {
     /// How much the screen curves round the seats, 1 over its radius in
     /// metres, from [`CinemaRoom::curvature`].
     pub curvature: f32,
+    /// The screen's size, 1 being the smallest ([`CinemaRoom::sizes`]).
+    pub size: u8,
 }
 
 /// Rooms that failed to load or draw in this run, by [`CinemaRoom::slot`].
@@ -265,10 +267,11 @@ static FAILED: [AtomicBool; CinemaRoom::ALL.len()] =
 pub enum CinemaRoom {
     Classic,
     Luxe,
+    Den,
 }
 
 impl CinemaRoom {
-    pub const ALL: [CinemaRoom; 2] = [CinemaRoom::Classic, CinemaRoom::Luxe];
+    pub const ALL: [CinemaRoom; 3] = [CinemaRoom::Classic, CinemaRoom::Luxe, CinemaRoom::Den];
 
     pub(crate) const fn slot(self) -> usize {
         self as usize
@@ -293,25 +296,37 @@ impl CinemaRoom {
         crate::cinema_mesh::asset(self).expect("an available cinema room")
     }
 
-    pub fn screen_centre(self) -> Vec3 {
-        Vec3::from_array(self.asset().screen_center)
+    /// The middle of its screen at `size` ([`Self::sizes`]), room metres.
+    pub fn screen_centre(self, size: u8) -> Vec3 {
+        sized_screen(self.asset(), size).0
     }
 
-    pub(crate) fn screen_size(self) -> Vec2 {
-        let a = self.asset();
-        Vec2::new(a.screen_width, a.screen_height)
+    pub(crate) fn screen_size(self, size: u8) -> Vec2 {
+        sized_screen(self.asset(), size).1
     }
 
-    /// The picture's width and height on the screen, in metres, for a
-    /// picture `aspect` times as wide as it is high: as large as fits.
-    pub fn picture(self, aspect: f32) -> Vec2 {
-        fit(self.screen_size(), aspect)
+    /// How many sizes its screen comes in, 1 being the smallest: 1 for a
+    /// cinema's.
+    pub fn sizes(self) -> u8 {
+        self.asset().screens.len().clamp(1, u8::MAX as usize) as u8
+    }
+
+    /// The picture's width and height on the screen at `size`, in metres,
+    /// for a picture `aspect` times as wide as it is high: as large as
+    /// fits.
+    pub fn picture(self, size: u8, aspect: f32) -> Vec2 {
+        fit(self.screen_size(size), aspect)
     }
 
     /// The screen's curve for `amount` from 0 (flat) to 1 (as deep as the
     /// stage allows): 1 over its radius in metres.
     pub fn curvature(self, amount: f32) -> f32 {
         amount.clamp(0.0, 1.0) * self.asset().max_curvature
+    }
+
+    /// Whether its screen can curve.
+    pub fn curves(self) -> bool {
+        self.asset().max_curvature > 0.0
     }
 
     /// How many rows of seats it has.
@@ -327,7 +342,32 @@ impl CinemaRoom {
     /// Room metres to world space: `seat`'s eyes at `viewer`'s origin,
     /// turned about the vertical so the screen's centre is straight ahead.
     pub fn pose(self, viewer: Mat4, seat: Vec3) -> Mat4 {
-        room_pose(self.screen_centre(), viewer, seat)
+        room_pose(Vec3::from_array(self.asset().screen_center), viewer, seat)
+    }
+}
+
+/// A room's screen's middle and size at `size`.
+fn sized_screen(asset: crate::cinema_mesh::CinemaAsset, size: u8) -> (Vec3, Vec2) {
+    let one = (
+        Vec3::from_array(asset.screen_center),
+        Vec2::new(asset.screen_width, asset.screen_height),
+    );
+    pick_screen(one, asset.screens, size)
+}
+
+/// The middle and size of `screens`' `size`, 1 being the smallest; past
+/// either end, that end. Without sizes, the room's `one` screen.
+fn pick_screen(
+    one: (Vec3, Vec2),
+    screens: &[crate::cinema_mesh::ScreenSize],
+    size: u8,
+) -> (Vec3, Vec2) {
+    match screens {
+        [] => one,
+        screens => {
+            let s = screens[(size.max(1) as usize - 1).min(screens.len() - 1)];
+            (Vec3::from_array(s.center), Vec2::new(s.width, s.height))
+        }
     }
 }
 
@@ -524,8 +564,8 @@ pub(crate) fn build(
         // The whole screen, bent round the same circle as the room's: black
         // where the picture doesn't reach, like a television's bars, so the
         // room's own screen never shows round it.
-        let screen = cinema.room.screen_size();
-        let picture = cinema.room.picture(ew / eh.max(1e-3));
+        let screen = cinema.room.screen_size(cinema.size);
+        let picture = cinema.room.picture(cinema.size, ew / eh.max(1e-3));
         fill = (picture / screen).extend(0.0).extend(0.0);
         (screen.x, screen.y, screen.x * cinema.curvature)
     } else {
@@ -729,6 +769,33 @@ mod tests {
         assert_eq!(z(2), 0.0);
         assert_eq!(z(3), 2.5);
         assert_eq!((z(0), z(9)), (-2.5, 2.5), "past either end, that end");
+    }
+
+    #[test]
+    fn a_screen_size_counts_from_the_smallest() {
+        use crate::cinema_mesh::ScreenSize;
+        let size = |width: f32, y: f32, mesh| ScreenSize {
+            width,
+            height: width * 9.0 / 16.0,
+            center: [0.0, y, -4.0],
+            mesh,
+        };
+        let screens = [size(2.4, 0.2, 2), size(3.0, 0.4, 3), size(3.6, 0.5, 4)];
+        let one = (Vec3::new(0.0, 0.4, -4.0), Vec2::new(3.0, 1.6875));
+        assert_eq!(pick_screen(one, &screens, 1).1.x, 2.4);
+        assert_eq!(pick_screen(one, &screens, 3).0.y, 0.5);
+        assert_eq!(
+            pick_screen(one, &screens, 9).1.x,
+            3.6,
+            "past the end, the largest"
+        );
+        assert_eq!(
+            pick_screen(one, &screens, 0).1.x,
+            2.4,
+            "before the start, the smallest"
+        );
+        // A room of one screen size has its own whatever is asked for.
+        assert_eq!(pick_screen(one, &[], 3), one);
     }
 
     #[test]

@@ -860,11 +860,11 @@ fn cinema_lights_and_stereo_video_render_behind_panel_quads() {
     // The second row's seat, turned to look straight at the middle of the
     // screen.
     let seat = cinema.seat(2);
-    let to = cinema.screen_centre() - seat;
+    let to = cinema.screen_centre(1) - seat;
     let up = to.y.atan2(Vec3::new(to.x, 0.0, to.z).length());
     let viewer = Mat4::from_translation(Vec3::Y * 1.6) * Mat4::from_rotation_x(-up);
     let pose = cinema.pose(viewer, seat);
-    p.screen_pose = pose * Mat4::from_translation(cinema.screen_centre());
+    p.screen_pose = pose * Mat4::from_translation(cinema.screen_centre(1));
     p.background = [0.0, 0.0, 0.0, 1.0];
     let mut panel = QuadDraw::panel(
         QuadTexture::White,
@@ -893,6 +893,7 @@ fn cinema_lights_and_stereo_video_render_behind_panel_quads() {
             lights,
             lights_down,
             curvature: 0.0,
+            size: 1,
         };
         p.cinema = Some(room(0.0, 1.0));
         let dim = render(&mut r, &mut e, Some(&sbs), &p, &[panel]);

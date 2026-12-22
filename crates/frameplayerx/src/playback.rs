@@ -1421,6 +1421,7 @@ pub fn room_for(environment: BackgroundEnvironment) -> Option<fp_render::CinemaR
     let room = match environment {
         BackgroundEnvironment::Classic => fp_render::CinemaRoom::Classic,
         BackgroundEnvironment::Luxe => fp_render::CinemaRoom::Luxe,
+        BackgroundEnvironment::Den => fp_render::CinemaRoom::Den,
         BackgroundEnvironment::Colour
         | BackgroundEnvironment::Aurora
         | BackgroundEnvironment::UseGlobal => return None,
@@ -1594,6 +1595,14 @@ impl Playback {
         self.current_settings()
             .cinema_row
             .unwrap_or_else(|| settings.cinema_row())
+    }
+
+    /// The size of the room's screen for this video, its own or the global
+    /// one.
+    pub fn screen_size(&self, settings: &Settings) -> u8 {
+        self.current_settings()
+            .screen_size
+            .unwrap_or_else(|| settings.screen_size())
     }
 
     /// How much the cinema's screen curves for this video, its own or the

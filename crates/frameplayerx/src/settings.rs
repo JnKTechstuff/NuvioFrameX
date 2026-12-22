@@ -63,6 +63,8 @@ pub const DEFAULT_PLAY_ALL_LIMIT: usize = 300;
 /// The cinema row videos start in: the second, about as large a picture as
 /// the floating screen's default.
 pub const DEFAULT_CINEMA_ROW: u8 = 2;
+/// Medium, of Small, Medium and Large.
+pub const DEFAULT_SCREEN_SIZE: u8 = 2;
 
 /// Settings › Video position's screen glow: the background round a flat
 /// screen lit by the colours at the picture's edges. Brightness and spread
@@ -481,6 +483,16 @@ impl Settings {
 
     pub fn set_cinema_row(&mut self, row: u8) {
         self.default_view.cinema_row = Some(row);
+    }
+
+    /// The den's screen size for videos that follow Settings ›
+    /// Video position, 1 being the smallest.
+    pub fn screen_size(&self) -> u8 {
+        self.default_view.screen_size.unwrap_or(DEFAULT_SCREEN_SIZE)
+    }
+
+    pub fn set_screen_size(&mut self, size: u8) {
+        self.default_view.screen_size = Some(size);
     }
 
     /// The cinema screen's curve for videos that follow Settings › Video

@@ -624,7 +624,7 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
   cargo run -p frameplayerx -- --preview /tmp/shots --script /tmp/demo.fps
 ```
 
-`environment classic` (or `luxe`) and `view cinema_row 4` show a
+`environment classic` (or `luxe`, `den`) and `view cinema_row 4` show a
 [cinema room](#cinema-rooms) from that row;
 `tools/ui-preview.sh` ends with such shots. The beach, garden, lake, city and
 aurora videos in its pictures are AI-generated test clips from
@@ -704,8 +704,9 @@ cargo run -p frameplayerx
 
 ### Cinema rooms
 
-The cinema's rooms, Classic and Luxe, are in `crates/fp-render/rooms/`,
-and `crates/fp-render/build.rs` embeds them in the binary.
+The rooms, Classic, Luxe and Den, are in
+`crates/fp-render/rooms/`, and `crates/fp-render/build.rs` embeds them in
+the binary.
 `tools/cinema/make_cinema.py` models them in Blender and bakes their
 lighting into textures (`--preview` renders stills instead). The Luxe's
 recliner is [Recliner Brown_Leather](https://sketchfab.com/3d-models/recliner-brown-leather-4e3e06cf74fe48c8b7472a3549f6b5d2)
@@ -750,7 +751,50 @@ line, front row first: the Row setting counts them. `max_curvature` is the
 screen's deepest curve, 1 over its radius in metres, where Curvature is 1:
 the generator stops the masking's edges 10 cm short of the stage's front.
 The screen and its masking are cut into strips and marked to bend, and
-the player bends them and the picture round the same circle.
+the player bends them and the picture round the same circle. `screens`, if
+there, lists the sizes the screen comes in, smallest first: each one's
+`width`, `height`, `center` and `mesh`, the mesh of `cinema.bin` that is its
+panel, drawn only while that size is chosen. The den has Small,
+Medium and Large, and the screen above is Medium.
+
+`tools/cinema/make_den.py` builds the den from free parts;
+the room, its joinery, lamps and screen are made there. Download into
+`target/cinema-models`:
+
+- `polyhaven/<asset>/`: each [Poly Haven](https://polyhaven.com/) (CC0) model
+  the script imports, as glTF with 2k textures, from
+  `https://api.polyhaven.com/files/<asset>` (no account needed)
+- `ambientcg/<material>/`: [ambientCG](https://ambientcg.com/) (CC0)
+  `WoodFloor015`, `Plaster001`, `Carpet016`, `Marble012` and `Wood095`, the
+  2K-JPG zips unpacked
+- `couch/`: [Couch Sofa](https://sketchfab.com/3d-models/couch-sofa-4c21287f43c24e91a79f983dab90f771)
+  by Pixion (CC-BY 4.0) as glTF from Sketchfab, which needs an account
+- `coat/`: [Wool Coat](https://sketchfab.com/3d-models/wool-coat-216b5f7332b5475099c930c29acf9f37)
+  by 3DECraft and `hat-scarf/`: [Hanger with hat and scarf](https://sketchfab.com/3d-models/hanger-with-hat-and-scarf-fed658f0bdca4f6c9aca90d42522fa11)
+  by Farkhad (both CC-BY 4.0), as glTF from Sketchfab
+- `art/stieglitz_flatiron.jpg` and `art/stieglitz_fifth_avenue.jpg`: the
+  Art Institute of Chicago's (CC0) images of artworks 66315 and 66718, from
+  `https://www.artic.edu/iiif/2/<image_id>/full/843,/0/default.jpg` with an
+  `AIC-User-Agent` header (without one the site asks for a browser check)
+- `art/kiara_1_dawn.jpg`: Poly Haven's tonemapped JPG of the kiara_1_dawn
+  panorama, which the print is cut from
+- `art/Empire_State_Building_at_night.jpg`: Carol M. Highsmith's photograph
+  ([Commons](https://commons.wikimedia.org/wiki/File:Empire_State_Building_at_night.jpg),
+  public domain), the city through the window
+
+```bash
+blender -b --factory-startup --python tools/cinema/make_den.py -- \
+  --models "$PWD/target/cinema-models" \
+  --out "$PWD/crates/fp-render/rooms/den" --export
+```
+
+The sofa, nearest the eyes, has a texture of its own, `sofa.jpg`, between
+`props.jpg` and `detail.png`. `--preview` renders views from the sofa
+instead, and `--check DIR` with
+`--export` renders them again from the baked textures alone, as the
+player draws the room. The furniture keeps each model's own unwrap in its
+own square of `props.jpg`; the city lies along the top fifth of
+`cinema-hall.jpg`.
 
 ### Environment variables
 
