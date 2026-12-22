@@ -406,6 +406,7 @@ impl App {
 
     pub fn frame(&mut self, renderer: &mut Renderer, mut input: FrameInput) -> FrameOutput {
         self.update();
+        self.watch_headset(input.headset_off);
         self.screen_shape = renderer.screen_shape();
         if input.recentred {
             self.recenter();
@@ -499,6 +500,33 @@ impl App {
             buzz,
             quit: self.quit,
             restart: self.restart,
+        }
+    }
+
+    /// Pauses the video as the headset comes off, once: played again from
+    /// the phone, it plays.
+    fn watch_headset(&mut self, off: bool) {
+        let came_off = off && !self.headset_off;
+        self.headset_off = off;
+        if came_off
+            && self.playback.as_ref().is_some_and(|p| {
+                matches!(
+                    p.player.state(),
+                    PlayerState::Playing | PlayerState::Buffering
+                )
+            })
+        {
+            self.pause_unwatched();
+        }
+    }
+
+    /// Pauses the open video while the headset is off, with the controls up
+    /// for when it is back on.
+    pub(super) fn pause_unwatched(&mut self) {
+        if let Some(p) = &self.playback {
+            log::info!("the headset is off: paused");
+            p.player.pause();
+            self.ui_visible = true;
         }
     }
 

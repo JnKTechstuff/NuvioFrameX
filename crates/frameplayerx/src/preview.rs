@@ -59,6 +59,7 @@
 //! | `pointer-hide` / `pointer-show` | hide or show the simulated controller ray and cursor dot |
 //! | `wait-cinema [TIMEOUT]` | run until the active cinema room has finished loading on the GPU |
 //! | `resume` | resume playback of a paused open video |
+//! | `headset off` / `headset on` | take the headset off, or put it back on |
 //! | `sweep YAW0 PITCH0 YAW1 PITCH1 FRAMES [L0 L1]` | smooth eased camera pan (with optional lights fade) |
 //! | `glide PANEL X0 Y0 X1 Y1 FRAMES` | smooth eased pointer sweep across a panel |
 //! | `fade-lights L0 L1 FRAMES` | smooth eased house-lights transition |
@@ -108,6 +109,7 @@ struct Sim {
     /// Where the eyes look, from where the head faces.
     gaze: Option<Quat>,
     hand: Hand,
+    headset_off: bool,
     start: Instant,
     last: Instant,
     frames: u64,
@@ -193,7 +195,8 @@ impl Sim {
                 frame_ms: None,
                 display_hz: None,
                 recentred: false,
-                unfocused: false,
+                unfocused: self.headset_off,
+                headset_off: self.headset_off,
                 // Its eyes stand above the floor at 0.
                 floor: Some(0.0),
             },
@@ -593,6 +596,14 @@ impl Sim {
                     p.player.play();
                 }
                 self.app.repaint_all();
+            }
+            Some("headset") => {
+                self.headset_off = match parts.get(1).copied() {
+                    Some("off") => true,
+                    Some("on") => false,
+                    _ => return Err("headset needs off or on".into()),
+                };
+                self.run_frames(3)?;
             }
             Some("close") => {
                 self.app.apply(crate::ui::Action::ClosePlayback);
@@ -1853,6 +1864,7 @@ pub fn run(args: &Args, out: &Path) -> Result<(), Error> {
             aim: None,
             ..Default::default()
         },
+        headset_off: false,
         start: Instant::now(),
         last: Instant::now(),
         frames: 0,

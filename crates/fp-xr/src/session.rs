@@ -90,6 +90,8 @@ pub struct XrSession {
     /// When the runtime last said to draw; see [`XrSession::still_shown`].
     told_to_draw: Option<Instant>,
     skipped: Skipped,
+    /// Since when the headset has read as taken off.
+    off_since: Option<Instant>,
 }
 
 /// Frames the runtime would have had go without pictures
@@ -105,6 +107,10 @@ pub struct Skipped {
 /// How long after SteamVR last said to draw the display still shows what it
 /// is sent: it goes off about 5 s after the headset reads as taken off.
 const STILL_SHOWN: Duration = Duration::from_secs(5);
+
+/// How long the headset reads as taken off before it counts as off: on a
+/// loose fit it reads so for up to about half a second, over and over.
+const OFF_AFTER: Duration = Duration::from_secs(1);
 
 /// One frame in progress.
 pub struct FrameCtx {
@@ -206,6 +212,7 @@ impl XrSession {
             shown_quads: Vec::new(),
             told_to_draw: None,
             skipped: Skipped::default(),
+            off_since: None,
         })
     }
 
@@ -243,6 +250,12 @@ impl XrSession {
 
     pub fn state(&self) -> xr::SessionState {
         self.state
+    }
+
+    /// Whether the headset was taken off and is still off. One that hasn't
+    /// been on since the app started doesn't count.
+    pub fn taken_off(&self) -> bool {
+        self.off_since.is_some_and(|t| t.elapsed() >= OFF_AFTER)
     }
 
     /// The floor's height in the play space, metres, where the runtime knows
@@ -308,7 +321,8 @@ impl XrSession {
         {
             match event {
                 xr::Event::SessionStateChanged(e) => {
-                    self.state = e.state();
+                    let before = std::mem::replace(&mut self.state, e.state());
+                    self.off_since = off_since(self.off_since, before, self.state, Instant::now());
                     log::info!("XR session state: {:?}", self.state);
                     match self.state {
                         xr::SessionState::READY => {
@@ -702,6 +716,25 @@ impl XrSession {
     }
 }
 
+/// Since when the headset has read as taken off, once the session's state
+/// goes `from` one `to` another at `now`: SteamVR stops showing the app then,
+/// while its dashboard leaves the app VISIBLE behind it.
+fn off_since(
+    since: Option<Instant>,
+    from: xr::SessionState,
+    to: xr::SessionState,
+    now: Instant,
+) -> Option<Instant> {
+    let shown = |s| matches!(s, xr::SessionState::VISIBLE | xr::SessionState::FOCUSED);
+    if shown(to) {
+        None
+    } else if shown(from) {
+        Some(now)
+    } else {
+        since
+    }
+}
+
 /// The eye pictures' size for `resolution` pixels across: the runtime's
 /// recommended shape, within its largest.
 fn eye_extent(ctx: &XrContext, resolution: u32) -> Result<vk::Extent2D> {
@@ -765,5 +798,26 @@ impl Drop for XrSession {
                 unsafe { self.gpu.device.destroy_image_view(v, None) };
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use xr::SessionState as S;
+
+    #[test]
+    fn the_headset_is_off_from_when_the_app_stops_showing_until_it_shows_again() {
+        let start = Instant::now();
+        let at = |s| start + Duration::from_secs(s);
+        // Started with the headset on the desk: it hasn't come off.
+        assert_eq!(off_since(None, S::READY, S::SYNCHRONIZED, at(0)), None);
+        assert_eq!(off_since(None, S::SYNCHRONIZED, S::VISIBLE, at(1)), None);
+        // SteamVR's dashboard over the app.
+        assert_eq!(off_since(None, S::FOCUSED, S::VISIBLE, at(2)), None);
+        let off = off_since(None, S::VISIBLE, S::SYNCHRONIZED, at(3));
+        assert_eq!(off, Some(at(3)));
+        assert_eq!(off_since(off, S::SYNCHRONIZED, S::STOPPING, at(4)), off);
+        assert_eq!(off_since(off, S::SYNCHRONIZED, S::VISIBLE, at(5)), None);
     }
 }

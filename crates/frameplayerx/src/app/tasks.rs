@@ -888,6 +888,9 @@ impl App {
                 if !self.open_hidden {
                     self.ui_visible = true;
                 }
+                if self.headset_off {
+                    self.pause_unwatched();
+                }
                 self.last_activity = Instant::now();
                 self.sub_key.clear();
                 self.ui.invalidate();
