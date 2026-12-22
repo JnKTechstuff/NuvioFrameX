@@ -168,6 +168,7 @@ background-classic = Classic
 # Short: a chip. A modern cinema room with neon lights and leather recliners.
 background-luxe = Luxe
 background-den = Den
+background-park = Park
 # Short: a chip. A night sky with northern lights over a dark floor.
 background-aurora = Aurora
 background-aurora-desc = A tiled platform at your real floor's height, floating in a starry night sky with northern lights all round the horizon, round flat videos and the menus. A screen stays just above the floor. Your room replaces it while it shows.
@@ -505,6 +506,7 @@ adjust-distance = Distance
 adjust-width = Width
 adjust-screen-size = Screen size
 adjust-screen-size-desc = How big the screen on the wall is.
+adjust-seat-distance-desc = How far you sit from the screen.
 screen-size-small = Small
 screen-size-medium = Medium
 screen-size-large = Large
@@ -1246,6 +1248,7 @@ toast-volume = Volume { $percent }%
 toast-height = Height { $metres } m
 toast-row = Row { $row }
 toast-screen-size = Screen size: { $size }
+toast-seat-distance = { $metres } m from the screen
 # Which video in the list is playing.
 toast-queue-position = { $at } of { $of }
 toast-subtitles = Subtitles: { $title }

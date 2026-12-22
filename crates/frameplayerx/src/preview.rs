@@ -21,8 +21,8 @@
 //! | `km-devices [NAMES]` | list connected keyboard/mouse names in Settings › Controls |
 //! | `look-at PANEL X Y` | turn the head to a panel's fractional X, Y: with hands-free navigation, its dot goes there |
 //! | `foveation off/low/high` | set Settings › General › Display › Foveated rendering |
-//! | `environment classic/luxe/den/dark` | set the global flat-video background |
-//! | `video-environment classic/luxe/den/dark/global` | set the open video's background |
+//! | `environment classic/luxe/den/park/dark` | set the global flat-video background |
+//! | `video-environment classic/luxe/den/park/dark/global` | set the open video's background |
 //! | `format-flat` | play the open video on a flat screen, keeping its stereo layout |
 //! | `hide-controls` | hide floating panels and controller rays while a video plays |
 //! | `aim YAW PITCH` | controller ray direction in degrees |
@@ -624,12 +624,13 @@ impl Sim {
                     Some("classic") => Classic,
                     Some("luxe") => Luxe,
                     Some("den") => Den,
+                    Some("park") => Park,
                     Some("dark") => Colour,
                     Some("aurora") => Aurora,
                     Some("global") if local => UseGlobal,
                     _ => {
                         return Err(
-                            "expected classic, luxe, den, dark, aurora, or global for a video"
+                            "expected classic, luxe, den, park, dark, aurora, or global for a video"
                                 .into(),
                         );
                     }

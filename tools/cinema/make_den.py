@@ -1338,7 +1338,7 @@ def surface_area(obj):
 def atlas_uvs(objs, padding=0.003):
     """Lays out the furniture's texture: each model keeps its own unwrap
     and what is made here gets one, each in a square of the atlas sized by
-    its surface area, packed in shelves."""
+    its surface area (or its own "side"), packed in shelves."""
     cells = []
     for obj in objs:
         mesh = obj.data
@@ -1369,7 +1369,7 @@ def atlas_uvs(objs, padding=0.003):
         size = max(max(us) - lo.x, max(vs) - lo.y, 1e-6)
         for l in atlas.data:
             l.uv = (l.uv - lo) / size
-        cells.append([obj, math.sqrt(surface_area(obj))])
+        cells.append([obj, obj.get("side") or math.sqrt(surface_area(obj))])
     cells.sort(key=lambda c: -c[1])
 
     def shelves(scale):
@@ -1390,9 +1390,11 @@ def atlas_uvs(objs, padding=0.003):
         mid = (lo + hi) / 2
         lo, hi = (mid, hi) if shelves(mid) is not None else (lo, mid)
     for obj, x, y, d in shelves(lo):
-        inner = d - 2 * padding
+        # The least things have squares hardly wider than two margins.
+        margin = min(padding, d / 4)
+        inner = d - 2 * margin
         for l in obj.data.uv_layers["Atlas"].data:
-            l.uv = (x + padding + l.uv.x * inner, y + padding + l.uv.y * inner)
+            l.uv = (x + margin + l.uv.x * inner, y + margin + l.uv.y * inner)
         obj.data.uv_layers.active = obj.data.uv_layers["Atlas"]
 
 
@@ -1478,14 +1480,14 @@ def export(out, samples, check_dir=None):
              out / "props.jpg", 95)
     # Seen close: wide filled margins, so shrinking the texture with
     # distance never blends the empty space between pieces into a seam.
-    mc.baked("Sofa", 4096, [(sofa, ())], samples, out / "sofa.jpg", 95, margin=32)
+    mc.baked("Sofa", 4096, [(sofa, ())], samples, out / "near.jpg", 95, margin=32)
     records = [
         mc.mesh_record(shell, 0, 0, 0.0, 1e9, [tuple(EYE)], True),
         mc.mesh_record(props, 1, 0, 0.0, 1e9, [tuple(EYE)], True),
         *(mc.mesh_record(o, 1, 0, 0.0, 1e9, [tuple(EYE)], True) for o in screens),
         mc.mesh_record(sofa, 2, 0, 0.0, 1e9, [tuple(EYE)], True),
     ]
-    # The player's textures: cinema-hall.jpg, props.jpg, sofa.jpg, then
+    # The player's textures: cinema-hall.jpg, props.jpg, near.jpg, then
     # detail.png.
     mc.detail_texture(out / "detail.png")
     (out / "cinema.bin").write_bytes(
@@ -1515,7 +1517,7 @@ def check(out, check_dir, shell, props, sofa):
     baked textures, each surface's light as baked."""
     scene = bpy.context.scene
     for obj, image, uv in ((shell, "cinema-hall.jpg", "UVMap"), (props, "props.jpg", "Atlas"),
-                           (sofa, "sofa.jpg", "Atlas")):
+                           (sofa, "near.jpg", "Atlas")):
         m = bpy.data.materials.new(f"Baked {image}")
         m.use_nodes = True
         nodes, links = m.node_tree.nodes, m.node_tree.links

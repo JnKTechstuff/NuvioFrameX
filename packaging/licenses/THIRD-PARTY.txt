@@ -110,6 +110,13 @@ The den's other furniture, plants and print: Poly Haven models and
   simplified, rearranged and lighting baked into them
   (crates/fp-render/rooms/den).
 
+The park's picnic things and far trees: Poly Haven models and the
+  moonlit_golf panorama (https://polyhaven.com/), and its grass from
+  ambientCG (https://ambientcg.com/), all CC0 1.0
+  (https://creativecommons.org/publicdomain/zero/1.0/). Changed:
+  simplified, repeated and lighting baked into them, the trees cut out
+  against the sky (crates/fp-render/rooms/park).
+
 The Luxe cinema room's seats: based on "Recliner Brown_Leather"
   (https://sketchfab.com/3d-models/recliner-brown-leather-4e3e06cf74fe48c8b7472a3549f6b5d2)
   by Puneet Sharma (https://sketchfab.com/Eshi_Nito), licensed under

@@ -1391,7 +1391,8 @@ def detail_bytes(normal, material):
     lights down, bits 1-2 the pattern, bits 3-4 the player axis the face
     mostly faces, which the pattern is projected along, bit 5 goes out with
     the house lights, bit 6 plain white, bit 7 bends with the screen), the
-    pattern's strength out of 255 and its tile in centimetres. The player
+    pattern's strength out of 255, its tile in centimetres and how much of
+    its light is a lamp's (mesh_record). The player
     works out where in the pattern a vertex is from its position, which
     keeps vertices small."""
     pattern, strength, tile = DETAIL.get(material, (0, 0.0, 0.01))
@@ -1402,9 +1403,49 @@ def detail_bytes(normal, material):
     return flags, round(strength * 255), round(tile * 100), 0
 
 
-def mesh_record(obj, texture, cull, near, far, instances, offset):
+# The size of the textures that say how much of a room's light its lamps give.
+SHARE = 1024
+
+
+def light_shown(sheet):
+    """How bright a texture (rows from the top, colours as shown) is, as
+    light, in SHARE x SHARE parts of it."""
+    shown = np.where(sheet <= 0.04045, sheet / 12.92, ((sheet + 0.055) / 1.055) ** 2.4)
+    light = shown @ np.array((0.2126, 0.7152, 0.0722), np.float32)
+    n = len(light) // SHARE
+    return light.reshape(SHARE, n, SHARE, n).mean((1, 3))
+
+
+def picture(path):
+    """A square picture's colours as shown, rows from the top."""
+    image = bpy.data.images.load(str(path), check_existing=False)
+    size = image.size[0]
+    flat = np.empty(size * size * 4, np.float32)
+    image.pixels.foreach_get(flat)
+    bpy.data.images.remove(image)
+    return flat.reshape(size, size, 4)[::-1, :, :3]
+
+
+def lamp_share(obj, lit, dark):
+    """For each corner of `obj`'s faces, how much of its light in the texture
+    `lit` is gone in `dark`, where some lamps are out, of 255."""
+    gone = 1.0 - np.clip((dark + 2e-4) / (lit + 2e-4), 0.0, 1.0)
+    # What the bakes' grain alone makes of it is nothing.
+    gone = np.where(gone < 0.08, 0.0, gone)
+    uv = np.empty(len(obj.data.loops) * 2, np.float32)
+    obj.data.uv_layers.active.data.foreach_get("uv", uv)
+    uv = uv.reshape(-1, 2)
+    x = np.clip((uv[:, 0] * SHARE).astype(int), 0, SHARE - 1)
+    y = np.clip(((1.0 - uv[:, 1]) * SHARE).astype(int), 0, SHARE - 1)
+    return np.round(gone[y, x] * 255).astype(int)
+
+
+def mesh_record(obj, texture, cull, near, far, instances, offset, lamp=None):
     """One mesh of the player's room file: vertices (position, texture
-    coordinate, detail_bytes), triangles, and where it is drawn."""
+    coordinate, detail_bytes), triangles, and where it is drawn: places,
+    each with a turn about the vertical, radians, if it has one. `lamp`, for
+    each corner of its faces, is how much of its light goes out with the
+    house lights, out of 255."""
     mesh = obj.data
     mesh.calc_loop_triangles()
     uv = mesh.uv_layers.active.data
@@ -1418,7 +1459,8 @@ def mesh_record(obj, texture, cull, near, far, instances, offset):
             co = world @ mesh.vertices[mesh.loops[loop].vertex_index].co
             p = to_player(co, offset)
             u, v = uv[loop].uv
-            packed = struct.pack("<5f4B", *p, u, 1.0 - v, *extra)
+            out = extra[3] if lamp is None else int(lamp[loop])
+            packed = struct.pack("<5f4B", *p, u, 1.0 - v, *extra[:3], out)
             if packed not in index:
                 index[packed] = len(index)
                 vertices.extend(packed)
@@ -1426,7 +1468,8 @@ def mesh_record(obj, texture, cull, near, far, instances, offset):
     head = struct.pack("<IIffIII", texture, cull, near, far, len(index), len(indices),
                        len(instances))
     body = vertices + struct.pack(f"<{len(indices)}I", *indices)
-    body += b"".join(struct.pack("<4f", *to_player(Vector(at)), 0.0) for at in instances)
+    body += b"".join(struct.pack("<4f", *to_player(Vector(at[:3])), at[3] if len(at) > 3 else 0.0)
+                     for at in instances)
     print(f"{obj.name}: {len(indices) // 3} triangles x {len(instances)}", flush=True)
     return head + body
 

@@ -935,8 +935,12 @@ impl Renderer {
                 &[self.tex_layout, self.tex_layout],
                 crate::cinema::PUSH_BYTES,
             )?;
-            room.pipeline =
-                crate::cinema::pipeline(&self.gpu, room.layout, self.color_format, video_rate)?;
+            let layout = room.layout;
+            let mesh = |fragment| {
+                crate::cinema::pipeline(&self.gpu, fragment, layout, self.color_format, video_rate)
+            };
+            room.pipeline = mesh(c"fs_main")?;
+            room.sky_pipe = mesh(c"fs_sky")?;
             room.scene_pipe = pipeline::create(
                 &self.gpu,
                 &PipelineDesc {
@@ -2167,6 +2171,7 @@ impl Renderer {
                 self.current,
                 vp.map(|m| m * cinema.pose),
                 between,
+                cinema.seat - cinema.room.seat(1),
                 cinema.size,
             );
         }
@@ -2210,11 +2215,11 @@ impl Renderer {
             p.fovea = gaze.extend(1.0);
             p.fovea_zones = Vec4::new(inner.to_radians(), outer.to_radians(), 0.0, 0.0);
         }
-        if video.cinema.is_some() {
+        if let Some(cinema) = video.cinema {
             let depth = eyes.map(|e| {
                 crate::cinema::screen_depth(
                     e.view * video.screen_pose,
-                    e.proj,
+                    crate::math::from_near(e.proj, cinema.room.near()),
                     p.screen.xy(),
                     p.screen.z,
                 )
@@ -2578,7 +2583,8 @@ impl Renderer {
                 );
                 d.cmd_set_scissor(cmd, 0, &[area]);
                 if let Some((cinema, room)) = room {
-                    room.draw(gpu, cmd, vp[eye], cinema);
+                    let proj = crate::math::from_near(eyes[eye].proj, cinema.room.near());
+                    room.draw(gpu, cmd, proj * eyes[eye].view, cinema);
                 }
                 let screen_area = if room.is_some() {
                     if frame_desc.is_some() {

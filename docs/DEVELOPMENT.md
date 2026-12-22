@@ -624,7 +624,7 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
   cargo run -p frameplayerx -- --preview /tmp/shots --script /tmp/demo.fps
 ```
 
-`environment classic` (or `luxe`, `den`) and `view cinema_row 4` show a
+`environment classic` (or `luxe`, `den`, `park`) and `view cinema_row 4` show a
 [cinema room](#cinema-rooms) from that row;
 `tools/ui-preview.sh` ends with such shots. The beach, garden, lake, city and
 aurora videos in its pictures are AI-generated test clips from
@@ -704,7 +704,7 @@ cargo run -p frameplayerx
 
 ### Cinema rooms
 
-The rooms, Classic, Luxe and Den, are in
+The rooms, Classic, Luxe, Den and Park, are in
 `crates/fp-render/rooms/`, and `crates/fp-render/build.rs` embeds them in
 the binary.
 `tools/cinema/make_cinema.py` models them in Blender and bakes their
@@ -754,8 +754,20 @@ The screen and its masking are cut into strips and marked to bend, and
 the player bends them and the picture round the same circle. `screens`, if
 there, lists the sizes the screen comes in, smallest first: each one's
 `width`, `height`, `center` and `mesh`, the mesh of `cinema.bin` that is its
-panel, drawn only while that size is chosen. The den has Small,
-Medium and Large, and the screen above is Medium.
+panel, drawn only while that size is chosen. The den has Small, Medium and
+Large, and the screen above is Medium. `distances`, if there, is how near
+the screen (`nearest`) and how far from it (`farthest`) you may sit in a
+room without rows, metres; its one seat is where you start, and the meshes
+in `yours` go with you from there. The park has them: your blanket, and the
+grass round it. A vertex's last byte is how much of its light goes out
+altogether with the house lights: a lantern's in the park. `dimmed`
+is how much of the room's light stays with the house lights down, 0.042
+unless given. `near` is how near your eyes the room is cut off, 0.05 m unless
+given: the park's 0.2 lets the player tell things 45 m away apart in depth.
+`sky`, if there, is the mesh of a room under the open sky: the player draws
+it last and works its colour out, with the aurora's stars
+(`shaders/stars.wgsl`), its texture `sky.png` saying where trees hide it
+(red) and where a light shines among them (green).
 
 `tools/cinema/make_den.py` builds the den from free parts;
 the room, its joinery, lamps and screen are made there. Download into
@@ -788,13 +800,32 @@ blender -b --factory-startup --python tools/cinema/make_den.py -- \
   --out "$PWD/crates/fp-render/rooms/den" --export
 ```
 
-The sofa, nearest the eyes, has a texture of its own, `sofa.jpg`, between
+The sofa, nearest the eyes, has a texture of its own, `near.jpg`, between
 `props.jpg` and `detail.png`. `--preview` renders views from the sofa
 instead, and `--check DIR` with
 `--export` renders them again from the baked textures alone, as the
 player draws the room. The furniture keeps each model's own unwrap in its
 own square of `props.jpg`; the city lies along the top fifth of
 `cinema-hall.jpg`.
+
+`tools/cinema/make_park.py` builds the park in the same way, from more
+Poly Haven models in `polyhaven/`, `ambientcg/Grass004/`,
+`art/moonlit_golf.jpg`, the tonemapped JPG of Poly Haven's moonlit_golf
+panorama, and `fonts/Limelight-Regular.ttf` and `fonts/AmaticSC-Bold.ttf`
+from [Google Fonts](https://fonts.google.com/) (OFL), which the food van is
+lettered in:
+
+```bash
+blender -b --factory-startup --python tools/cinema/make_park.py -- \
+  --models "$PWD/target/cinema-models" \
+  --out "$PWD/crates/fp-render/rooms/park" --export
+```
+
+Its grass is a picture of real blades seen from the blanket, laid back on
+flat ground (`cinema-hall.jpg`): the player draws one sample a pixel, and
+blades thinner than that would sparkle as the head moves. It is right from
+your eyes only, so it moves with you. The food van's shelves, menu, wheels
+and signs are painted onto a few flat sheets for the same reason.
 
 ### Environment variables
 

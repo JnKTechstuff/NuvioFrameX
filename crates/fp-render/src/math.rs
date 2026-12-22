@@ -45,6 +45,14 @@ pub fn projection(fov: Fov, near: f32, far: f32) -> Mat4 {
     Mat4::from_cols_array(&m)
 }
 
+/// `proj` cutting off at `near` metres instead: the farther that is, the
+/// finer its depths tell far things apart.
+pub(crate) fn from_near(mut proj: Mat4, near: f32) -> Mat4 {
+    proj.z_axis.z = -1.0;
+    proj.w_axis.z = -near;
+    proj
+}
+
 /// World → eye transform for an eye at `position` with `orientation`.
 pub fn view(position: Vec3, orientation: Quat) -> Mat4 {
     Mat4::from_rotation_translation(orientation, position).inverse()
@@ -66,5 +74,14 @@ mod tests {
         );
         let z = p * glam::Vec4::new(0.0, 0.0, -0.05, 1.0);
         assert!((z.z / z.w).abs() < 1e-5, "near plane maps to depth 0");
+        let far_off = from_near(p, 0.2);
+        let depth = |m: Mat4, z: f32| {
+            let c = m * glam::Vec4::new(0.3, 0.2, z, 1.0);
+            c.z / c.w
+        };
+        assert!(depth(far_off, -0.2).abs() < 1e-6);
+        assert!(depth(far_off, -1000.0) < 1.0, "nothing is too far");
+        let apart = |m| depth(m, -45.2) - depth(m, -45.0);
+        assert!(apart(far_off) > 3.9 * apart(p));
     }
 }

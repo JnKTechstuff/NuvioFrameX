@@ -6,6 +6,7 @@ use fp_media::PixelLayout;
 use fp_media::frame::{ColorInfo, Matrix};
 use fp_media::info::Transfer;
 use glam::{EulerRot, Mat4, Quat, Vec2, Vec3, Vec4};
+use std::ops::RangeInclusive;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Matches `struct Params` in shaders/scene.wgsl (std140-compatible: every
@@ -243,6 +244,9 @@ pub struct CinemaParams {
     pub room: CinemaRoom,
     /// Room metres to world space, from [`CinemaRoom::pose`].
     pub pose: Mat4,
+    /// The seat `pose` is from, room metres: what is yours in the room
+    /// stands about it.
+    pub seat: Vec3,
     /// House lights, from fully dimmed (0) to fully lit (1).
     pub lights: f32,
     /// How much of the room's dimmed light stays on with the house lights
@@ -268,10 +272,16 @@ pub enum CinemaRoom {
     Classic,
     Luxe,
     Den,
+    Park,
 }
 
 impl CinemaRoom {
-    pub const ALL: [CinemaRoom; 3] = [CinemaRoom::Classic, CinemaRoom::Luxe, CinemaRoom::Den];
+    pub const ALL: [CinemaRoom; 4] = [
+        CinemaRoom::Classic,
+        CinemaRoom::Luxe,
+        CinemaRoom::Den,
+        CinemaRoom::Park,
+    ];
 
     pub(crate) const fn slot(self) -> usize {
         self as usize
@@ -324,6 +334,16 @@ impl CinemaRoom {
         amount.clamp(0.0, 1.0) * self.asset().max_curvature
     }
 
+    /// How much of its light stays with the house lights down, 0 to 1.
+    pub(crate) fn dimmed(self) -> f32 {
+        self.asset().dimmed
+    }
+
+    /// How near the eyes it is cut off, metres.
+    pub(crate) fn near(self) -> f32 {
+        self.asset().near
+    }
+
     /// Whether its screen can curve.
     pub fn curves(self) -> bool {
         self.asset().max_curvature > 0.0
@@ -337,6 +357,31 @@ impl CinemaRoom {
     /// The eyes of the middle seat in `row`, 1 being the front row.
     pub fn seat(self, row: u8) -> Vec3 {
         row_seat(self.asset().seats, row)
+    }
+
+    /// How near the screen and how far from it, metres, you may sit in a
+    /// room without rows.
+    pub fn distances(self) -> Option<RangeInclusive<f32>> {
+        self.asset().distances.map(|[near, far]| near..=far)
+    }
+
+    /// The eyes of a seat in a room without rows, `metres` from the screen,
+    /// or where the room has it.
+    pub fn seat_away(self, metres: Option<f32>) -> Vec3 {
+        let seat = self.seat(1);
+        match (self.distances(), metres) {
+            (Some(all), Some(metres)) => Vec3 {
+                z: self.asset().screen_center[2] + metres.clamp(*all.start(), *all.end()),
+                ..seat
+            },
+            _ => seat,
+        }
+    }
+
+    /// How far from the screen the seat `metres` away is, which may be past
+    /// either end, or where the room has it.
+    pub fn distance(self, metres: Option<f32>) -> f32 {
+        self.seat_away(metres).z - self.asset().screen_center[2]
     }
 
     /// Room metres to world space: `seat`'s eyes at `viewer`'s origin,

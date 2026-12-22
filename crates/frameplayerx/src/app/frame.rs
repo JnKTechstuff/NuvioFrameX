@@ -1370,7 +1370,11 @@ impl App {
                 video.pixel_aspect = v.pixel_aspect as f32;
                 if let Some(room) = p.cinema_room(&self.settings, input.passthrough_available) {
                     showing = true;
-                    let seat = room.seat(p.cinema_row(&self.settings));
+                    let seat = if room.distances().is_some() {
+                        room.seat_away(p.seat_distance(&self.settings))
+                    } else {
+                        room.seat(p.cinema_row(&self.settings))
+                    };
                     let pose = room.pose(player, seat);
                     let house = self.settings.house_lights;
                     let lights = self.cinema.lights_at(
@@ -1384,6 +1388,7 @@ impl App {
                     video.cinema = Some(CinemaParams {
                         room,
                         pose,
+                        seat,
                         lights,
                         lights_down: house.playing,
                         curvature,

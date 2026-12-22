@@ -1089,27 +1089,30 @@ it goes back to the setting.
 
 ### Cinema
 
-A flat video can play in a cinema instead of on a floating screen. Pick a
-room under **Background**, in Settings › Video position for every video
-or on the Position tab for the one playing: **Classic**, a stadium hall
-with red velvet seats, **Luxe**, an open room with neon lights and
-leather recliners, or **Den**, a modern flat high over Manhattan at
-night, with a big screen on the wall and the city through the window.
-**Use global** there makes a video follow Settings again. The picture
-fills as much of the room's screen as its shape allows, with black beside
-or above it, and the house lights dim as it plays and come up when you
-pause.
+A flat video can play in a cinema instead of on a floating screen. Pick a room
+under **Background**, in Settings › Video position for every video or on the
+Position tab for the one playing: **Classic**, a stadium hall with red velvet
+seats, **Luxe**, an open room with neon lights and leather recliners, **Den**,
+a modern flat high over Manhattan at night, with a big screen on the wall and
+the city through the window, or **Park**, an open-air cinema on a wide meadow
+under the stars, watched from a picnic blanket. **Use global** there makes a
+video follow Settings again. The picture fills as much of the room's screen as
+its shape allows, with black beside or above it, and the house lights dim as
+it plays and come up when you pause.
 
 You sit in the middle of a row, facing the screen. **Row** and **Curvature**,
 under the rooms, pick the row, 1 being the front row, and how much the screen
 curves round you, from flat at 0 to its edges 0.8 m nearer at 1. They start at
 row 2 and flat. In Den you sit on the sofa, and **Screen size** picks how big
 the screen on the wall is instead: **Small**, **Medium** or **Large**, Medium
-at first. A video follows Settings' until you change them on its Position tab.
-In a cinema, zooming with the controller moves you a row forward or back, or in
-Den makes the screen a size larger or smaller, and the Position tab leaves out
-the floating screen's Height, Distance, Width and Curvature, which stay as
-they are for when the cinema doesn't show. Recentering, **Put back** and dragging the picture with grip and
+at first. In Park, **Distance** moves your blanket nearer the screen or
+farther from it, from 16 to 45 metres, 26 at first, and the lanterns go out as
+the film starts. A video follows Settings' until you change them on its
+Position tab. In a cinema, zooming with the controller moves you a row forward
+or back, in Park two metres, or in Den makes the screen a size larger or
+smaller, and the Position tab leaves out the floating screen's Height,
+Distance, Width and Curvature, which stay as they are for when the cinema
+doesn't show. Recentering, **Put back** and dragging the picture with grip and
 trigger turn the whole cinema with it, and recentering lying back tips it back
 with you. **Screen follows you** stays off in a cinema.
 

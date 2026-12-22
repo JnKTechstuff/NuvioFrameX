@@ -13,6 +13,9 @@ struct PushConstants {
     // The screen's centre (height, depth) and its width and height, room
     // metres.
     screen: vec4<f32>,
+    // How much of the room's light stays with the lights down, before
+    // lights_down.
+    dimmed: f32,
 };
 
 @group(0) @binding(0) var samp: sampler;
@@ -30,9 +33,12 @@ struct VsOut {
     @location(1) shade: vec2<f32>,
     // The pattern, then bit 6 for plain white.
     @location(2) @interpolate(flat) pattern: u32,
+    // Where it is, room metres: only the sky's, seen from the seat at the
+    // origin.
+    @location(3) at: vec3<f32>,
 };
 
-// `packed` is cinema_mesh::Vertex's flags, strength and tile; `place` is
+// `packed` is cinema_mesh::Vertex's flags, strength, tile and lamp; `place` is
 // where this copy of the mesh stands, room metres, and its turn about the
 // vertical.
 @vertex
@@ -58,6 +64,7 @@ fn vs_main(
     }
     var out: VsOut;
     out.pos = pc.view_proj_model * vec4<f32>(pos, 1.0);
+    out.at = pos;
     // The pattern lies across the axis the face mostly faces, in the mesh's
     // own metres.
     let axis = (flags >> 3u) & 3u;
@@ -71,7 +78,7 @@ fn vs_main(
     let spill = (1.0 - smoothstep(sc.x - 0.39 * sc.w, sc.x + 0.53 * sc.w, pos.y))
         * (1.0 - smoothstep(sc.y + 0.18 * sc.z, sc.y + 1.43 * sc.z, pos.z));
     let glow = f32(flags & 1u) * mix(pc.lights_down, 1.0, pc.lights);
-    let dimmed = pc.lights_down * select(0.042 + 0.041 * spill, 0.0, (flags & 32u) != 0u);
+    let dimmed = pc.lights_down * (1.0 - f32(packed.w) / 255.0) * select(pc.dimmed + 0.041 * spill, 0.0, (flags & 32u) != 0u);
     let exposure = max(mix(dimmed, 0.95, pc.lights), 0.95 * glow);
     out.shade = vec2<f32>(exposure, f32(packed.y) / 255.0);
     return out;
@@ -87,4 +94,32 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         vec4<u32>(0u, 1u, 2u, 3u) == vec4<u32>(in.pattern & 3u));
     let grain = max(1.0 + 2.0 * in.shade.y * dot(patterns, pick), 0.0);
     return vec4<f32>(base * grain * in.shade.x, 1.0);
+}
+
+// The open sky over a room: dark blue, paler at the horizon, with the
+// aurora's stars. Its texture is what stands against it far off: red, how
+// much of the sky shows (trees being dark), and green, lights among them.
+@fragment
+fn fs_sky(in: VsOut) -> @location(0) vec4<f32> {
+    let d = normalize(in.at);
+    let step = max(abs(dpdx(d)), abs(dpdy(d)));
+    // Where foveated rendering shades a block of pixels as one, a block's.
+    let block = max(length(step), 1e-5);
+    let far = textureSample(atlas, samp, in.uv.xy).rgb;
+    let rise = clamp(d.y, 0.0, 1.0);
+    let sky = mix(vec3<f32>(0.0110, 0.0135, 0.0250), vec3<f32>(0.0007, 0.0010, 0.0028),
+        smoothstep(0.0, 0.70, pow(rise, 0.65)));
+    // Twice the aurora's, the same sky turned a little: far from a town
+    // there are more. None low down, where the trees are and the air is
+    // thick.
+    let turned = vec3<f32>(0.8 * d.x + 0.6 * d.z, d.y, 0.8 * d.z - 0.6 * d.x);
+    let pixel = min(block, 0.0006);
+    let star = 1.5 * (stars(d, pixel, block) + stars(turned, pixel, block))
+        * smoothstep(0.12, 0.32, d.y);
+    let c = ((sky + star) * far.r + vec3<f32>(1.0, 0.72, 0.42) * far.g) * in.shade.x;
+    // So dark a gradient has only a few steps in 8 bits: grain as fine as a
+    // step keeps them from showing as bands.
+    let grain = fract(52.9829189 * fract(dot(in.pos.xy, vec2<f32>(0.06711056, 0.00583715)))) - 0.5;
+    let one = max(vec3<f32>(0.0003035), 0.0089 * pow(max(c, vec3<f32>(0.0)), vec3<f32>(0.583)));
+    return vec4<f32>(max(c + grain * one, vec3<f32>(0.0)), 1.0);
 }

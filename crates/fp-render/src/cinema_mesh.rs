@@ -23,6 +23,17 @@ pub(crate) struct CinemaAsset {
     /// The sizes its screen comes in, smallest first; none for a screen of
     /// one size, the one above.
     pub screens: &'static [ScreenSize],
+    /// How near the screen and how far from it you may sit in a room
+    /// without rows, metres; its one seat is where you start.
+    pub distances: Option<[f32; 2]>,
+    /// The meshes of the room file that go with you from there.
+    pub yours: &'static [u32],
+    /// The mesh of the room file that is the open sky over it.
+    pub sky: Option<u32>,
+    /// How much of its light stays with the house lights down, 0 to 1.
+    pub dimmed: f32,
+    /// How near the eyes it is cut off, metres.
+    pub near: f32,
 }
 
 /// One of the sizes a room's screen comes in. Its own panel, the mesh
@@ -60,7 +71,9 @@ pub(crate) struct Vertex {
     pub strength: u8,
     /// The pattern's tile, centimetres.
     pub tile: u8,
-    pub unused: u8,
+    /// How much of its light goes out altogether with the house lights, as a
+    /// lantern's does, out of 255.
+    pub lamp: u8,
 }
 
 /// Where one copy of a mesh stands: room metres and a turn about the
@@ -76,6 +89,10 @@ pub(crate) struct MeshData {
     pub texture: usize,
     /// The screen size, from 1, whose panel this is: drawn only with it.
     pub screen: Option<u8>,
+    /// It stands about your seat, wherever that is.
+    pub yours: bool,
+    /// The open sky: drawn last, with stars.
+    pub sky: bool,
     /// Copies out of view are left out and the rest drawn nearest first;
     /// otherwise it is drawn whole, its triangles ordered from the back of
     /// the room.
@@ -135,6 +152,12 @@ pub(crate) fn load(room: CinemaRoom) -> Result<RoomData> {
             .get_mut(screen.mesh as usize)
             .ok_or_else(damaged)?
             .screen = Some(size);
+    }
+    for &mesh in asset.yours {
+        meshes.get_mut(mesh as usize).ok_or_else(damaged)?.yours = true;
+    }
+    if let Some(sky) = asset.sky {
+        meshes.get_mut(sky as usize).ok_or_else(damaged)?.sky = true;
     }
     for mesh in &mut meshes {
         if mesh.texture >= textures.len() || Some(mesh.texture) == detail {
@@ -206,6 +229,8 @@ fn placed_meshes(bytes: &[u8]) -> Result<(Vec<MeshData>, Option<usize>)> {
             Ok(MeshData {
                 texture,
                 screen: None,
+                yours: false,
+                sky: false,
                 culled,
                 near,
                 far,

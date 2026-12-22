@@ -495,6 +495,16 @@ impl Settings {
         self.default_view.screen_size = Some(size);
     }
 
+    /// How far from the park's screen videos that follow Settings › Video
+    /// position are watched, metres; `None` where the room has you.
+    pub fn seat_distance(&self) -> Option<f32> {
+        self.default_view.seat_distance
+    }
+
+    pub fn set_seat_distance(&mut self, metres: f32) {
+        self.default_view.seat_distance = Some(metres);
+    }
+
     /// The cinema screen's curve for videos that follow Settings › Video
     /// position.
     pub fn cinema_curvature(&self) -> f32 {
