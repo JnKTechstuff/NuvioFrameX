@@ -1456,20 +1456,22 @@ with FramePlayerX closed, add `"max_height": 2160` (or another height) to
 the source's entry in `~/.config/frameplayerx/sources.json`. Jellyfin,
 Emby, Plex, DeoVR feeds and HereSphere APIs take it.
 
-Skipping while the server transcodes asks it to start again from there,
-which takes a few seconds. A feed's height marked "can't skip" is
-transcoded only from the start. Jellyfin and Emby send one audio track: the
-one you picked for the video, else the one in your **Audio language**, else
-the server's default. Feeds and Plex choose it themselves. Jellyfin, Emby
-and feeds send none of the file's own subtitles; subtitle files still show.
-While Plex transcodes, the audio and subtitle lists select
-the original server tracks and restart from the current position, keeping
-the pause state. Selected Plex subtitles are burned into the picture.
-Downloaded subtitles also work while Plex transcodes. Selecting one turns
-off any Plex subtitle and plays the downloaded file locally.
-Plex uses progressive H.264/AAC video; multipart originals require a
-server transcode. Its server must permit transcoding. HLS-only delivery
-is not supported.
+Skipping while the server transcodes asks it to start again from there, which
+takes a few seconds. A feed's height marked "can't skip" is transcoded only
+from the start. Jellyfin, Emby and Plex send one audio track: the one you
+picked for the video, else (on Jellyfin and Emby) the one in your **Audio
+language**, else the server's choice. Feeds always choose it themselves.
+Jellyfin, Emby and feeds send none of the file's own subtitles; subtitle files
+still show.
+
+While Plex transcodes, the audio and subtitle lists select the original server
+tracks and restart from the current position, keeping the pause state.
+Selected Plex subtitles are burned into the picture. Plex keeps the tracks you
+pick for the video, so its other apps start with them too. Downloaded
+subtitles also work while Plex transcodes. Selecting one turns off any Plex
+subtitle and plays the downloaded file locally. Plex uses progressive
+H.264/AAC video; multipart originals require a server transcode. Its server
+must permit transcoding. HLS-only delivery is not supported.
 
 The server does the work, so how far it can go depends on it: a server
 without a graphics card may not keep up with an 8K file, whatever the

@@ -375,7 +375,10 @@ the original Part.
 Plex transcodes use progressive Matroska over `ByteSource`, not FFmpeg
 networking. Restarting after a seek creates an encoding session distinct
 from the watch-report session and stops the previous encoding. Original
-server track IDs survive the restart.
+server track IDs survive the restart. Plex (1.43.6) plays the audio and burns
+in the subtitles saved for the video, whatever the address asks for, so a
+picked track is saved there first (`PUT /library/parts/<id>`). Its other apps
+follow what is saved, so the Audio language setting isn't.
 
 **Libraries and cards.** A library is a source (`SourceConfig::Library`)
 whose folder is scanned into the database under its own id

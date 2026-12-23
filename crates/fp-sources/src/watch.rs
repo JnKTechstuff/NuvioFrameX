@@ -38,6 +38,7 @@ pub struct WatchSession {
     /// Selected source media and stream identities, independent of output
     /// stream indexes after a server transcode.
     pub media_id: Option<String>,
+    /// None leaves the track to the server. Plex saves the ones given.
     pub audio_stream: Option<String>,
     pub subtitle_stream: Option<String>,
 }

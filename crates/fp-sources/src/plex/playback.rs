@@ -240,19 +240,6 @@ impl PlexSource {
             .filter(|d| d.is_finite() && *d > 0.0)
             .map(|d| (d * 1000.0) as u64);
         session.media_id = location.media.clone();
-        if let Some((_, raw)) = lock(&self.metadata).get(&location.id).cloned()
-            && let Ok(media) = self.choose_media(&raw, location.media.as_deref())
-            && let Some(part) = array(media, "Part").first()
-        {
-            session.audio_stream = array(part, "Stream")
-                .iter()
-                .find(|s| num(s, "streamType") == Some(2.0) && boolean(s, "selected") == Some(true))
-                .and_then(|s| text(s, "id"));
-            session.subtitle_stream = array(part, "Stream")
-                .iter()
-                .find(|s| num(s, "streamType") == Some(3.0) && boolean(s, "selected") == Some(true))
-                .and_then(|s| text(s, "id"));
-        }
         Ok(session)
     }
 

@@ -734,9 +734,7 @@ fn open_request(
         .is_some_and(|s| s.kind() == fp_sources::SourceKind::Plex)
         && let Some(session) = source_session.as_mut()
     {
-        if req.source_audio.is_some() {
-            session.audio_stream = req.source_audio.clone();
-        }
+        session.audio_stream = req.source_audio.clone();
         session.subtitle_stream = Some(req.source_subtitle.clone().unwrap_or_else(|| "0".into()));
     }
     let targets = source
@@ -762,7 +760,8 @@ fn open_request(
         let src = source.clone().ok_or_else(|| fail("no server".into()))?;
         let mut session = source_session.clone();
         let language = settings.audio_language();
-        // Plex plays the track it keeps for the video, whatever is asked.
+        // Plex would save it for its other apps too, so there only a picked
+        // track is asked for.
         if src.kind() == fp_sources::SourceKind::MediaBrowser
             && (picked.audio.is_some() || language.is_some())
             && let Some(session) = &mut session
