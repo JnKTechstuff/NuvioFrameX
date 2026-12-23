@@ -264,8 +264,9 @@ pub struct FeedView {
     pub sort: FeedSort,
     /// Largest first.
     pub descending: bool,
-    /// The order of [`FeedSort::Shuffle`]: new each visit and each Shuffle
-    /// again, so opening a scene's page and coming back keeps it.
+    /// The order of [`FeedSort::Shuffle`]: new each time it is picked and
+    /// each Shuffle again, so opening a scene's page and coming back keeps
+    /// it.
     pub seed: u64,
     pub scripted_only: bool,
     pub favorites_only: bool,
@@ -341,6 +342,14 @@ impl FeedView {
             requested: HashSet::new(),
             unsaved: 0,
         }
+    }
+
+    /// The feed is being left: what is on its way to it is dropped, so it
+    /// must be asked for again when the feed is next opened.
+    pub fn left(&mut self) {
+        self.loading = false;
+        self.scanning = false;
+        self.requested.clear();
     }
 
     /// Takes the feed's groups and scenes, keeping what is known already:

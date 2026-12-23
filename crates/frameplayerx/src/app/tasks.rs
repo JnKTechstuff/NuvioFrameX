@@ -749,7 +749,8 @@ impl App {
         }
 
         let mut feed_saved = false;
-        if let Some(sv) = self.ui.source.as_mut() {
+        // From the source open, and those kept as they were left.
+        for sv in self.ui.source.iter_mut().chain(self.ui.left.values_mut()) {
             // A media server's item ids are its own: another server can
             // have the same one.
             let own_source = source_id.as_deref() == Some(sv.source.as_str());

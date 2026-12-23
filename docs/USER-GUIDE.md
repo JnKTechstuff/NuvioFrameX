@@ -622,10 +622,12 @@ made for that kind of source (see [Sources](#sources)). Its title is the way
 there: **Sources**, the source's name and each folder or page you opened,
 ending with where you are; press any of them to go back to it, or Back for one
 step (from a source's top, to the list of sources), where it is scrolled as
-you left it; a folder or page you open starts at its top. A long way shows "…"
-for the places in its middle. Sources locked with a PIN stay off Home until
-unlocked; the padlock on a tile locks it (or, without a PIN yet, asks for
-one).
+you left it; a folder or page you open starts at its top. A list with filters
+(a library, a feed, a media server's library) opens again as you left it,
+with its search, filters, order and place, until the app closes or you lock
+its source. A long way shows "…" for the places in its middle. Sources locked
+with a PIN stay off Home until unlocked; the padlock on a tile locks it (or,
+without a PIN yet, asks for one).
 
 Each tab stays where you left it while you use another, scrolled as you
 left it: the source and folder you were in, the playlist open, a video's
