@@ -1,8 +1,10 @@
 //! Persistent user settings (`~/.config/frameplayerx/settings.json`).
 //! Source credentials live separately in `sources.json` (mode 0600).
 
+use crate::audio_outputs::AudioOutput;
 use fp_core::view::{BackgroundEnvironment, Preset, ViewSettings};
 use fp_haptics::HapticsSettings;
+use fp_media::audio::output::Backend;
 use fp_remote::config::RemoteConfig;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -138,8 +140,11 @@ pub const AUTOMATIC: &str = "automatic";
 pub struct Settings {
     /// Use the V4L2 hardware decoder when available.
     pub hardware_decoding: bool,
-    /// ALSA device ("default" routes to PipeWire on SteamOS).
+    /// ALSA device ("default" routes to PipeWire on SteamOS), for a play
+    /// without an [`Settings::audio_output`]. It could be typed up to 0.24.
     pub audio_device: String,
+    /// The output picked for the sound; none is the one the headset uses.
+    pub audio_output: Option<AudioOutput>,
     pub volume: f32,
     /// The language videos start their audio in: ISO 639-1 or
     /// [`AUTOMATIC`]; none leaves it to each video.
@@ -413,6 +418,7 @@ impl Default for Settings {
         Settings {
             hardware_decoding: true,
             audio_device: "default".into(),
+            audio_output: None,
             volume: 1.0,
             audio_language: None,
             subtitles: SubtitleMode::default(),
@@ -628,6 +634,21 @@ impl Settings {
         match self.audio_language.as_deref() {
             Some(AUTOMATIC) => Some(self.automatic_language()),
             picked => picked,
+        }
+    }
+
+    /// Where the sound plays.
+    pub fn audio_backend(&self) -> Backend {
+        let latency_ms = 80;
+        match &self.audio_output {
+            Some(output) => Backend::Output {
+                name: output.name.clone(),
+                latency_ms,
+            },
+            None => Backend::Alsa {
+                device: self.audio_device.clone(),
+                latency_ms,
+            },
         }
     }
 
@@ -906,6 +927,28 @@ mod tests {
         assert!(!json.contains("history_paused"), "never saved");
         let loaded: Settings = serde_json::from_str(&json).unwrap();
         assert!(!loaded.history_paused);
+    }
+
+    #[test]
+    fn sound_plays_through_the_output_picked_or_the_device_typed_before() {
+        let alsa = |device: &str| Backend::Alsa {
+            device: device.into(),
+            latency_ms: 80,
+        };
+        assert_eq!(Settings::default().audio_backend(), alsa("default"));
+        // From when the device was typed.
+        let mut s: Settings = serde_json::from_str(r#"{"audio_device": "hw:1"}"#).unwrap();
+        assert_eq!(s.audio_backend(), alsa("hw:1"));
+        s.audio_output = Some(AudioOutput {
+            name: "usb".into(),
+            description: "Headphones".into(),
+        });
+        let s: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        let usb = Backend::Output {
+            name: "usb".into(),
+            latency_ms: 80,
+        };
+        assert_eq!(s.audio_backend(), usb);
     }
 
     #[test]

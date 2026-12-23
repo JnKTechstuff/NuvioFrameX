@@ -113,7 +113,7 @@ FramePlayerX comes in English, German, Spanish, French, Polish, Japanese, and Si
 | Graphics | Vulkan through [ash](https://github.com/ash-rs/ash); the projections are drawn per pixel in a shader, straight from the decoder's buffers, foveated through variable-rate shading guided by eye tracking, and not drawn again while nothing in them changes |
 | Interface | [egui](https://github.com/emilk/egui) panels in VR, with the [Inter](https://rsms.me/inter/) font and [Phosphor](https://phosphoricons.com/) icons; subtitle text set by [cosmic-text](https://github.com/pop-os/cosmic-text), ASS subtitles drawn by [libass](https://github.com/libass/libass), and Chinese and Japanese typed through the input methods SteamOS comes with (IBus) |
 | Video | [FFmpeg](https://ffmpeg.org/) 7.1 for demuxing and software decoding, the Frame's V4L2 hardware decoder (H.264, 8- and 10-bit HEVC, and 8- and 10-bit AV1 on SteamOS 0.5.10+), [dav1d](https://code.videolan.org/videolan/dav1d) for software AV1 fallback |
-| Audio | ALSA |
+| Audio | ALSA, or PulseAudio's client library for an output you pick, both into PipeWire |
 | Storage | SQLite (videos, watch history, adjustments), JSON settings |
 | Builds | `cargo zigbuild` for Linux ARM64 against glibc 2.28 |
 

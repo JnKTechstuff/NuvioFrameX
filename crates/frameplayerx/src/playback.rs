@@ -1126,10 +1126,7 @@ fn player_config(
         } else {
             fp_media::HwDecode::Off
         },
-        audio: fp_media::audio::output::Backend::Alsa {
-            device: settings.audio_device.clone(),
-            latency_ms: 80,
-        },
+        audio: settings.audio_backend(),
         start_at,
         volume: settings.volume,
         frame_sequential: user_format.map(|f| f.stereo == format::StereoLayout::FrameSequential),

@@ -92,6 +92,13 @@ impl App {
                 }
                 self.settings.volume = v;
             }
+            Action::SetAudioOutput(output) => {
+                self.settings.audio_device = "default".into();
+                self.settings.audio_output = output;
+                if let Some(p) = self.player() {
+                    p.set_audio_output(self.settings.audio_backend());
+                }
+            }
             Action::ClosePlayback => self.close_playback(),
             Action::SetFormat(f) => {
                 let mut reopen = false;

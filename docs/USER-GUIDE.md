@@ -1578,9 +1578,12 @@ While a video plays the controls hide by themselves 4 seconds after you last
 moved the pointer, unless a panel is open. **Hide controls after** in Settings
 › Playback makes that 2 to 15 seconds, and **Thumbstick seek** there sets how
 far the thumbstick and the skip buttons go, 5 to 60 seconds. The volume stays
-as you set it from video to video; it's in Settings › Sound and subtitles too,
-with **Audio device**, where `default` plays through whatever the headset
-does.
+as you set it from video to video; it's in Settings › Sound and subtitles too.
+**Audio device** there lists what the headset can play sound through, such as
+its speakers and any headphones connected; two of the same model are numbered.
+**Automatic** plays through the one SteamOS is using. Any other you pick is
+used whenever it's connected, and the sound moves to it at once, even in the
+middle of a video.
 
 Take the headset off and the video pauses about a second later, and a server
 it plays from hears so. It stays paused when you put the headset back on, with

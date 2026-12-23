@@ -67,6 +67,7 @@
 //! | `record-start FILE [FPS]` / `record-stop` | pipe supersampled frames into `ffmpeg` |
 
 use crate::app::{App, FrameInput};
+use crate::audio_outputs::{AudioOutput, AudioOutputs};
 use crate::{Args, Error};
 use fp_render::capture::OffscreenEyes;
 use fp_render::math::{Fov, projection, view};
@@ -876,6 +877,25 @@ impl Sim {
             // Lists the subtitle languages in Settings › Sound and subtitles.
             Some("languages") => {
                 self.app.ui.languages_open = true;
+                self.app.repaint_all();
+                self.run_frames(3)?;
+            }
+            // Lists the sound outputs there: the ones the machine has, or
+            // made-up ones with `audio-outputs example`.
+            Some("audio-outputs") => {
+                if parts.get(1) == Some(&"example") {
+                    let output = |name: &str, description: &str| AudioOutput {
+                        name: name.into(),
+                        description: description.into(),
+                    };
+                    self.app.ui.audio_outputs = AudioOutputs::fixed(vec![
+                        output("speakers", "Built-in Audio Playback"),
+                        output("headphones", "Bluetooth Headphones"),
+                        output("usb", "USB Headset"),
+                        output("usb.2", "USB Headset"),
+                    ]);
+                }
+                self.app.ui.audio_outputs_open = true;
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }

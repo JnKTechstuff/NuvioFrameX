@@ -6,7 +6,8 @@ use super::keyboard::latin_field;
 use super::keyboard_layouts::Layout;
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
-use super::{Action, SettingsTab, View, icons};
+use super::{Action, SettingsTab, UiState, View, icons};
+use crate::audio_outputs::AudioOutput;
 use crate::settings::{AUTOMATIC, HapticDeviceConfig, SCREEN_HEIGHT_MAX};
 use egui::{Align2, Color32, RichText, Sense, Vec2};
 
@@ -287,17 +288,17 @@ fn language_shown(picked: &Option<String>, automatic: &str) -> String {
     }
 }
 
-/// A row that says which language is picked and opens the choices, the
-/// first of them `none`, for no language, and `notes` under them.
+/// A row that says what is picked and opens the `choices`, each an ID and a
+/// name, after `none`, which picks nothing, and with `notes` under them.
 #[allow(clippy::too_many_arguments)]
-fn language_row(
+fn choice_row(
     r: &mut widgets::Rows<'_>,
     label: &str,
     shown: &str,
     open: &mut bool,
     picked: &mut Option<String>,
     none: &str,
-    languages: &[(&str, impl AsRef<str>)],
+    choices: &[(&str, impl AsRef<str>)],
     notes: &[&str],
 ) {
     r.row(label, Some(shown), |ui| {
@@ -319,10 +320,10 @@ fn language_row(
             if widgets::chip(ui, none, picked.is_none()).clicked() {
                 *picked = None;
             }
-            for (code, name) in languages {
-                let on = picked.as_deref() == Some(*code);
+            for (id, name) in choices {
+                let on = picked.as_deref() == Some(*id);
                 if widgets::chip(ui, name.as_ref(), on).clicked() {
-                    *picked = Some(code.to_string());
+                    *picked = Some(id.to_string());
                 }
             }
         });
@@ -339,7 +340,7 @@ fn general(ui: &mut egui::Ui, v: &mut View) {
     ui.add_space(12.0);
     widgets::rows(ui, |r| {
         let shown = language_shown(&s.language, crate::i18n::automatic());
-        language_row(
+        choice_row(
             r,
             tr!("settings-language"),
             &shown,
@@ -354,7 +355,7 @@ fn general(ui: &mut egui::Ui, v: &mut View) {
             .filter(|l| v.state.keyboard.preview || Layout::named(l.0).usable())
             .collect();
         let shown = language_shown(&s.keyboard, &s.interface_language());
-        language_row(
+        choice_row(
             r,
             tr!("settings-keyboard"),
             &shown,
@@ -518,7 +519,7 @@ fn download_to(ui: &mut egui::Ui, s: &mut crate::settings::Settings) {
 fn watch_history(
     ui: &mut egui::Ui,
     s: &mut crate::settings::Settings,
-    state: &mut super::UiState,
+    state: &mut UiState,
     services: &crate::services::Services,
     actions: &mut Vec<Action>,
 ) {
@@ -574,7 +575,7 @@ fn watch_history(
 fn server_on_home(
     r: &mut widgets::Rows,
     s: &mut crate::settings::Settings,
-    state: &super::UiState,
+    state: &UiState,
     services: &crate::services::Services,
 ) {
     use fp_sources::SourceKind::{MediaBrowser, Plex};
@@ -843,6 +844,11 @@ fn picture(ui: &mut egui::Ui, v: &mut View) {
 fn sound(ui: &mut egui::Ui, v: &mut View) {
     let s = &mut *v.settings;
     heading(ui, tr!("settings-sound-heading"));
+    if v.state.audio_outputs_open {
+        v.state.audio_outputs.refresh();
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(500));
+    }
     widgets::rows(ui, |r| {
         r.slider(
             tr!("settings-volume"),
@@ -854,19 +860,7 @@ fn sound(ui: &mut egui::Ui, v: &mut View) {
             2,
         );
         audio_language(r, s, &mut v.state.audio_languages_open);
-        r.row(
-            tr!("settings-audio-device"),
-            Some(tr!("settings-audio-device-desc")),
-            |ui| {
-                let field = ui.add(
-                    egui::TextEdit::singleline(&mut s.audio_device)
-                        .margin(egui::Margin::symmetric(12, 9))
-                        .font(theme::font(Weight::Regular, 17.0))
-                        .desired_width(260.0),
-                );
-                latin_field(&field);
-            },
-        );
+        audio_device(r, s, v.state, v.actions);
     });
     subtitles(ui, s, &mut v.state.languages_open);
     super::subtitle_search::settings(ui, v);
@@ -883,7 +877,7 @@ fn audio_language(r: &mut widgets::Rows<'_>, s: &mut crate::settings::Settings, 
     };
     let mut languages = vec![(AUTOMATIC, automatic)];
     languages.extend(track_languages(*open));
-    language_row(
+    choice_row(
         r,
         tr!("settings-audio-language"),
         &shown,
@@ -896,6 +890,66 @@ fn audio_language(r: &mut widgets::Rows<'_>, s: &mut crate::settings::Settings, 
             tr!("settings-track-language-automatic-desc"),
         ],
     );
+}
+
+/// The output the sound plays through.
+fn audio_device(
+    r: &mut widgets::Rows<'_>,
+    s: &crate::settings::Settings,
+    state: &mut UiState,
+    actions: &mut Vec<Action>,
+) {
+    let automatic = tr!("settings-language-automatic-chip");
+    // An ALSA device typed when this was a text box stays until another is
+    // picked.
+    let typed = Some(&s.audio_device)
+        .filter(|d| *d != "default")
+        .map(|d| AudioOutput {
+            name: d.clone(),
+            description: d.clone(),
+        });
+    let mut now = s.audio_output.clone().or(typed);
+    let found = state.audio_outputs.list();
+    let mut outputs = found.clone().unwrap_or_default();
+    let mut away = None;
+    if let Some(now) = &mut now {
+        match outputs.iter().find(|o| o.name == now.name) {
+            // As it is called, and numbered, now.
+            Some(o) => now.clone_from(o),
+            None => {
+                outputs.push(now.clone());
+                away = found.filter(|_| s.audio_output.is_some()).map(|_| {
+                    tr!(
+                        "settings-audio-device-away",
+                        device = now.description.as_str()
+                    )
+                });
+            }
+        }
+    }
+    let mut picked = now.as_ref().map(|o| o.name.clone());
+    let choices: Vec<_> = outputs
+        .iter()
+        .map(|o| (o.name.as_str(), o.description.as_str()))
+        .collect();
+    let mut notes = vec![tr!("settings-audio-device-desc")];
+    notes.extend(away.as_deref());
+    choice_row(
+        r,
+        tr!("settings-audio-device"),
+        now.as_ref().map_or(automatic, |o| &o.description),
+        &mut state.audio_outputs_open,
+        &mut picked,
+        automatic,
+        &choices,
+        &notes,
+    );
+    if picked != now.map(|o| o.name) {
+        let output = outputs
+            .into_iter()
+            .find(|o| Some(&o.name) == picked.as_ref());
+        actions.push(Action::SetAudioOutput(output));
+    }
 }
 
 /// Automatic for subtitles and audio, with the language it is.
@@ -949,7 +1003,7 @@ fn subtitles(ui: &mut egui::Ui, s: &mut crate::settings::Settings, languages_ope
                     .unwrap_or_else(|| tr!("settings-language-not-set").to_string()),
             };
             let languages: Vec<_> = track_languages(*languages_open).collect();
-            language_row(
+            choice_row(
                 r,
                 tr!("settings-your-language"),
                 &shown,
