@@ -503,6 +503,13 @@ impl Player {
             .collect();
         let fonts = Arc::new(subtitle::attached_fonts(&input));
 
+        // There from the first, not at 0 until the start is read: closing the
+        // video before that would save 0 as where it was left.
+        let start = config
+            .timeline
+            .as_ref()
+            .map_or(config.start_at, |t| t.start);
+        shared.clock.set(start);
         let mut threads = Vec::new();
         if config.start_at > 0.0 && config.timeline.is_none() {
             shared.ctl().seek = Some(SeekRequest {
@@ -2255,6 +2262,7 @@ mod tests {
         let p = transcode(100.0, Some(restart));
         assert!(p.can_seek());
         assert_eq!(p.duration(), 300.0);
+        assert_eq!(p.position(), 100.0, "before a frame shows");
         // Its own start, not start_at (the stream already begins there).
         let t = first_frame(&p);
         assert!((t - 100.0).abs() < 0.1, "first frame at {t}");
@@ -2367,6 +2375,50 @@ mod tests {
         fn remote(&self) -> bool {
             true
         }
+    }
+
+    /// Reads wait while `stuck`, as over a network that stopped answering.
+    struct Stuck {
+        src: Arc<dyn ByteSource>,
+        stuck: AtomicBool,
+    }
+
+    impl ByteSource for Stuck {
+        fn size(&self) -> Option<u64> {
+            self.src.size()
+        }
+        fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
+            while self.stuck.load(Ordering::Acquire) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            self.src.read_at(offset, buf)
+        }
+        fn describe(&self) -> String {
+            self.src.describe()
+        }
+    }
+
+    #[test]
+    fn a_video_opened_partway_is_there_before_anything_is_read() {
+        let src = Arc::new(Stuck {
+            src: crate::ts_fixture::h264_aac_ts(0.0),
+            stuck: AtomicBool::new(false),
+        });
+        let config = PlayerConfig {
+            start_paused: true,
+            start_at: 1.2,
+            ..cfg()
+        };
+        let p = Player::open(src.clone(), "stream.ts", config, |_| {
+            src.stuck.store(true, Ordering::Release);
+            Tracks::default()
+        })
+        .unwrap();
+        // Time for its thread to be at the seek, waiting to read.
+        std::thread::sleep(Duration::from_millis(50));
+        let at = p.position();
+        src.stuck.store(false, Ordering::Release);
+        assert_eq!(at, 1.2);
     }
 
     #[test]
