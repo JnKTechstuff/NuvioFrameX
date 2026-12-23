@@ -387,7 +387,7 @@ fn general(ui: &mut egui::Ui, v: &mut View) {
             &mut s.haptics_enabled,
         );
     });
-    watch_history(ui, s, v.state, &v.services.library, v.actions);
+    watch_history(ui, s, v.state, v.services, v.actions);
     display(ui, &mut s.display);
     heading(ui, tr!("settings-thumbnails"));
     widgets::rows(ui, |r| {
@@ -507,12 +507,13 @@ fn download_to(ui: &mut egui::Ui, s: &mut crate::settings::Settings) {
 
 /// The switch that keeps a watch history. Turned off while the history holds
 /// something, locked sources' included, it first warns that all of it will
-/// be deleted, with a button to go ahead and one to keep it.
+/// be deleted, with a button to go ahead and one to keep it. Off, a media
+/// server can open Home instead.
 fn watch_history(
     ui: &mut egui::Ui,
     s: &mut crate::settings::Settings,
     state: &mut super::UiState,
-    library: &fp_library::Library,
+    services: &crate::services::Services,
     actions: &mut Vec<Action>,
 ) {
     heading(ui, tr!("nav-history"));
@@ -522,11 +523,14 @@ fn watch_history(
             if on {
                 s.watch_history = true;
                 state.history_off_asked = false;
-            } else if library.has_history().unwrap_or(true) {
+            } else if services.library.has_history().unwrap_or(true) {
                 state.history_off_asked = true;
             } else {
                 actions.push(Action::TurnOffHistory);
             }
+        }
+        if !s.watch_history {
+            server_on_home(r, s, state, services);
         }
         if !state.history_off_asked {
             return;
@@ -558,6 +562,44 @@ fn watch_history(
             ui.add_space(4.0);
         });
     });
+}
+
+/// The media server whose rows open Home, of those not locked.
+fn server_on_home(
+    r: &mut widgets::Rows,
+    s: &mut crate::settings::Settings,
+    state: &super::UiState,
+    services: &crate::services::Services,
+) {
+    use fp_sources::SourceKind::{MediaBrowser, Plex};
+    let servers: Vec<_> = services
+        .source_configs
+        .iter()
+        .filter(|c| matches!(c.kind(), MediaBrowser | Plex))
+        .filter(|c| !crate::pin::locked(&s.source_pins, &state.unlocked_sources, c.id()))
+        .collect();
+    if servers.is_empty() {
+        return;
+    }
+    r.row_with(
+        tr!("home-server"),
+        Some(tr!("home-server-desc")),
+        |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
+                if widgets::chip(ui, tr!("home-server-none"), s.home_server.is_none()).clicked() {
+                    s.home_server = None;
+                }
+                for c in servers {
+                    let on = s.home_server.as_deref() == Some(c.id());
+                    if widgets::chip(ui, c.name(), on).clicked() {
+                        s.home_server = Some(c.id().to_string());
+                    }
+                }
+            });
+        },
+        |_| {},
+    );
 }
 
 /// Refresh rate, render resolution, foveated rendering and anti-shimmer. A

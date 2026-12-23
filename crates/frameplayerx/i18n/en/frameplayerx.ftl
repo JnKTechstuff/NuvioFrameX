@@ -1104,6 +1104,13 @@ history-keep = Keep watch history
 history-keep-desc = What you play is kept in Watch history and Continue watching on Home, with where you left off. Off, videos resume only where their server keeps your place.
 history-off-warning = Turning this off deletes your whole watch history from this headset, with where you left each video. Videos will then resume only where their server keeps your place.
 history-off-confirm = Turn off and delete
+# A setting: the media server whose rows open Home.
+home-server = Server on Home
+home-server-desc = Home opens with this server's Continue watching and libraries, above your sources.
+# Short: a choice under Server on Home.
+home-server-none = None
+# On Home, under the server's name.
+home-server-unreachable = This server can't be reached right now.
 # Short: a button.
 library-browse-sources = Browse sources
 # Short: a button.

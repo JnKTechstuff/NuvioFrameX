@@ -1039,6 +1039,7 @@ pub struct UiState {
     /// that it will all be deleted shows until it is confirmed or cancelled.
     pub history_off_asked: bool,
     pub home: Option<HomeRows>,
+    pub home_server: Option<HomeServer>,
     /// The video whose details page is open, and the tab it shows on.
     pub details: Option<(Screen, MediaId)>,
     /// The video whose details page has its format drawer open.
@@ -1156,6 +1157,15 @@ pub struct DeleteTarget {
     pub catalog_item_id: Option<String>,
 }
 
+/// The server chosen for Home, on a page of its own there.
+pub struct HomeServer {
+    pub source: String,
+    pub view: catalog::CatalogView,
+    /// To be asked for its rows again when Home is next drawn, which shows
+    /// the old ones until it answers.
+    pub stale: bool,
+}
+
 pub struct HomeRows {
     pub continue_watching: Vec<fp_library::MediaRecord>,
     /// The last video watched, for the banner when nothing is half-watched.
@@ -1179,6 +1189,7 @@ impl Default for UiState {
             clear_armed: None,
             history_off_asked: false,
             home: None,
+            home_server: None,
             details: None,
             format_drawer: None,
             playlist: None,
@@ -1262,9 +1273,17 @@ impl UiState {
         self.screen = s;
         // Read afresh, as they may have changed meanwhile.
         match s {
-            Screen::Home => self.home = None,
+            Screen::Home => self.refresh_home(),
             Screen::Playlists => self.playlists = None,
             _ => {}
+        }
+    }
+
+    /// Home reads its rows afresh when next drawn.
+    pub fn refresh_home(&mut self) {
+        self.home = None;
+        if let Some(h) = &mut self.home_server {
+            h.stale = true;
         }
     }
 
@@ -1310,21 +1329,39 @@ impl UiState {
         self.seq
     }
 
+    /// Shows `view` under Sources, in place of what was open there.
+    pub fn open_source_view(&mut self, view: SourceView) {
+        self.close_details_on(Screen::Sources);
+        self.pin_form = None;
+        self.source_form = None;
+        self.screen = Screen::Sources;
+        self.source = Some(view);
+    }
+
     /// The folder listing on screen, if any.
     pub fn folder_mut(&mut self) -> Option<&mut Browse> {
         self.source.as_mut().and_then(SourceView::folder_mut)
     }
 
-    /// The catalog page of `source`, if that is what is open.
-    pub fn catalog_page(&mut self, source: &str) -> Option<&mut catalog::CatalogView> {
-        match self.source.as_mut()? {
-            SourceView {
+    /// The pages of server `source`, under Sources and on Home.
+    pub fn catalog_views(
+        &mut self,
+        source: &str,
+    ) -> impl Iterator<Item = &mut catalog::CatalogView> {
+        let opened = match &mut self.source {
+            Some(SourceView {
                 source: s,
                 page: SourcePage::Catalog(j),
                 ..
-            } if s == source => Some(j),
+            }) if s == source => Some(j),
             _ => None,
-        }
+        };
+        let home = self
+            .home_server
+            .as_mut()
+            .filter(|h| h.source == source)
+            .map(|h| &mut h.view);
+        opened.into_iter().chain(home)
     }
 
     /// The scene feed page of `source`, if that is what is open.
@@ -1596,6 +1633,48 @@ mod tests {
             s.source.as_ref().map(|v| &v.page),
             Some(SourcePage::Catalog(j)) if j.pages.len() == 1
         ));
+    }
+
+    #[test]
+    fn a_servers_answers_go_to_the_page_that_asked_on_home_or_under_sources() {
+        use catalog::{Body, CatalogView, Load, Loaded};
+        let mut s = UiState {
+            home_server: Some(HomeServer {
+                source: "jf".into(),
+                view: CatalogView::new(1),
+                stale: false,
+            }),
+            ..Default::default()
+        };
+        s.open_source_view(SourceView {
+            source: "jf".into(),
+            name: "Jellyfin".into(),
+            page: SourcePage::Catalog(CatalogView::new(2)),
+        });
+        let mut ask = |seq, request, load| {
+            s.catalog_views("jf")
+                .find_map(|j| j.begin_request(seq, request, &load))
+        };
+        assert_eq!(ask(1, 3, Load::Front { retry: false }), Some(3));
+        assert_eq!(ask(2, 4, Load::Home), Some(4));
+        let answer = Loaded::Home(fp_sources::CatalogHome::default());
+        let page = s.catalog_views("jf").find(|j| j.awaits(3)).unwrap();
+        page.loaded(3, Ok(answer));
+        let answered =
+            |j: &CatalogView| matches!(&j.pages[0].body, Body::Home { home, .. } if home.is_some());
+        assert_eq!(
+            s.catalog_views("jf")
+                .map(|j| answered(j))
+                .collect::<Vec<_>>(),
+            [false, true],
+            "Home's alone"
+        );
+        assert_eq!(s.catalog_views("plex").count(), 0);
+
+        // Its rows stay until newer ones come.
+        s.press_tab(Screen::Home);
+        let home = s.home_server.as_ref().unwrap();
+        assert!(home.stale && answered(&home.view));
     }
 
     #[test]

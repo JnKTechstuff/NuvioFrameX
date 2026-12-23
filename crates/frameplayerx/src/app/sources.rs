@@ -305,9 +305,19 @@ impl App {
         }
     }
 
-    /// Brings a catalog page up to date after watching (marks, resume
-    /// points and "next up" changed on the server).
+    /// Brings a catalog page, and the server's rows on Home, up to date after
+    /// watching (marks, resume points and "next up" changed on the server).
     pub(super) fn refresh_source(&mut self) {
+        // After the server has heard that playback stopped.
+        const HEARD: Duration = Duration::from_millis(800);
+        if self.ui.screen == Screen::Home
+            && let Some(h) = &self.ui.home_server
+            && let Some(p) = h.view.pages.first()
+        {
+            let (source, seq) = (h.source.clone(), p.seq);
+            let load = ui::catalog::Load::Front { retry: false };
+            self.catalog_job(source, seq, load, HEARD);
+        }
         let Some(SourceView {
             source,
             page: SourcePage::Catalog(j),
@@ -318,8 +328,7 @@ impl App {
         };
         let source = source.clone();
         if let Some((seq, load)) = j.reload() {
-            // After the server has heard that playback stopped.
-            self.catalog_job(source, seq, load, Duration::from_millis(800));
+            self.catalog_job(source, seq, load, HEARD);
         }
     }
 
@@ -337,15 +346,17 @@ impl App {
         let request_seq = self.ui.next_seq();
         let Some(seq) = self
             .ui
-            .catalog_page(&source)
-            .and_then(|page| page.begin_request(seq, request_seq, &load))
+            .catalog_views(&source)
+            .find_map(|j| j.begin_request(seq, request_seq, &load))
         else {
             return;
         };
         self.jobs.spawn("catalog", move || {
             std::thread::sleep(delay);
             let result = match src.as_catalog() {
-                Some(mb) => ui::catalog::run(mb, &load).map_err(|e| ui::errors::source(&e)),
+                Some(mb) => {
+                    ui::catalog::run(mb, &load).map_err(|e| ui::catalog::failure(&load, &e))
+                }
                 None => Err(tr!("source-not-available").to_string()),
             };
             Job::Catalog {
@@ -816,6 +827,9 @@ impl App {
         self.settings.source_pins.remove(id);
         self.settings.clear_play_all_limit(id);
         self.settings.set_queue_all(id, true);
+        if self.settings.home_server.as_deref() == Some(id) {
+            self.settings.home_server = None;
+        }
         self.ui.unlocked_sources.remove(id);
         self.close_source_view(id);
         let _ = std::fs::remove_file(fp_sources::FeedLibrary::cache_path(id));
@@ -848,8 +862,9 @@ impl App {
         }
     }
 
-    /// Leaves source `id`'s browser if it is open.
+    /// Leaves source `id`'s browser if it is open, and drops its rows on Home.
     fn close_source_view(&mut self, id: &str) {
+        self.ui.home_server.take_if(|h| h.source == id);
         if self.ui.source.as_ref().is_some_and(|s| s.source == id) {
             self.ui.source = None;
         }

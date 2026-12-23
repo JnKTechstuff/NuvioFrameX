@@ -166,6 +166,9 @@ pub struct Settings {
     /// and Home shows Continue watching. Off, nothing is kept, and videos
     /// resume only from their server's resume points.
     pub watch_history: bool,
+    /// The media server whose rows open Home while no watch history is
+    /// kept.
+    pub home_server: Option<String>,
     /// Watch history is paused: nothing played from now is kept, until it is
     /// resumed or the app closes. What it holds stays, and resumes. Never
     /// saved.
@@ -417,6 +420,7 @@ impl Default for Settings {
             crop_bars: false,
             house_lights: HouseLights::default(),
             watch_history: true,
+            home_server: None,
             history_paused: false,
             resume: true,
             default_format: fp_core::format::VideoFormat::FALLBACK,

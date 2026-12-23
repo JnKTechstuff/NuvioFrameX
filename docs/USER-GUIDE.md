@@ -678,6 +678,18 @@ watching*, and a video resumes only where its server keeps your place
 (Jellyfin, Emby and Plex). Servers still hear how far you watched. Turn it
 on again to start a new history.
 
+**Server on Home**, shown below it while the history is off, opens Home with
+one Jellyfin, Emby or Plex server instead: its *Continue watching*, then its
+libraries, above your favorites and sources. *Continue watching* there holds
+the videos you stopped part way and the next episode of each series you are
+watching, the last watched first, with one card per series. A library, or a
+video's details, opens under the Sources tab as the server's own page does.
+Home asks the server again whenever you open it and after each video, and
+doesn't save these lists on the headset; only their pictures go into the
+image cache, as on the server's own page. While the server can't be reached
+Home says so, with **Retry**; one locked with a PIN stays off Home until
+unlocked.
+
 A video starts where you left off; turn off **Resume where I left off** in
 Settings › Playback to have every video start from the beginning. One you
 stopped part way shows the frame where you stopped, made shortly after. Past

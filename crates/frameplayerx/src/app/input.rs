@@ -629,6 +629,7 @@ impl App {
         } else if self.ui.screen != Screen::Home {
             self.ui.screen = Screen::Home;
             self.ui.invalidate();
+            self.ui.refresh_home();
         }
         self.last_activity = Instant::now();
     }
