@@ -451,9 +451,13 @@ was. Only that earlier file is kept; older ones are deleted. The scanner marks f
 ratings, resume points and adjustments survive a card being taken out.
 
 **Blu-ray.** `fp-media/src/mvc` rewrites H.264 MVC's second view into
-plain H.264 pictures any decoder takes. In MKV the second view rides in the
-base view's packets. In transport streams (`.ssif`, and `.m2ts` holding
-both views) it has a PID of its own, 0x1012, which FFmpeg's H.264 parser
+plain H.264 pictures any decoder takes, their picture order counts spread
+out to make room for both views. A stream whose prediction goes by those
+counts (temporal direct, implicit weights) and would come out differently
+starts again from the last keyframe shown with them closer together. In MKV
+the second view rides in the base view's packets. In transport streams
+(`.ssif`, and `.m2ts` holding both views) it has a PID of its own,
+0x1012, which FFmpeg's H.264 parser
 holds back whole, so FFmpeg discards it and `second_view.rs` reads it from
 the file, adding each access unit to the base view's packet of the same
 decoding time. `fp-media/src/bluray` opens disc images: a read-only UDF
