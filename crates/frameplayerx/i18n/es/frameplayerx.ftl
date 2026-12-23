@@ -1275,6 +1275,8 @@ remote-not-sent = No enviado: { $error }
 remote-position = { $position } de { $duration }
 keyboard-space = espacio
 # A button under a text field, while a Bluetooth or USB keyboard is connected: brings up the on-screen keyboard.
+keyboard-paste = Pegar
+keyboard-nothing-to-paste = No hay texto copiado que pegar
 keyboard-show = Mostrar teclado
 keyboard-failed = Ese teclado no se ha podido iniciar, así que está en inglés
 source-kind-plex-desc = Plex Media Server

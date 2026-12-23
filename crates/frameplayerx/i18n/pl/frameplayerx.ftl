@@ -1282,6 +1282,8 @@ remote-command-failed = Polecenie nie powiodło się: { $error }
 remote-not-sent = Nie wysłano: { $error }
 remote-position = { $position } z { $duration }
 keyboard-space = spacja
+keyboard-paste = Wklej
+keyboard-nothing-to-paste = Brak skopiowanego tekstu do wklejenia
 keyboard-show = Pokaż klawiaturę
 keyboard-failed = Nie udało się uruchomić tej klawiatury, więc jest po angielsku
 

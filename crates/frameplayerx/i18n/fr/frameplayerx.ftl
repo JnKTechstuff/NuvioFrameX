@@ -1259,6 +1259,8 @@ remote-not-sent = Non envoyé : { $error }
 remote-position = { $position } sur { $duration }
 keyboard-space = espace
 # A button under a text field, while a Bluetooth or USB keyboard is connected: brings up the on-screen keyboard.
+keyboard-paste = Coller
+keyboard-nothing-to-paste = Aucun texte copié à coller
 keyboard-show = Afficher le clavier
 keyboard-failed = Ce clavier n’a pas pu démarrer, il est donc en anglais
 

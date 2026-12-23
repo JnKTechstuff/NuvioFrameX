@@ -58,7 +58,7 @@ impl App {
         buzz: &mut Vec<(usize, f32, i64)>,
     ) {
         use crate::evdev::{KmEvent, RawMouseButton};
-        use crate::km_bindings::{InputBind, KeyCode};
+        use crate::km_bindings::{InputBind, KeyCode, Modifiers};
 
         let on_km_settings = self.panels[MAIN].visible
             && self.ui.screen == Screen::Settings
@@ -128,6 +128,12 @@ impl App {
                         }
                         if *pressed && *code == KeyCode::Escape && mods.is_empty() {
                             self.panels[target].push(escape());
+                            continue;
+                        }
+                        if *pressed
+                            && *mods == Modifiers::CTRL
+                            && self.clipboard_key(target, *code, *repeat)
+                        {
                             continue;
                         }
                         if let Some(ekey) = code.to_egui_key() {
@@ -876,6 +882,63 @@ mod tests {
             &mut buzz,
         );
         assert_eq!(app.ui.screen, Screen::Settings);
+    }
+
+    #[test]
+    fn ctrl_c_and_v_copy_and_paste_text() {
+        let mut app = test_app();
+        app.panels[MAIN].visible = true;
+        // Runs the field, `also` focusing or selecting in it, and hands what
+        // was copied in it to the clipboard, as painting does.
+        let mut typed = String::from("https://nas:8096");
+        let mut run = |app: &mut App, also: &dyn Fn(&egui::Response)| {
+            let raw = app.panels[MAIN].input(0.0);
+            let out = app.panels[MAIN].ctx.run(raw, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    also(&ui.text_edit_singleline(&mut typed));
+                });
+            });
+            for command in out.platform_output.commands {
+                if let egui::OutputCommand::CopyText(text) = command {
+                    app.clipboard.copy(text);
+                }
+            }
+            typed.clone()
+        };
+        let press = |app: &mut App, code| {
+            let key = KmEvent::Key {
+                code,
+                mods: Modifiers::CTRL,
+                pressed: true,
+                repeat: false,
+                text: None,
+            };
+            let input = FrameInput::default();
+            app.keyboard_and_mouse(&input, &[key], Vec::new(), true, 0.0, &mut Vec::new());
+        };
+        run(&mut app, &egui::Response::request_focus);
+        press(&mut app, KeyCode::A);
+        press(&mut app, KeyCode::X);
+        assert_eq!(run(&mut app, &|_| {}), "", "cut");
+        let paste = |app: &mut App| {
+            press(app, KeyCode::V);
+            let asked = Instant::now();
+            while app.panels[MAIN].idle() && asked.elapsed() < Duration::from_secs(5) {
+                std::thread::sleep(Duration::from_millis(1));
+                app.take_pasted();
+            }
+        };
+        for pasted in ["https://nas:8096", "https://nas:8096https://nas:8096"] {
+            paste(&mut app);
+            assert_eq!(run(&mut app, &|_| {}), pasted);
+        }
+
+        // Left before the text came, the field gets none of it.
+        app.paste(MAIN);
+        run(&mut app, &egui::Response::surrender_focus);
+        std::thread::sleep(Duration::from_millis(100));
+        app.take_pasted();
+        assert!(app.panels[MAIN].idle());
     }
 
     #[test]

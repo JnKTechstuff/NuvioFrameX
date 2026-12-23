@@ -1782,15 +1782,22 @@ to the English keyboard, and the key in its place switches back.
 - In fields for an address, a user name or a password, all three start on
   the English keyboard.
 
-They use the input methods SteamOS has for Steam's own keyboard; on a system
-without them, the keyboard is in English. The Japanese one remembers the
-words you choose, on the headset (`~/.anthy`).
+**Paste** types what you copied last, in FramePlayerX or in another app on
+the headset such as Steam's browser: an address, a password or an API key.
+Keep the other app open until you have pasted, as closing it can take the
+copied text with it.
+
+The Chinese and Japanese keyboards use the input methods SteamOS has for
+Steam's own keyboard; on a system without them, the keyboard is in English.
+The Japanese one remembers the words you choose, on the headset (`~/.anthy`).
 
 While a Bluetooth or USB keyboard is connected, the floating keyboard
 stays hidden behind a **Show keyboard** button, which brings it up for that
 field, and typing goes straight into the field, without setting off
 single-key playback shortcuts. It types in the layout chosen in Desktop
 Mode, dead keys included (´ then e types é), and `Esc` leaves the field.
+`Ctrl + C`, `Ctrl + X` and `Ctrl + V` copy, cut and paste, and `Ctrl + A`
+selects everything in the field. A password can be pasted but not copied.
 
 With the Chinese or Japanese keyboard set, a connected one types those too,
 with the suggestions beside **Show keyboard**. The space bar and the number

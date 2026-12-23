@@ -562,6 +562,16 @@ Japanese). The test that types with them is ignored unless asked for, as Anthy
 remembers words in `~/.anthy`. On a system that has them, run it with
 `cargo test -p frameplayerx ime:: -- --include-ignored`.
 
+**Copying and pasting.** SteamOS runs two X displays, one for Steam and its
+browser and one for the apps Steam starts, and each keeps a clipboard of its
+own. `clipboard.rs` takes the newest copy of either, by the time its owner
+gives, and offers what is copied in the app on both. It works on a thread of
+its own, started by the first copy or paste, as another app may be slow to
+answer. Tests keep to the app's own copies; the one that uses the displays is
+ignored unless asked for, as it replaces what was copied:
+`cargo test -p frameplayerx clipboard:: -- --include-ignored`. Under WSL that
+is the Windows clipboard.
+
 **Pictures.** A card shows `MediaRecord::picture`: the frame where a partly
 watched video was left off, else its server's picture, else a thumbnail the
 metadata worker made (`fp-library/src/worker.rs`; only for videos whose

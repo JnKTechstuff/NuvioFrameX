@@ -1189,6 +1189,8 @@ remote-command-failed = 命令失敗：{ $error }
 remote-not-sent = 未傳送：{ $error }
 remote-position = { $position }/{ $duration }
 keyboard-space = 空白鍵
+keyboard-paste = 貼上
+keyboard-nothing-to-paste = 沒有可貼上的文字
 keyboard-show = 顯示鍵盤
 keyboard-failed = 該鍵盤無法啟動，因此使用英文鍵盤
 

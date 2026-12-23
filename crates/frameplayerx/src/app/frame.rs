@@ -1241,6 +1241,11 @@ impl App {
         if painted[SKIP] {
             self.panels[SKIP].solid = skip_card;
         }
+        for panel in &mut self.panels {
+            if let Some(text) = panel.copied.take() {
+                self.clipboard.copy(text);
+            }
+        }
         // A strip's keys follow its panel's lists, so it paints after it.
         for (strip, &owner) in self.scroll_strips.iter_mut().zip(&SCROLLED) {
             if painted[owner] {

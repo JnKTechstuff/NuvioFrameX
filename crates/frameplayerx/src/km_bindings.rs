@@ -559,6 +559,11 @@ impl Modifiers {
         ctrl: false,
         alt: false,
     };
+    pub const CTRL: Self = Self {
+        shift: false,
+        ctrl: true,
+        alt: false,
+    };
 
     pub fn is_empty(&self) -> bool {
         !self.shift && !self.ctrl && !self.alt

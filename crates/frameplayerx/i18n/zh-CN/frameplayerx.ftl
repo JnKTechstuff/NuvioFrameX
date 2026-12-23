@@ -1193,6 +1193,8 @@ remote-not-sent = 未发送：{ $error }
 remote-position = { $position }/{ $duration }
 keyboard-space = 空格
 # A button under a text field, while a Bluetooth or USB keyboard is connected: brings up the on-screen keyboard.
+keyboard-paste = 粘贴
+keyboard-nothing-to-paste = 没有可粘贴的文字
 keyboard-show = 显示键盘
 keyboard-failed = 该键盘无法启动，因此使用英文键盘
 

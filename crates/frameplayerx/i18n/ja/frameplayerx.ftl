@@ -1193,6 +1193,8 @@ remote-not-sent = 送信されませんでした：{ $error }
 remote-position = { $position } / { $duration }
 keyboard-space = スペース
 # A button under a text field, while a Bluetooth or USB keyboard is connected: brings up the on-screen keyboard.
+keyboard-paste = 貼り付け
+keyboard-nothing-to-paste = 貼り付けるテキストがありません
 keyboard-show = キーボードを表示
 keyboard-failed = このキーボードを起動できなかったため、英語になっています
 
