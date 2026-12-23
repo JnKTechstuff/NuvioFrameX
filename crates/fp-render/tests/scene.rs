@@ -1418,6 +1418,57 @@ fn saturated_bt2020_colours_are_compressed_into_the_screens_gamut() {
     e.destroy(&r);
 }
 
+/// A flat screen 6 m wide, 4 m ahead at eye height, on black: 96 pixels.
+fn flat_ahead(stereo: StereoLayout, settings: ViewSettings) -> VideoParams {
+    VideoParams {
+        screen_pose: Mat4::from_translation(Vec3::new(0.0, 1.6, -4.0)),
+        background: [0.0, 0.0, 0.0, 1.0],
+        ..params(Projection::Flat, stereo, settings)
+    }
+}
+
+#[test]
+fn a_dark_gradient_shows_no_bands() {
+    let Some((mut r, mut e)) = setup() else {
+        return;
+    };
+    let p = flat_ahead(StereoLayout::Mono, ViewSettings::default());
+    // One code brighter from the middle on: a gradient over the 12 pixels
+    // between the middles of two of the video's.
+    let rgba: Vec<u8> = (0..32)
+        .flat_map(|i| {
+            if i % 8 < 4 {
+                [20, 20, 20, 255]
+            } else {
+                [21, 21, 21, 255]
+            }
+        })
+        .collect();
+    let f = fp_media::VideoFrame::from_rgba_as(8, 4, &rgba, PixelLayout::P010, true);
+    let f = Arc::new(f.expect("frame"));
+    let [l, _] = render(&mut r, &mut e, Some(&f), &p, &[]);
+    let column = |x: u32| {
+        let rows = SIZE / 2 - 20..SIZE / 2 + 20;
+        rows.map(|y| px(&l, x, y)[1] as f32).sum::<f32>() / 40.0
+    };
+    let (dark, light) = (column(SIZE / 2 - 14), column(SIZE / 2 + 14));
+    assert!(light - dark > 0.5, "{dark} to {light}");
+    // Each column averages to its place between them, where a band would sit
+    // at one end or the other.
+    for i in 0..12 {
+        let got = column(SIZE / 2 - 6 + i);
+        let want = dark + (light - dark) * (i as f32 + 0.5) / 12.0;
+        assert!((got - want).abs() < 0.25, "column {i}: {got}, not {want}");
+    }
+    // Black stays black.
+    let black = frame(8, 4, |_, _| [0; 3]);
+    let [l, _] = render(&mut r, &mut e, Some(&black), &p, &[]);
+    for x in SIZE / 4..3 * SIZE / 4 {
+        assert_eq!(px(&l, x, SIZE / 2), [0; 3], "at {x}");
+    }
+    e.destroy(&r);
+}
+
 #[test]
 fn frames_are_timed_on_the_gpu() {
     let Some((mut r, mut e)) = setup() else {

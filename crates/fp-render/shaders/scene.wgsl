@@ -560,7 +560,7 @@ fn shade(in: VsOut, comfort: bool, glow: bool) -> vec4<f32> {
         rgb += vec3<f32>((yc - blur) * params.extra.x * 2.0);
     }
 
-    let col = shown(rgb);
+    let col = dithered(shown(rgb), in.pos.xy);
     // Over the (premultiplied) background: keyed-out pixels show it.
     var out = vec4<f32>(col * alpha + params.bg_color.rgb * (1.0 - alpha), alpha + params.bg_color.a * (1.0 - alpha));
     if (params.mode.x == 0u && params.overlay.z > params.overlay.x) {
@@ -579,6 +579,18 @@ fn shade(in: VsOut, comfort: bool, glow: bool) -> vec4<f32> {
         around = glow_round(flat_surface(origin, world_dir).xy, around);
     }
     return mix(around, out, cover);
+}
+
+// `c`, linear, nudged by up to half a step of the eye picture's 8 bits, in a
+// pattern too fine to see (interleaved gradient noise), so a dark gradient
+// doesn't show its steps as bands. A colour on a step, as black is, stays
+// put.
+fn dithered(c: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
+    let n = fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
+    // How much light a step is there: sRGB's slope, near enough in the dark,
+    // where bands show, and less than it in bright parts.
+    let level = max(vec3<f32>(1.0 / 12.92), 1.38 * sqrt(c)) / 255.0;
+    return max(c + (n - 0.5) * level, vec3<f32>(0.0));
 }
 
 // What is round a flat screen (and the menus) where nothing else is drawn:
