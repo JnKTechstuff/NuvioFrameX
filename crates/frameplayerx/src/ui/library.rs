@@ -4,7 +4,10 @@
 use super::page::{self, Card};
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
-use super::{Action, FormatFilter, HomeRows, LibraryGrid, Screen, View, fmt_size, fmt_time, icons};
+use super::{
+    Action, FormatFilter, HomeRows, HomeServer, LibraryGrid, Screen, View, fmt_size, fmt_time,
+    icons,
+};
 use crate::playback::OpenRequest;
 use egui::{Align, Align2, Color32, Layout, RichText, Sense, Vec2};
 use fp_core::format::{DetectedFormat, Evidence, VideoFormat};
@@ -506,6 +509,48 @@ fn hero(ui: &mut egui::Ui, v: &mut View, rows: &HomeRows) {
     ui.add_space(26.0);
 }
 
+/// The server chosen for Home and its name, unless a watch history is kept
+/// or the server is locked.
+fn server_on_home(v: &View) -> Option<(String, String)> {
+    let id = v.settings.home_server.as_deref()?;
+    if v.settings.watch_history
+        || crate::pin::locked(&v.settings.source_pins, &v.state.unlocked_sources, id)
+    {
+        return None;
+    }
+    let source = v.services.opener.source(id)?;
+    source.as_catalog()?;
+    Some((id.to_string(), source.name().to_string()))
+}
+
+/// The rows of the server chosen for Home, which is asked for them the first
+/// time and whenever they are stale.
+fn home_server(ui: &mut egui::Ui, v: &mut View) {
+    let shown = v.state.home_server.take();
+    let Some((source, name)) = server_on_home(v) else {
+        return;
+    };
+    let mut h = match shown.filter(|h| h.source == source) {
+        Some(h) => h,
+        None => HomeServer {
+            view: super::catalog::CatalogView::new(v.state.next_seq()),
+            source,
+            stale: true,
+        },
+    };
+    if std::mem::take(&mut h.stale)
+        && let Some(p) = h.view.pages.first()
+    {
+        v.actions.push(Action::Catalog {
+            source: h.source.clone(),
+            seq: p.seq,
+            load: super::catalog::Load::Front { retry: false },
+        });
+    }
+    super::catalog::home_server(ui, v, &h.source, &name, &mut h.view);
+    v.state.home_server = Some(h);
+}
+
 fn home(ui: &mut egui::Ui, v: &mut View) {
     let history = v.settings.watch_history;
     if v.state.home.is_none() {
@@ -561,6 +606,7 @@ fn home(ui: &mut egui::Ui, v: &mut View) {
             hero(ui, v, &rows);
         }
         record_row(ui, v, tr!("jf-continue"), &rows.continue_watching);
+        home_server(ui, v);
         record_row(ui, v, tr!("filter-favorites"), &rows.favorites);
         // Without a history the page is the sources': a grid rather than a
         // row to scroll through sideways.

@@ -4,6 +4,7 @@
 use crate::error::{Error, Result};
 use fp_core::format::VideoFormat;
 use fp_core::source::{Entry, EntryKind};
+use std::collections::HashSet;
 
 /// What a library item is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -105,6 +106,8 @@ pub struct CatalogItem {
     pub unplayed: Option<u32>,
     /// When it was added, Unix seconds.
     pub added: Option<i64>,
+    /// When the user last watched any of it, Unix seconds.
+    pub last_played: Option<i64>,
     /// 2:3 poster (an episode's still for episodes).
     pub poster: Option<String>,
     /// 16:9 art for rows of landscape cards.
@@ -512,6 +515,51 @@ pub struct CatalogHome {
     pub latest: Vec<(CatalogItem, Vec<CatalogItem>)>,
 }
 
+/// One row to go on watching from, as Emby makes its own: the videos in
+/// progress and the next episodes, the last watched first, with one card per
+/// series, an episode in progress or the next one, whichever is the later.
+/// `finished` are the episodes finished last, the latest first: a next
+/// episode goes by when its series' last one was finished, which servers
+/// don't say with it.
+pub(crate) fn continue_watching(
+    mut resume: Vec<CatalogItem>,
+    next_up: Vec<CatalogItem>,
+    finished: &[CatalogItem],
+) -> Vec<CatalogItem> {
+    let later = |next: &CatalogItem, item: &CatalogItem| {
+        finished
+            .iter()
+            .find(|e| e.series_id == next.series_id)
+            .and_then(|e| e.last_played)
+            .zip(item.last_played)
+            .is_some_and(|(next, item)| next > item)
+    };
+    resume.retain(|item| {
+        item.series_id.is_none()
+            || !next_up
+                .iter()
+                .any(|next| next.series_id == item.series_id && later(next, item))
+    });
+    let mut series = HashSet::new();
+    let mut one_per_series = |item: &CatalogItem| {
+        item.series_id
+            .as_ref()
+            .is_none_or(|id| series.insert(id.clone()))
+    };
+    let resume: Vec<CatalogItem> = resume.into_iter().filter(&mut one_per_series).collect();
+    let next_up: Vec<CatalogItem> = next_up.into_iter().filter(&mut one_per_series).collect();
+    let mut row = Vec::with_capacity(resume.len() + next_up.len());
+    let mut next_up = next_up.into_iter().peekable();
+    for item in resume {
+        while let Some(next) = next_up.next_if(|next| later(next, &item)) {
+            row.push(next);
+        }
+        row.push(item);
+    }
+    row.extend(next_up);
+    row
+}
+
 /// Features a server can apply to the shared catalog.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CatalogCapabilities {
@@ -540,6 +588,11 @@ pub trait Catalog: Send + Sync {
         CatalogCapabilities::default()
     }
     fn home(&self) -> Result<CatalogHome>;
+    /// What the app's own Home shows of the server: its libraries, and as
+    /// `resume` one row with the next episodes among the videos in progress.
+    /// It is asked for without the viewer opening the server, so a password
+    /// the server refused is tried again only with `retry`.
+    fn front(&self, retry: bool) -> Result<CatalogHome>;
     fn search(&self, text: &str, limit: usize) -> Result<Vec<(&'static str, Vec<CatalogItem>)>>;
     fn items(&self, query: &CatalogQuery) -> Result<CatalogPage>;
     fn shuffled(&self, query: &CatalogQuery) -> Result<Vec<String>>;
@@ -621,6 +674,9 @@ mod tests {
         fn home(&self) -> Result<CatalogHome> {
             unimplemented!()
         }
+        fn front(&self, _: bool) -> Result<CatalogHome> {
+            unimplemented!()
+        }
         fn search(&self, _: &str, _: usize) -> Result<Vec<(&'static str, Vec<CatalogItem>)>> {
             unimplemented!()
         }
@@ -693,6 +749,72 @@ mod tests {
             "past an empty season"
         );
         assert_eq!(next(&show, "e3"), None, "the last has none");
+    }
+
+    /// `id` of `series` (a film without), last watched at `at`.
+    fn watched(id: &str, series: Option<&str>, at: Option<i64>) -> CatalogItem {
+        CatalogItem {
+            id: id.into(),
+            series_id: series.map(str::to_string),
+            last_played: at,
+            ..Default::default()
+        }
+    }
+
+    fn row(resume: &[CatalogItem], next_up: &[CatalogItem], finished: &[CatalogItem]) -> String {
+        continue_watching(resume.to_vec(), next_up.to_vec(), finished)
+            .into_iter()
+            .map(|i| i.id)
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    #[test]
+    fn next_episodes_go_among_the_videos_in_progress_by_when_their_series_was_watched() {
+        // As Jellyfin answers after a1, the film, b1, half of b2, half of c2,
+        // c3 and d1.
+        let resume = [
+            watched("c2", Some("c"), Some(50)),
+            watched("b2", Some("b"), Some(40)),
+            watched("film", None, Some(20)),
+        ];
+        let next_up = [
+            watched("d2", Some("d"), None),
+            watched("c4", Some("c"), None),
+            watched("b2", Some("b"), Some(40)),
+            watched("a2", Some("a"), None),
+        ];
+        let finished = [
+            watched("d1", Some("d"), Some(70)),
+            watched("c3", Some("c"), Some(60)),
+            watched("b1", Some("b"), Some(30)),
+            watched("a1", Some("a"), Some(10)),
+        ];
+        // c3 was finished after c2 was left, so c4 is what comes next.
+        assert_eq!(row(&resume, &next_up, &finished), "d2 c4 b2 film a2");
+        // A series finished too long ago to be listed goes last.
+        assert_eq!(row(&resume, &next_up, &finished[..3]), "d2 c4 b2 film a2");
+        assert_eq!(row(&resume, &next_up, &[]), "c2 b2 film d2 a2");
+        // With c3 the last there is, c2 stays.
+        let no_c4: Vec<_> = next_up.iter().filter(|i| i.id != "c4").cloned().collect();
+        assert_eq!(row(&resume, &no_c4, &finished), "d2 c2 b2 film a2");
+    }
+
+    #[test]
+    fn a_row_the_server_mixed_itself_stays_as_it_is() {
+        // Emby's, whose next episodes and newer versions say no date.
+        let mixed = [
+            watched("d2", Some("d"), None),
+            watched("c2", Some("c"), Some(50)),
+            watched("film", None, None),
+        ];
+        assert_eq!(row(&mixed, &[], &[]), "d2 c2 film");
+        // Two episodes of a series in progress: the one watched last.
+        let two = [
+            watched("c5", Some("c"), Some(60)),
+            watched("c2", Some("c"), Some(50)),
+        ];
+        assert_eq!(row(&two, &[], &[]), "c5");
     }
 
     #[test]

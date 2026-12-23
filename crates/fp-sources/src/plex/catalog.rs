@@ -63,6 +63,44 @@ impl PlexSource {
             .collect())
     }
 
+    /// The videos in progress and next up; none when the server can't say.
+    fn continue_watching(&self) -> Vec<CatalogItem> {
+        self.json(&format!("{CONTINUE_WATCHING}?X-Plex-Container-Size=20"))
+            .map(|v| {
+                array(container(&v), "Metadata")
+                    .iter()
+                    .filter_map(|v| self.catalog_item(v))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// `libraries`, then the playlists where there are any and our own
+    /// Folders library where it is asked for.
+    fn with_playlists_and_folders(&self, mut libraries: Vec<CatalogItem>) -> Vec<CatalogItem> {
+        let playlists = self
+            .json("/playlists?playlistType=video&X-Plex-Container-Start=0&X-Plex-Container-Size=1");
+        match playlists {
+            Ok(v) if !array(container(&v), "Metadata").is_empty() => {
+                // Named by the app, in the interface's language.
+                libraries.push(CatalogItem {
+                    id: PLAYLISTS.into(),
+                    kind: CatalogKind::Library,
+                    collection_type: Some("playlists".into()),
+                    location: self.location("playlists", "all", None),
+                    ..Default::default()
+                });
+            }
+            Ok(_) => {}
+            Err(e) => log::debug!("playlists on {}: {e}", self.name),
+        }
+        if lock(&self.config).folders_library {
+            let location = self.location("folders", "all", None);
+            libraries.push(CatalogItem::folders_library(location));
+        }
+        libraries
+    }
+
     pub(super) fn catalog_item(&self, v: &Value) -> Option<CatalogItem> {
         let id = text(v, "ratingKey")?;
         let kind = match text(v, "type")?.as_str() {
@@ -193,6 +231,7 @@ impl PlexSource {
             position: num(v, "viewOffset").map_or(0.0, |n| n / 1000.0),
             unplayed,
             added: num(v, "addedAt").map(|n| n as i64),
+            last_played: num(v, "lastViewedAt").map(|n| n as i64),
             landscape,
             poster,
             backdrop,
@@ -537,16 +576,7 @@ impl Catalog for PlexSource {
     }
 
     fn home(&self) -> Result<CatalogHome> {
-        let mut libraries = self.libraries()?;
-        let resume = self
-            .json(&format!("{CONTINUE_WATCHING}?X-Plex-Container-Size=20"))
-            .map(|v| {
-                array(container(&v), "Metadata")
-                    .iter()
-                    .filter_map(|v| self.catalog_item(v))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let libraries = self.libraries()?;
         let mut latest = Vec::new();
         for library in &libraries {
             let page = self.items(&CatalogQuery {
@@ -562,31 +592,19 @@ impl Catalog for PlexSource {
                 Err(e) => log::debug!("latest in {} on {}: {e}", library.name, self.name),
             }
         }
-        let playlists = self
-            .json("/playlists?playlistType=video&X-Plex-Container-Start=0&X-Plex-Container-Size=1");
-        match playlists {
-            Ok(v) if !array(container(&v), "Metadata").is_empty() => {
-                // Named by the app, in the interface's language.
-                libraries.push(CatalogItem {
-                    id: PLAYLISTS.into(),
-                    kind: CatalogKind::Library,
-                    collection_type: Some("playlists".into()),
-                    location: self.location("playlists", "all", None),
-                    ..Default::default()
-                });
-            }
-            Ok(_) => {}
-            Err(e) => log::debug!("playlists on {}: {e}", self.name),
-        }
-        if lock(&self.config).folders_library {
-            let location = self.location("folders", "all", None);
-            libraries.push(CatalogItem::folders_library(location));
-        }
         Ok(CatalogHome {
-            libraries,
-            resume,
+            resume: self.continue_watching(),
+            libraries: self.with_playlists_and_folders(libraries),
             next_up: Vec::new(),
             latest,
+        })
+    }
+
+    fn front(&self, _retry: bool) -> Result<CatalogHome> {
+        Ok(CatalogHome {
+            libraries: self.with_playlists_and_folders(self.libraries()?),
+            resume: self.continue_watching(),
+            ..CatalogHome::default()
         })
     }
 

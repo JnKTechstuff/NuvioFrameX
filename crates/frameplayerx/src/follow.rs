@@ -452,6 +452,9 @@ mod tests {
         fn home(&self) -> fp_sources::Result<CatalogHome> {
             unimplemented!()
         }
+        fn front(&self, _: bool) -> fp_sources::Result<CatalogHome> {
+            unimplemented!()
+        }
         fn search(
             &self,
             _: &str,

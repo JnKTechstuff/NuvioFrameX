@@ -451,7 +451,7 @@ impl App {
                 seq,
                 result,
             } => {
-                if let Some(j) = self.ui.catalog_page(&source) {
+                if let Some(j) = self.ui.catalog_views(&source).find(|j| j.awaits(seq)) {
                     j.loaded(seq, *result);
                 }
             }
@@ -794,6 +794,14 @@ impl App {
                 }
                 // Its rows are read again with the downloads' generation.
                 SourcePage::Downloads(_) => {}
+            }
+        }
+        if let Some(h) = self.ui.home_server.as_mut() {
+            let id = catalog_item_id
+                .as_deref()
+                .filter(|_| source_id.as_ref() == Some(&h.source));
+            for thumb in h.view.remove_item(id, &keys) {
+                self.thumbs.forget(&thumb);
             }
         }
         // A feed opens from its saved listing, so a video deleted elsewhere

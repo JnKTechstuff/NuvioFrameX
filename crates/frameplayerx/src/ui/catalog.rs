@@ -273,6 +273,11 @@ fn width_label(w: CatalogWidth) -> &'static str {
 #[derive(Clone, Debug)]
 pub enum Load {
     Home,
+    /// The server's rows on the app's Home, `retry` when the viewer pressed
+    /// Retry.
+    Front {
+        retry: bool,
+    },
     /// The titles matching the text.
     Search(String),
     /// A page of a listing; past the first it adds to what is shown. A
@@ -340,6 +345,7 @@ pub enum Loaded {
 pub fn run(src: &dyn Catalog, load: &Load) -> fp_sources::Result<Loaded> {
     Ok(match load {
         Load::Home => Loaded::Home(src.home()?),
+        Load::Front { retry } => Loaded::Home(src.front(*retry)?),
         Load::Search(text) => Loaded::Search {
             text: text.clone(),
             results: src.search(text, SEARCH_LIMIT)?,
@@ -439,6 +445,17 @@ pub fn run(src: &dyn Catalog, load: &Load) -> fp_sources::Result<Loaded> {
     })
 }
 
+/// What a page says when `load` failed. Home opens with its server's, so one
+/// that is asleep gets plain words there.
+pub fn failure(load: &Load, e: &fp_sources::Error) -> String {
+    use fp_sources::Error::{Http, Io};
+    if matches!((load, e), (Load::Front { .. }, Http { .. } | Io(_))) {
+        log::info!("the server on Home: {e}");
+        return tr!("home-server-unreachable").to_string();
+    }
+    super::errors::source(e)
+}
+
 /// `id`'s extras, trailers first and then by kind; none when the server
 /// can't say, as they are only a row of the page.
 fn extras_of(src: &dyn Catalog, id: &str) -> Vec<CatalogItem> {
@@ -490,6 +507,13 @@ impl CatalogView {
         page.request_seq = Some(request_seq);
         page.loading = true;
         Some(request_seq)
+    }
+
+    /// Whether answer `seq` is for one of these pages.
+    pub fn awaits(&self, seq: u64) -> bool {
+        self.pages
+            .iter()
+            .any(|p| p.seq == seq || p.request_seq == Some(seq))
     }
 
     /// Gives an answer to its page, discarding superseded data loads.
@@ -1486,6 +1510,93 @@ fn home_rows(ui: &mut egui::Ui, v: &mut View, h: &CatalogHome) -> Option<Go> {
         );
     }
     go
+}
+
+/// The rows of server `source` at the top of Home: what to go on watching,
+/// then its libraries under its `name`. What opens a page opens it under
+/// Sources, over the server's own.
+pub fn home_server(
+    ui: &mut egui::Ui,
+    v: &mut View,
+    source: &str,
+    name: &str,
+    view: &mut CatalogView,
+) {
+    let Some(Page {
+        seq,
+        loading,
+        error,
+        body: Body::Home { home, .. },
+        ..
+    }) = view.pages.first()
+    else {
+        return;
+    };
+    let (seq, loading) = (*seq, *loading);
+    let mut go = None;
+    ui.push_id("home-server", |ui| {
+        if let Some(e) = error.as_deref().filter(|_| !loading) {
+            page::section_title(ui, name, None);
+            page::status(ui, false, Some(e));
+            ui.add_space(6.0);
+            if widgets::button(
+                ui,
+                Some(icons::ARROWS_CLOCKWISE),
+                tr!("source-retry"),
+                Kind::Secondary,
+            )
+            .clicked()
+            {
+                v.actions.push(Action::Catalog {
+                    source: source.to_string(),
+                    seq,
+                    load: Load::Front { retry: true },
+                });
+            }
+            ui.add_space(18.0);
+        }
+        match home {
+            Some(h) => {
+                go = item_row(ui, v, tr!("jf-continue"), &h.resume, true);
+                go = go.take().or(item_row(ui, v, name, &h.libraries, true));
+            }
+            // As much room as the rows will take, so the sources below don't
+            // move under the pointer when they come.
+            None if loading => {
+                let rows = ui
+                    .scope_builder(egui::UiBuilder::new().invisible(), |ui| {
+                        for title in [tr!("jf-continue"), name] {
+                            page::carousel(ui, title, None, 1, |ui, _| {
+                                page::card(ui, v.thumbs, &Card::default());
+                            });
+                        }
+                    })
+                    .response
+                    .rect;
+                let mut top = ui.new_child(egui::UiBuilder::new().max_rect(rows));
+                page::status(&mut top, true, None);
+            }
+            None => {}
+        }
+    });
+    let Some(go) = go else { return };
+    if matches!(go, Go::Play(..)) {
+        follow(v, source, view, go);
+        return;
+    }
+    let seq = v.state.next_seq();
+    let mut opened = CatalogView::new(seq);
+    v.actions.push(Action::Catalog {
+        source: source.to_string(),
+        seq,
+        load: Load::Home,
+    });
+    follow(v, source, &mut opened, go);
+    v.state.open_source_view(super::SourceView {
+        source: source.to_string(),
+        name: name.to_string(),
+        page: super::SourcePage::Catalog(opened),
+    });
 }
 
 /// Search results, a row per kind. Typing in the header's search field
@@ -2905,6 +3016,9 @@ mod tests {
 
     impl Catalog for Server {
         fn home(&self) -> fp_sources::Result<CatalogHome> {
+            Ok(CatalogHome::default())
+        }
+        fn front(&self, _: bool) -> fp_sources::Result<CatalogHome> {
             Ok(CatalogHome::default())
         }
         fn search(

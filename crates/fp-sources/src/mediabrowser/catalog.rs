@@ -11,7 +11,7 @@ use super::{
     video_3d_format,
 };
 use crate::Source;
-use crate::catalog::{CatalogVideoType, CatalogWidth};
+use crate::catalog::{CatalogVideoType, CatalogWidth, continue_watching};
 use crate::error::{Error, Result};
 use crate::json::{array, boolean, get, num, text};
 use crate::timeutil::parse_iso8601;
@@ -509,6 +509,9 @@ pub(crate) fn parse_item(v: &Value, base: &str) -> Option<MbItem> {
             .filter(|n| *n >= 0.0)
             .map(|n| n as u32),
         added: text(v, "DateCreated").and_then(|d| parse_iso8601(&d)),
+        last_played: user
+            .and_then(|u| text(u, "LastPlayedDate"))
+            .and_then(|d| parse_iso8601(&d)),
         poster,
         landscape,
         backdrop,
@@ -818,6 +821,18 @@ impl MediaBrowserSource {
         Ok(self.stable_items(parse_list(&v, &self.base_url)))
     }
 
+    /// The episodes finished last, the latest first, for when each series was
+    /// last watched.
+    fn finished(&self, limit: usize) -> Result<Vec<MbItem>> {
+        let user = self.user()?;
+        let v = self.api_get_json(&format!(
+            "/Users/{user}/Items?Recursive=true&IncludeItemTypes=Episode&Filters=IsPlayed\
+             &SortBy=DatePlayed&SortOrder=Descending&Limit={limit}&EnableImages=false\
+             &EnableTotalRecordCount=false"
+        ))?;
+        Ok(parse_list(&v, &self.base_url))
+    }
+
     /// Newest additions to a library.
     pub fn latest(&self, library: &str, limit: usize) -> Result<Vec<MbItem>> {
         let user = self.user()?;
@@ -884,32 +899,65 @@ impl MediaBrowserSource {
     /// server cannot give them.
     pub fn home(&self) -> Result<MbHome> {
         self.sign_in.ask_again();
-        let mut libraries = self.libraries()?;
-        let soft = |r: Result<Vec<MbItem>>, what: &str| {
-            r.unwrap_or_else(|e| {
-                log::debug!("{what} on {}: {e}", self.name);
-                Vec::new()
-            })
-        };
-        let resume = soft(self.resume(16), "resume");
-        let next_up = soft(self.next_up(None, 16), "next up");
+        let libraries = self.libraries()?;
+        let resume = self.or_none(self.resume(16), "resume");
+        let next_up = self.or_none(self.next_up(None, 16), "next up");
         let latest = libraries
             .iter()
             .filter(|l| !matches!(l.collection_type.as_deref(), Some("boxsets" | "playlists")))
-            .map(|l| (l.clone(), soft(self.latest(&l.id, 16), "latest")))
+            .map(|l| (l.clone(), self.or_none(self.latest(&l.id, 16), "latest")))
             .filter(|(_, items)| !items.is_empty())
             .collect();
+        Ok(MbHome {
+            libraries: self.with_folders(libraries),
+            resume,
+            next_up,
+            latest,
+        })
+    }
+
+    /// The server's part of the app's Home (see [`Catalog::front`]).
+    ///
+    /// [`Catalog::front`]: crate::Catalog::front
+    pub fn front(&self, retry: bool) -> Result<MbHome> {
+        if retry {
+            self.sign_in.ask_again();
+        }
+        let libraries = self.with_folders(self.libraries()?);
+        let resume = self.or_none(self.resume(20), "resume");
+        let next_up = self.or_none(self.next_up(None, 20), "next up");
+        // Emby has them in `resume` already, and none here.
+        let finished = if next_up.is_empty() {
+            Vec::new()
+        } else {
+            self.or_none(self.finished(100), "finished episodes")
+        };
+        let mut resume = continue_watching(resume, next_up, &finished);
+        resume.truncate(20);
+        Ok(MbHome {
+            libraries,
+            resume,
+            ..MbHome::default()
+        })
+    }
+
+    /// A row of a page, which goes on without it when it fails.
+    fn or_none(&self, row: Result<Vec<MbItem>>, what: &str) -> Vec<MbItem> {
+        row.unwrap_or_else(|e| {
+            log::debug!("{what} on {}: {e}", self.name);
+            Vec::new()
+        })
+    }
+
+    /// `libraries`, and our own Folders library where it is asked for and
+    /// the server shows none.
+    fn with_folders(&self, mut libraries: Vec<MbItem>) -> Vec<MbItem> {
         if self.folders_library && !libraries.iter().any(MbItem::is_folder_view) {
             let key = format!("view={FOLDERS_LIBRARY}");
             let location = crate::location::encode(&self.id, "mb", &key);
             libraries.push(MbItem::folders_library(location));
         }
-        Ok(MbHome {
-            libraries,
-            resume,
-            next_up,
-            latest,
-        })
+        libraries
     }
 
     /// Marks or unmarks an item as a favourite on the server.
@@ -934,6 +982,9 @@ impl MediaBrowserSource {
 impl crate::Catalog for MediaBrowserSource {
     fn home(&self) -> Result<MbHome> {
         Self::home(self)
+    }
+    fn front(&self, retry: bool) -> Result<MbHome> {
+        Self::front(self, retry)
     }
     fn search(&self, text: &str, limit: usize) -> Result<Vec<(&'static str, Vec<MbItem>)>> {
         Self::search(self, text, limit)

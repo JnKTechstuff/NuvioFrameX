@@ -528,8 +528,68 @@ fn a_wrong_password_is_tried_once_each_time_the_server_is_opened() {
     refused(src.list(None));
     refused(src.list(Some(&folder)));
     assert_eq!(tries(), 2);
-    assert!(src.as_catalog().unwrap().home().is_err());
+    let catalog = src.as_catalog().unwrap();
+    assert!(catalog.home().is_err());
     assert_eq!(tries(), 3);
+    // The app's Home asks by itself: only its Retry tries again.
+    assert!(catalog.front(false).is_err());
+    assert_eq!(tries(), 3);
+    assert!(catalog.front(true).is_err());
+    assert_eq!(tries(), 4);
+}
+
+#[test]
+fn the_apps_home_gets_one_row_to_continue_and_the_libraries() {
+    let front = |emby: bool| {
+        let server = TestServer::start(move |req: &Req| {
+            let body = match req.path() {
+                "/Users/u1/Views" => {
+                    r#"{"Items":[{"Id":"tv","Name":"Shows","Type":"CollectionFolder","CollectionType":"tvshows"}]}"#
+                }
+                // Emby's next episodes come with the rest, without a date.
+                "/Users/u1/Items/Resume" if emby => {
+                    r#"{"Items":[
+                        {"Id":"b2","Name":"B2","Type":"Episode","SeriesId":"b","UserData":{}},
+                        {"Id":"film","Name":"Film","Type":"Movie","UserData":{"PlaybackPositionTicks":60000000}}]}"#
+                }
+                "/Users/u1/Items/Resume" => {
+                    r#"{"Items":[{"Id":"film","Name":"Film","Type":"Movie",
+                        "UserData":{"PlaybackPositionTicks":60000000,"LastPlayedDate":"2026-12-20T20:00:00.1234567Z"}}]}"#
+                }
+                "/Shows/NextUp" if !emby => {
+                    r#"{"Items":[
+                        {"Id":"b2","Name":"B2","Type":"Episode","SeriesId":"b","UserData":{}},
+                        {"Id":"a2","Name":"A2","Type":"Episode","SeriesId":"a","UserData":{}}]}"#
+                }
+                "/Users/u1/Items" => {
+                    assert!(!emby, "nothing to place");
+                    assert!(req.url.contains("Filters=IsPlayed&SortBy=DatePlayed"));
+                    r#"{"Items":[
+                        {"Id":"b1","Type":"Episode","SeriesId":"b","UserData":{"LastPlayedDate":"2026-12-21T20:00:00Z"}},
+                        {"Id":"a1","Type":"Episode","SeriesId":"a","UserData":{"LastPlayedDate":"2026-12-19T20:00:00Z"}}]}"#
+                }
+                _ => r#"{"Items":[]}"#,
+            };
+            resp(200, body, &[("Content-Type", "application/json")])
+        });
+        let src = build(&SourceConfig::MediaBrowser(MediaBrowserConfig {
+            access_token: Some(std::process::id().to_string()),
+            user_id: Some("u1".into()),
+            ..mediabrowser_config(server.url(""), None)
+        }))
+        .unwrap();
+        let front = src.as_catalog().unwrap().front(false).unwrap();
+        assert!(front.next_up.is_empty() && front.latest.is_empty());
+        assert_eq!(front.libraries.len(), 1);
+        front
+            .resume
+            .into_iter()
+            .map(|i| i.id)
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    assert_eq!(front(false), "b2 film a2", "Jellyfin");
+    assert_eq!(front(true), "b2 film", "Emby");
 }
 
 #[test]
