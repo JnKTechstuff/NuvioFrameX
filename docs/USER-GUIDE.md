@@ -14,7 +14,8 @@ or your network.
 - [Subtitles](#subtitles)
 - [Hardware decoding](#hardware-decoding) and
   [server transcoding](#server-transcoding)
-- [Display](#display): refresh rate, resolution and foveated rendering
+- [Display](#display): refresh rate, resolution, foveated rendering and
+  anti-shimmer
 - [Controls](#controls), [keyboards and mice](#bluetooth-and-usb-devices),
   [typing](#typing) and [watching lying down](#watching-lying-down)
 - [Passthrough videos](#passthrough-videos)
@@ -1443,6 +1444,7 @@ Changes apply at once, also while a video plays.
 | Refresh rate | 72, 90, 120 Hz | 120 Hz |
 | Render resolution | 2160, 3072, 3744 pixels across each eye | 3744 |
 | Foveated rendering | Off, Low, High | Low |
+| Anti-shimmer | Off, On | Off |
 
 - **Refresh rate**: at 120 Hz, 24, 30 and 60 fps videos get even frame
   timing. A lower rate gives each frame more time and saves battery.
@@ -1458,6 +1460,12 @@ Changes apply at once, also while a video plays.
   tracking keeps putting your gaze far to the side of where your head
   faces, as it can when it goes wrong, it stays in the middle of each lens.
   Menus and the pointer always keep full detail.
+- **Anti-shimmer**: fine detail and small text on a flat screen, such as a
+  4K film's credits, sparkle less as you move your head, most of all from a
+  cinema's back rows. The picture gets a little softer, and **Sharpen** does
+  less where the screen shows the video smaller than its own size, as
+  extra-sharp fine detail would sparkle again. The GPU works harder. It
+  does nothing for 180° and 360° videos.
 
 A picture that hasn't changed isn't drawn again: between a film's own
 frames, or while a video is paused, and while your head and eyes are

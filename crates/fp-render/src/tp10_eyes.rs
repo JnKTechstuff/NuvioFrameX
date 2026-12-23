@@ -34,12 +34,16 @@ pub(crate) struct Tp10Eyes {
     set_layout: vk::DescriptorSetLayout,
     pub layout: vk::PipelineLayout,
     pipeline: vk::Pipeline,
+    /// The eye passes for a flat picture with anti-shimmer
+    /// (`fs_main_anti_shimmer`).
+    anti_shimmer_pipeline: vk::Pipeline,
     /// The eye passes with comfort focus (`fs_main_comfort`).
     comfort_pipeline: vk::Pipeline,
     /// Comfort focus's samples (`fs_focus`), read as the eye passes read.
     focus_pipeline: vk::Pipeline,
-    /// The eye passes over the cinema, made on its first use.
-    cinema_pipeline: vk::Pipeline,
+    /// The eye passes over the cinema, without and with anti-shimmer, made
+    /// on its first use.
+    cinema_pipelines: [vk::Pipeline; 2],
     set_size: u64,
     /// Where each binding's descriptor is in a slot's buffer.
     offsets: Vec<usize>,
@@ -66,9 +70,10 @@ impl Tp10Eyes {
             set_layout: vk::DescriptorSetLayout::null(),
             layout: vk::PipelineLayout::null(),
             pipeline: vk::Pipeline::null(),
+            anti_shimmer_pipeline: vk::Pipeline::null(),
             comfort_pipeline: vk::Pipeline::null(),
             focus_pipeline: vk::Pipeline::null(),
-            cinema_pipeline: vk::Pipeline::null(),
+            cinema_pipelines: [vk::Pipeline::null(); 2],
             set_size: 0,
             offsets: Vec::new(),
             sampled_size: 0,
@@ -142,22 +147,6 @@ impl Tp10Eyes {
                 .collect();
         }
         self.layout = pipeline::layout(gpu, &[self.set_layout], 4)?;
-        self.comfort_pipeline = pipeline::create(
-            gpu,
-            &PipelineDesc {
-                spv: crate::SCENE_TP10_SPV,
-                fragment: c"fs_main_comfort",
-                layout: self.layout,
-                color_format,
-                depth: Depth::None,
-                vertex_stride: 0,
-                instance_stride: 0,
-                attributes: &[],
-                blend: false,
-                descriptor_buffer: true,
-                shading_rate,
-            },
-        )?;
         self.focus_pipeline = pipeline::create(
             gpu,
             &PipelineDesc {
@@ -174,22 +163,28 @@ impl Tp10Eyes {
                 shading_rate: ShadingRate::Unused,
             },
         )?;
-        self.pipeline = pipeline::create(
-            gpu,
-            &PipelineDesc {
-                spv: crate::SCENE_TP10_SPV,
-                fragment: c"fs_main",
-                layout: self.layout,
-                color_format,
-                depth: Depth::None,
-                vertex_stride: 0,
-                instance_stride: 0,
-                attributes: &[],
-                blend: false,
-                descriptor_buffer: true,
-                shading_rate,
-            },
-        )?;
+        let layout = self.layout;
+        let eyes = |fragment| {
+            pipeline::create(
+                gpu,
+                &PipelineDesc {
+                    spv: crate::SCENE_TP10_SPV,
+                    fragment,
+                    layout,
+                    color_format,
+                    depth: Depth::None,
+                    vertex_stride: 0,
+                    instance_stride: 0,
+                    attributes: &[],
+                    blend: false,
+                    descriptor_buffer: true,
+                    shading_rate,
+                },
+            )
+        };
+        self.pipeline = eyes(c"fs_main")?;
+        self.anti_shimmer_pipeline = eyes(c"fs_main_anti_shimmer")?;
+        self.comfort_pipeline = eyes(c"fs_main_comfort")?;
         for _ in 0..slots {
             let s = self.slot_buffers(gpu, &dbp, sampler)?;
             self.slots.push(s);
@@ -203,12 +198,19 @@ impl Tp10Eyes {
         color_format: vk::Format,
         shading_rate: ShadingRate,
     ) -> Result<()> {
-        if self.cinema_pipeline == vk::Pipeline::null() {
-            self.cinema_pipeline = pipeline::create(
+        for (pipe, fragment) in self
+            .cinema_pipelines
+            .iter_mut()
+            .zip([c"fs_main", c"fs_main_anti_shimmer"])
+        {
+            if *pipe != vk::Pipeline::null() {
+                continue;
+            }
+            *pipe = pipeline::create(
                 gpu,
                 &PipelineDesc {
                     spv: crate::SCENE_TP10_SPV,
-                    fragment: c"fs_main",
+                    fragment,
                     layout: self.layout,
                     color_format,
                     // Behind the seats in front, at `cinema::screen_depth`.
@@ -381,9 +383,19 @@ impl Tp10Eyes {
     }
 
     /// Binds the pipeline and slot `slot`'s descriptors for the eye passes,
-    /// with `comfort` focus or without.
-    pub fn bind(&self, gpu: &Gpu, cmd: vk::CommandBuffer, slot: usize, comfort: bool) {
-        let pipe = if comfort {
+    /// with or without `anti_shimmer` (a flat picture's) and `comfort` focus
+    /// (a 180° or fisheye one's).
+    pub fn bind(
+        &self,
+        gpu: &Gpu,
+        cmd: vk::CommandBuffer,
+        slot: usize,
+        anti_shimmer: bool,
+        comfort: bool,
+    ) {
+        let pipe = if anti_shimmer {
+            self.anti_shimmer_pipeline
+        } else if comfort {
             self.comfort_pipeline
         } else {
             self.pipeline
@@ -398,9 +410,10 @@ impl Tp10Eyes {
     }
 
     /// Binds the eye passes' pipeline over the cinema, prepared by
-    /// [`Self::prepare_cinema`].
-    pub fn bind_cinema(&self, gpu: &Gpu, cmd: vk::CommandBuffer, slot: usize) {
-        self.bind_with(gpu, cmd, slot, self.cinema_pipeline);
+    /// [`Self::prepare_cinema`], with or without `anti_shimmer`.
+    pub fn bind_cinema(&self, gpu: &Gpu, cmd: vk::CommandBuffer, slot: usize, anti_shimmer: bool) {
+        let pipe = self.cinema_pipelines[usize::from(anti_shimmer)];
+        self.bind_with(gpu, cmd, slot, pipe);
     }
 
     /// Binds `pipe`, made with [`Self::layout`], and slot `slot`'s descriptors.
@@ -450,9 +463,12 @@ impl Tp10Eyes {
         unsafe {
             let d = &gpu.device;
             d.destroy_pipeline(std::mem::take(&mut self.pipeline), None);
+            d.destroy_pipeline(std::mem::take(&mut self.anti_shimmer_pipeline), None);
             d.destroy_pipeline(std::mem::take(&mut self.focus_pipeline), None);
             d.destroy_pipeline(std::mem::take(&mut self.comfort_pipeline), None);
-            d.destroy_pipeline(std::mem::take(&mut self.cinema_pipeline), None);
+            for pipe in &mut self.cinema_pipelines {
+                d.destroy_pipeline(std::mem::take(pipe), None);
+            }
             d.destroy_pipeline_layout(std::mem::take(&mut self.layout), None);
             d.destroy_descriptor_set_layout(std::mem::take(&mut self.set_layout), None);
         }

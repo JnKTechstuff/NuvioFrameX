@@ -77,7 +77,8 @@ pub(crate) struct Cinema {
     pub whole_pipe: vk::Pipeline,
     /// The open sky's, over what the room leaves uncovered.
     pub sky_pipe: vk::Pipeline,
-    pub scene_pipe: vk::Pipeline,
+    /// The film's, without and with anti-shimmer.
+    pub scene_pipes: [vk::Pipeline; 2],
     pub quad_pipe: vk::Pipeline,
     geometry: Option<Buffer>,
     indices_at: u64,
@@ -482,7 +483,8 @@ impl Cinema {
                 self.pipeline,
                 self.whole_pipe,
                 self.sky_pipe,
-                self.scene_pipe,
+                self.scene_pipes[0],
+                self.scene_pipes[1],
                 self.quad_pipe,
             ] {
                 gpu.device.destroy_pipeline(pipeline, None);

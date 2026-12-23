@@ -60,7 +60,8 @@ struct Planned {
     vp: [Mat4; 2],
     p: SceneParams,
     frame_desc: Option<params::FrameDesc>,
-    glow_eyes: Option<(vk::Pipeline, vk::Pipeline)>,
+    /// The glow's eye passes, planar and for 10-bit frames read in place.
+    glow_eyes: Option<[vk::Pipeline; 2]>,
     measure: Option<f32>,
     measure_glow: bool,
     want_focus: bool,
@@ -206,6 +207,7 @@ struct Shows {
     subtitles: u64,
     cinema: Option<CinemaParams>,
     foveation: Foveation,
+    anti_shimmer: bool,
     extent: (u32, u32),
     quads: Vec<QuadShows>,
 }
@@ -220,6 +222,7 @@ impl Shows {
             || self.subtitles != now.subtitles
             || self.cinema != now.cinema
             || self.foveation != now.foveation
+            || self.anti_shimmer != now.anti_shimmer
             || self.extent != now.extent;
         if changed {
             return Some(Redraw::Changed);
@@ -457,6 +460,9 @@ pub struct Renderer {
     scene_layout: vk::DescriptorSetLayout,
     scene_pl: vk::PipelineLayout,
     scene_pipe: vk::Pipeline,
+    /// The eye passes for a flat picture with anti-shimmer
+    /// (`fs_main_anti_shimmer`).
+    anti_shimmer_pipe: vk::Pipeline,
     /// The eye passes with comfort focus (`fs_main_comfort`).
     comfort_pipe: vk::Pipeline,
     /// Comfort focus's samples (`fs_focus`), with the eye passes' bindings.
@@ -499,6 +505,7 @@ pub struct Renderer {
     /// Each eye's shading rates, where the GPU takes them.
     rates: Option<RateMaps>,
     foveation: Foveation,
+    anti_shimmer: bool,
     /// Where the eyes look, in the play space ([`Renderer::set_gaze`]).
     gaze: Option<Vec3>,
     /// Turns the Dolby Vision pictures the CPU uploads into BT.2020 PQ;
@@ -615,38 +622,27 @@ impl Renderer {
                 ],
             )?;
             let scene_pl = pipeline::layout(&gpu, &[scene_layout], 4)?;
-            let scene_pipe = pipeline::create(
-                &gpu,
-                &PipelineDesc {
-                    spv: crate::SCENE_SPV,
-                    fragment: c"fs_main",
-                    layout: scene_pl,
-                    color_format,
-                    depth: Depth::None,
-                    vertex_stride: 0,
-                    instance_stride: 0,
-                    attributes: &[],
-                    blend: false,
-                    descriptor_buffer: false,
-                    shading_rate: video_rate,
-                },
-            )?;
-            let comfort_pipe = pipeline::create(
-                &gpu,
-                &PipelineDesc {
-                    spv: crate::SCENE_SPV,
-                    fragment: c"fs_main_comfort",
-                    layout: scene_pl,
-                    color_format,
-                    depth: Depth::None,
-                    vertex_stride: 0,
-                    instance_stride: 0,
-                    attributes: &[],
-                    blend: false,
-                    descriptor_buffer: false,
-                    shading_rate: video_rate,
-                },
-            )?;
+            let eye_pipe = |fragment| {
+                pipeline::create(
+                    &gpu,
+                    &PipelineDesc {
+                        spv: crate::SCENE_SPV,
+                        fragment,
+                        layout: scene_pl,
+                        color_format,
+                        depth: Depth::None,
+                        vertex_stride: 0,
+                        instance_stride: 0,
+                        attributes: &[],
+                        blend: false,
+                        descriptor_buffer: false,
+                        shading_rate: video_rate,
+                    },
+                )
+            };
+            let scene_pipe = eye_pipe(c"fs_main")?;
+            let anti_shimmer_pipe = eye_pipe(c"fs_main_anti_shimmer")?;
+            let comfort_pipe = eye_pipe(c"fs_main_comfort")?;
             let focus_pipe = pipeline::create(
                 &gpu,
                 &PipelineDesc {
@@ -719,6 +715,7 @@ impl Renderer {
                 scene_layout,
                 scene_pl,
                 scene_pipe,
+                anti_shimmer_pipe,
                 comfort_pipe,
                 focus_pipe,
                 tex_layout,
@@ -758,6 +755,7 @@ impl Renderer {
                 eye_frames: EyeFrames::default(),
                 rates: RateMaps::new(&gpu, SLOTS),
                 foveation: Foveation::Off,
+                anti_shimmer: false,
                 gaze: None,
                 dovi: crate::dovi::DoviPlanes::new(&gpu, 2),
                 peak: PeakPass::new(&gpu, SLOTS)
@@ -955,23 +953,29 @@ impl Renderer {
             };
             room.whole_pipe = mesh(c"fs_main", whole)?;
             room.sky_pipe = mesh(c"fs_sky", Depth::Tested)?;
-            room.scene_pipe = pipeline::create(
-                &self.gpu,
-                &PipelineDesc {
-                    spv: crate::SCENE_SPV,
-                    fragment: c"fs_main",
-                    layout: self.scene_pl,
-                    color_format: self.color_format,
-                    // Behind the seats in front, at `screen_depth`.
-                    depth: Depth::Tested,
-                    vertex_stride: 0,
-                    instance_stride: 0,
-                    attributes: &[],
-                    blend: true,
-                    descriptor_buffer: false,
-                    shading_rate: video_rate,
-                },
-            )?;
+            for (pipe, fragment) in room
+                .scene_pipes
+                .iter_mut()
+                .zip([c"fs_main", c"fs_main_anti_shimmer"])
+            {
+                *pipe = pipeline::create(
+                    &self.gpu,
+                    &PipelineDesc {
+                        spv: crate::SCENE_SPV,
+                        fragment,
+                        layout: self.scene_pl,
+                        color_format: self.color_format,
+                        // Behind the seats in front, at `screen_depth`.
+                        depth: Depth::Tested,
+                        vertex_stride: 0,
+                        instance_stride: 0,
+                        attributes: &[],
+                        blend: true,
+                        descriptor_buffer: false,
+                        shading_rate: video_rate,
+                    },
+                )?;
+            }
             room.quad_pipe = quad_pipeline(
                 &self.gpu,
                 self.quad_pl,
@@ -2109,6 +2113,15 @@ impl Renderer {
         }
     }
 
+    /// Averages the video's pixels under each of a flat screen's in the next
+    /// [`Renderer::draw`]s, so fine detail holds still as the head moves.
+    pub fn set_anti_shimmer(&mut self, on: bool) {
+        if on != self.anti_shimmer {
+            log::info!("anti-shimmer: {on}");
+            self.anti_shimmer = on;
+        }
+    }
+
     /// The direction the eyes look, in the play space, for the next
     /// [`Renderer::draw`]s: foveated eye passes are sharp around it. `None`
     /// (no eye tracking) looks straight ahead through each lens.
@@ -2270,7 +2283,8 @@ impl Renderer {
             self.glow.reset();
             (false, false)
         };
-        let glow_eyes = glow.then(|| (self.glow.eye_pipeline(false), self.glow.eye_pipeline(true)));
+        let glow_eyes =
+            glow.then(|| [false, true].map(|tp10| self.glow.eye_pipeline(tp10, self.anti_shimmer)));
         let want_focus = video.settings.comfort_focus
             && video.format.can_comfort_focus()
             && self.slots[slot_idx].has_video;
@@ -2410,6 +2424,7 @@ impl Renderer {
             subtitles: self.subtitles_version,
             cinema: video.cinema,
             foveation: self.foveation,
+            anti_shimmer: self.anti_shimmer,
             extent: (extent.width, extent.height),
             quads: quads
                 .iter()
@@ -2525,6 +2540,7 @@ impl Renderer {
         {
             sky.record(gpu, cmd);
         }
+        let anti_shimmer = self.anti_shimmer && frame_desc.is_some() && p.mode[0] == 0;
         let room = video.cinema.and_then(|cinema| {
             self.cinemas[cinema.room.slot()]
                 .as_ref()
@@ -2620,11 +2636,11 @@ impl Renderer {
                     let scene_pl = match self.tp10_eyes.as_ref().filter(|_| tp10) {
                         Some(t) => {
                             if room.is_some() {
-                                t.bind_cinema(gpu, cmd, slot_idx);
-                            } else if let Some((_, glowing)) = glow_eyes {
+                                t.bind_cinema(gpu, cmd, slot_idx, anti_shimmer);
+                            } else if let Some([_, glowing]) = glow_eyes {
                                 t.bind_with(gpu, cmd, slot_idx, glowing);
                             } else {
-                                t.bind(gpu, cmd, slot_idx, want_focus);
+                                t.bind(gpu, cmd, slot_idx, anti_shimmer, want_focus);
                             }
                             t.layout
                         }
@@ -2632,9 +2648,13 @@ impl Renderer {
                             // Comfort focus is for 180° and fisheye video, never
                             // the cinema's flat screen.
                             let pipe = match room {
-                                Some((_, room)) => room.scene_pipe,
+                                Some((_, room)) => room.scene_pipes[usize::from(anti_shimmer)],
                                 None if want_focus => self.comfort_pipe,
-                                None => glow_eyes.map_or(self.scene_pipe, |(glowing, _)| glowing),
+                                None => match glow_eyes {
+                                    Some([glowing, _]) => glowing,
+                                    None if anti_shimmer => self.anti_shimmer_pipe,
+                                    None => self.scene_pipe,
+                                },
                             };
                             d.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, pipe);
                             d.cmd_bind_descriptor_sets(
@@ -3318,6 +3338,7 @@ impl Drop for Renderer {
             }
             for p in [
                 self.scene_pipe,
+                self.anti_shimmer_pipe,
                 self.comfort_pipe,
                 self.focus_pipe,
                 self.quad_pipe,
@@ -3388,6 +3409,7 @@ mod tests {
                 subtitles: 0,
                 cinema: None,
                 foveation: Foveation::Low,
+                anti_shimmer: false,
                 extent: (2160, 2160),
                 quads: Vec::new(),
             }

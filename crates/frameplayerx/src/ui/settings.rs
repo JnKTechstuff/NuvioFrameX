@@ -560,8 +560,8 @@ fn watch_history(
     });
 }
 
-/// Refresh rate, render resolution and foveated rendering. A row's
-/// chips go right to left, so the first choice is added last.
+/// Refresh rate, render resolution, foveated rendering and anti-shimmer. A
+/// row's chips go right to left, so the first choice is added last.
 fn display(ui: &mut egui::Ui, d: &mut fp_core::display::Display) {
     use fp_core::display::{EYE_RESOLUTIONS, Foveation, REFRESH_RATES};
     heading(ui, tr!("settings-display"));
@@ -603,6 +603,11 @@ fn display(ui: &mut egui::Ui, d: &mut fp_core::display::Display) {
                     }
                 }
             },
+        );
+        r.switch(
+            tr!("settings-anti-shimmer"),
+            Some(tr!("settings-anti-shimmer-desc")),
+            &mut d.anti_shimmer,
         );
     });
 }
