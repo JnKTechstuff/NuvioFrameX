@@ -909,6 +909,7 @@ source-not-scene-feed = 不是场景源
 sort-shuffle-again = 重新随机
 filters-clear-all = 全部清除
 filters = 筛选
+filters-none-on = 所选筛选条件会显示在这里
 filters-show-fewer = 收起
 common-loading = 正在加载…
 folders-search = 搜索此文件夹

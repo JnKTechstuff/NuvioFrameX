@@ -908,6 +908,7 @@ source-not-scene-feed = 不是場景 feed
 sort-shuffle-again = 重新隨機排序
 filters-clear-all = 全部清除
 filters = 篩選
+filters-none-on = 所選篩選條件會顯示在這裡
 filters-show-fewer = 顯示較少
 common-loading = 正在載入…
 folders-search = 搜尋此資料夾

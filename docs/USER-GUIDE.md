@@ -622,10 +622,12 @@ made for that kind of source (see [Sources](#sources)). Its title is the way
 there: **Sources**, the source's name and each folder or page you opened,
 ending with where you are; press any of them to go back to it, or Back for one
 step (from a source's top, to the list of sources), where it is scrolled as
-you left it; a folder or page you open starts at its top. A long way shows "…"
-for the places in its middle. Sources locked with a PIN stay off Home until
-unlocked; the padlock on a tile locks it (or, without a PIN yet, asks for
-one).
+you left it; a folder or page you open starts at its top. A list with filters
+(a library, a feed, a media server's library) opens again as you left it,
+with its search, filters, order and place, until the app closes or you lock
+its source. A long way shows "…" for the places in its middle. Sources locked
+with a PIN stay off Home until unlocked; the padlock on a tile locks it (or,
+without a PIN yet, asks for one).
 
 Each tab stays where you left it while you use another, scrolled as you
 left it: the source and folder you were in, the playlist open, a video's
@@ -648,13 +650,14 @@ and brought up to date each time it opens; library search finds those
 tags too. In a folder, the ⋯ on a video's row offers the same.
 
 **Filters** opens a drawer on the right: what you pick there applies at
-once, any of the choices in a section and all of the sections together,
-and each shows as a chip under the sorts; press a chip to take it off, or
-*Clear all*. A long section (people, tags, studios, genres) has a box to
-find one and shows a few, with **Show all** for the rest. **Shuffle** puts
-a list in a new random order each time you pick it or press **Shuffle
-again**; opening a video's page and coming back keeps the order. Grids
-load more as you scroll to their end.
+once, any of the choices in a section and all of the sections together. The
+filters that are on are listed at its top; press one to take it off, or
+*Clear all*. They take no room from the videos: the **Filters** button counts
+them, and lists them when you point at it. A long section (people, tags,
+studios, genres) has a box to find one and shows a few, with **Show all** for
+the rest. **Shuffle** puts a list in a new random order each time you pick it
+or press **Shuffle again**; opening a video's page and coming back keeps the
+order. Grids load more as you scroll to their end.
 
 ### Watch history
 

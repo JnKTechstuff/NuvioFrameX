@@ -36,6 +36,9 @@ const BANNER: f32 = 320.0;
 /// The pages open on a server, the one shown last.
 pub struct CatalogView {
     pub pages: Vec<Page>,
+    /// Listings closed since the app started: opened again, each keeps its
+    /// search, filters, order and place.
+    closed: Vec<Page>,
 }
 
 pub struct Page {
@@ -102,8 +105,9 @@ pub struct Grid {
     pub filters_open: bool,
     /// How the drawer's long sections are narrowed, by title.
     pub lists: std::collections::HashMap<&'static str, page::ListState>,
-    /// The tags the page is for ("Tagged ..."), which are not filters.
-    pub base_tags: Vec<String>,
+    /// What the page is for, before any search, filter or sort: its tags
+    /// ("Tagged ...") are not filters.
+    pub base: CatalogQuery,
     /// Sorted or filtered anew: the grid goes back to its top.
     pub to_top: bool,
 }
@@ -131,7 +135,7 @@ impl Grid {
     fn new(title: String, query: CatalogQuery) -> Grid {
         Grid {
             title,
-            base_tags: query.tags.clone(),
+            base: query.clone(),
             query,
             items: Vec::new(),
             total: 0,
@@ -154,14 +158,14 @@ impl Grid {
         on.extend(
             q.tags
                 .iter()
-                .filter(|t| !self.base_tags.contains(t))
+                .filter(|t| !self.base.tags.contains(t))
                 .cloned()
                 .map(On::Tag),
         );
         on
     }
 
-    /// The chips of the filters that are on.
+    /// The names of the filters that are on.
     fn labels(&self) -> Vec<String> {
         self.on()
             .into_iter()
@@ -177,7 +181,7 @@ impl Grid {
             .collect()
     }
 
-    /// Takes off the filter of chip `i` (see [`Grid::labels`]).
+    /// Takes off filter `i` of [`Grid::labels`].
     fn take_off(&mut self, i: usize) {
         let on = self.on().into_iter().nth(i);
         let q = &mut self.query;
@@ -199,7 +203,7 @@ impl Grid {
         q.width = None;
         q.video_types.clear();
         q.studios.clear();
-        q.tags.retain(|t| self.base_tags.contains(t));
+        q.tags.retain(|t| self.base.tags.contains(t));
     }
 
     /// A changed filter/search/sort starts a new listing, including a new
@@ -491,7 +495,37 @@ impl CatalogView {
                     typed: None,
                 },
             }],
+            closed: Vec::new(),
         }
+    }
+
+    /// Back to the first `len` pages, the server's front page always one of
+    /// them.
+    pub fn close_to(&mut self, len: usize) {
+        for mut p in self.pages.split_off(len.max(1).min(self.pages.len())) {
+            let Body::Grid(g) = &mut p.body else { continue };
+            g.filters_open = false;
+            // What it was waiting for comes to no page.
+            g.to_top |= g.typed.take().is_some();
+            if matches!(g.facets, Facets::Asked) {
+                g.facets = Facets::Unasked;
+            }
+            let base = &g.base;
+            self.closed
+                .retain(|c| !matches!(&c.body, Body::Grid(o) if o.base == *base));
+            self.closed.push(p);
+        }
+    }
+
+    /// Opens the listing for `base` again as it was closed, if it was; what
+    /// brings it up to date.
+    fn open_again(&mut self, base: &CatalogQuery) -> Option<(u64, Load)> {
+        let at = self
+            .closed
+            .iter()
+            .position(|p| matches!(&p.body, Body::Grid(g) if g.base == *base))?;
+        self.pages.push(self.closed.remove(at));
+        self.reload()
     }
 
     /// Starts a request without changing the page's identity. Facet loads
@@ -800,7 +834,7 @@ impl CatalogView {
                 }
             });
         }
-        self.pages.retain_mut(|p| match &mut p.body {
+        let mut keep = |p: &mut Page| match &mut p.body {
             Body::Home { home: Some(h), .. } => {
                 drop_from(&mut h.resume, id, locations, &mut forgotten);
                 drop_from(&mut h.next_up, id, locations, &mut forgotten);
@@ -855,7 +889,9 @@ impl CatalogView {
                     true
                 }
             }
-        });
+        };
+        self.pages.retain_mut(&mut keep);
+        self.closed.retain_mut(&mut keep);
         forgotten
     }
 }
@@ -1151,8 +1187,14 @@ fn follow(v: &mut View, source: &str, j: &mut CatalogView, go: Go) {
             });
         }
         Go::Open(item) => {
-            let seq = v.state.next_seq();
             let (load, body) = page_for(item);
+            if let Body::Grid(g) = &body
+                && let Some((seq, load)) = j.open_again(&g.base)
+            {
+                ask(v, seq, load);
+                return;
+            }
+            let seq = v.state.next_seq();
             ask(v, seq, load);
             j.open(seq, body);
         }
@@ -1584,13 +1626,18 @@ pub fn home_server(
         follow(v, source, view, go);
         return;
     }
-    let seq = v.state.next_seq();
-    let mut opened = CatalogView::new(seq);
-    v.actions.push(Action::Catalog {
-        source: source.to_string(),
-        seq,
-        load: Load::Home,
-    });
+    v.state.leave_source();
+    let mut opened = match v.state.left_source(source).map(|sv| sv.page) {
+        Some(super::SourcePage::Catalog(j)) => j,
+        _ => CatalogView::new(v.state.next_seq()),
+    };
+    if let Some((seq, load)) = opened.reload() {
+        v.actions.push(Action::Catalog {
+            source: source.to_string(),
+            seq,
+            load,
+        });
+    }
     follow(v, source, &mut opened, go);
     v.state.open_source_view(super::SourceView {
         source: source.to_string(),
@@ -1662,7 +1709,7 @@ fn grid_controls(
         if page::search_field(ui, &mut g.query.search, tr!("jf-search"), 220.0) {
             g.typed = Some(Instant::now());
         }
-        if page::filters_button(ui, g.on().len()).clicked() {
+        if page::filters_button(ui, &g.labels()).clicked() {
             g.filters_open = !g.filters_open;
         }
         ui.add_space(10.0);
@@ -1714,17 +1761,6 @@ fn grid_controls(
             &mut v.settings.list_view,
         );
     });
-    match page::active_filters(ui, &g.labels()) {
-        Some(page::FilterEdit::Remove(i)) => {
-            g.take_off(i);
-            changed = true;
-        }
-        Some(page::FilterEdit::Clear) => {
-            g.clear_filters();
-            changed = true;
-        }
-        None => {}
-    }
     ui.add_space(8.0);
     if let Some(t) = g.typed {
         if t.elapsed() >= SEARCH_DELAY {
@@ -1741,11 +1777,16 @@ fn grid_controls(
         }
         let mut open = true;
         let count = tr!("count-items", count = g.total);
-        let clear = page::filter_drawer(ui, &mut open, &count, |ui| changed |= drawer(ui, g, caps));
+        let edit = page::filter_drawer(ui, &mut open, &count, &g.labels(), |ui| {
+            changed |= drawer(ui, g, caps);
+            g.labels()
+        });
         g.filters_open = open;
-        if clear {
-            g.clear_filters();
-            changed = true;
+        changed |= edit.is_some();
+        match edit {
+            Some(page::FilterEdit::Remove(i)) => g.take_off(i),
+            Some(page::FilterEdit::Clear) => g.clear_filters(),
+            None => {}
         }
     }
     if changed {
@@ -1913,7 +1954,7 @@ fn drawer(ui: &mut egui::Ui, g: &mut Grid, caps: CatalogCapabilities) -> bool {
     let tags: Vec<&str> = facets
         .tags
         .iter()
-        .filter(|t| caps.tags && !g.base_tags.contains(t))
+        .filter(|t| caps.tags && !g.base.tags.contains(t))
         .map(String::as_str)
         .collect();
     changed |= list(
@@ -2601,6 +2642,54 @@ mod tests {
         assert_eq!(seq, 2);
         let Load::Grid(q) = load else { panic!() };
         assert_eq!((q.start, q.limit), (0, 100));
+    }
+
+    #[test]
+    fn a_listing_opened_again_is_as_it_was_closed() {
+        let films = item("films", CatalogKind::Library);
+        let base = CatalogQuery {
+            limit: PAGE,
+            ..CatalogQuery::children(&films)
+        };
+        let mut j = CatalogView::new(1);
+        let (_, body) = page_for(films);
+        j.open(2, body);
+        let Body::Grid(g) = &mut j.pages[1].body else {
+            panic!()
+        };
+        g.query.search = "beach".into();
+        g.query.genres = vec!["Travel".into()];
+        g.query.sort = CatalogSort::Rating;
+        g.items = (0..100)
+            .map(|i| item(&format!("f{i}"), CatalogKind::Movie))
+            .collect();
+        g.filters_open = true;
+        g.facets = Facets::Asked;
+
+        // An answer still on its way to it finds no page.
+        j.close_to(1);
+        assert_eq!(j.pages.len(), 1);
+        assert!(!j.awaits(2));
+        // What is deleted meanwhile is gone from it too.
+        j.remove_item(Some("f7"), &[]);
+
+        let other = CatalogQuery::children(&item("shows", CatalogKind::Library));
+        assert!(j.open_again(&other).is_none());
+        let (seq, load) = j.open_again(&base).unwrap();
+        assert_eq!(seq, 2, "the page it was, so where it was scrolled");
+        let Load::Grid(q) = load else { panic!() };
+        assert_eq!((q.start, q.limit), (0, 99), "all it showed");
+        assert_eq!((q.search.as_str(), q.sort), ("beach", CatalogSort::Rating));
+        assert_eq!(q.genres, ["Travel"]);
+        let Body::Grid(g) = &j.pages[1].body else {
+            panic!()
+        };
+        assert!(!g.filters_open && !g.to_top);
+        assert!(g.unasked_facets().is_some(), "asked for again");
+        assert!(j.open_again(&base).is_none(), "open already");
+        // The server's front page is never closed.
+        j.close_to(0);
+        assert_eq!(j.pages.len(), 1);
     }
 
     #[test]

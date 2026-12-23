@@ -952,6 +952,7 @@ source-not-scene-feed = kein Szenen-Feed
 sort-shuffle-again = Neu mischen
 filters-clear-all = Alle leeren
 filters = Filter
+filters-none-on = Gewählte Filter erscheinen hier
 filters-show-fewer = Weniger zeigen
 common-loading = Lade…
 folders-search = Diesen Ordner durchsuchen

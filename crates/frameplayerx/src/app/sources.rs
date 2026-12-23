@@ -182,12 +182,14 @@ impl App {
 
     /// Opens a source at its top in the browser its kind gets: the
     /// headset's videos and folders, a Jellyfin/Emby client, a feed's
-    /// scenes, or folders.
+    /// scenes, or folders. One with filters is as it was left (see
+    /// [`UiState::keep_source`]).
     pub(super) fn open_source(&mut self, source: String) {
         self.ui.close_details_on(Screen::Sources);
         self.ui.pin_form = None;
         self.ui.source_form = None;
         self.ui.screen = Screen::Sources;
+        self.ui.leave_source();
         if source == crate::services::LOCAL_HUB {
             self.ui.source = Some(SourceView {
                 source,
@@ -218,6 +220,7 @@ impl App {
         };
         let name = self.source_name(&source);
         self.feed_queue.clear();
+        let left = self.ui.left_source(&source).map(|sv| sv.page);
         let view = |page| SourceView {
             source: source.clone(),
             name: name.clone(),
@@ -225,22 +228,31 @@ impl App {
         };
         match kind {
             fp_sources::SourceKind::MediaBrowser | fp_sources::SourceKind::Plex => {
-                let seq = self.ui.next_seq();
-                let j = ui::catalog::CatalogView::new(seq);
+                let mut j = match left {
+                    Some(SourcePage::Catalog(j)) => j,
+                    _ => ui::catalog::CatalogView::new(self.ui.next_seq()),
+                };
+                let load = j.reload();
                 self.ui.source = Some(view(SourcePage::Catalog(j)));
-                self.apply(Action::Catalog {
-                    source,
-                    seq,
-                    load: ui::catalog::Load::Home,
-                });
+                if let Some((seq, load)) = load {
+                    self.apply(Action::Catalog { source, seq, load });
+                }
             }
             fp_sources::SourceKind::DeoVr | fp_sources::SourceKind::HereSphere => {
-                let f = ui::feeds::FeedView::new(kind);
+                let mut f = match left {
+                    Some(SourcePage::Feed(f)) => f,
+                    _ => ui::feeds::FeedView::new(kind),
+                };
+                f.loading = true;
                 self.ui.source = Some(view(SourcePage::Feed(f)));
                 self.apply(Action::FeedLoad { source });
             }
             fp_sources::SourceKind::Library => {
-                let l = ui::local::LibraryView::new(&source);
+                let mut l = match left {
+                    Some(SourcePage::Library(l)) => l,
+                    _ => ui::local::LibraryView::new(&source),
+                };
+                l.grid.results = None;
                 self.ui.source = Some(view(SourcePage::Library(l)));
                 // New files show up without a restart.
                 self.scan_libraries(|l| l.id == source, false, false);
@@ -862,12 +874,14 @@ impl App {
         }
     }
 
-    /// Leaves source `id`'s browser if it is open, and drops its rows on Home.
+    /// Leaves source `id`'s browser if it is open, and drops its rows on Home
+    /// and what is kept of it.
     fn close_source_view(&mut self, id: &str) {
         self.ui.home_server.take_if(|h| h.source == id);
         if self.ui.source.as_ref().is_some_and(|s| s.source == id) {
             self.ui.source = None;
         }
+        self.ui.left.remove(id);
     }
 
     // ---- PINs ----

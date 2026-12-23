@@ -943,6 +943,7 @@ fn details(ui: &mut egui::Ui, v: &mut View, id: fp_library::MediaId) {
             &mut open,
             tr!("adjust-format"),
             |_| {},
+            false,
             |ui| {
                 ui.add_space(8.0);
                 // As detected, whatever was picked: what Automatic plays.

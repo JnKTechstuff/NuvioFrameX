@@ -1321,6 +1321,8 @@ sort-shuffle-again = Shuffle again
 filters-clear-all = Clear all
 # Short: a button and the drawer's title.
 filters = Filters
+# At the top of the filters drawer while no filter is on.
+filters-none-on = Filters you pick show here
 # Short: a button.
 filters-show-fewer = Show fewer
 common-loading = Loading…

@@ -708,8 +708,7 @@ impl SourceView {
                 j.folder_mut().map_or(Back::Done, |b| b.up_to(level - top))
             }
             SourcePage::Catalog(j) => {
-                j.show_filters(false);
-                j.pages.truncate(level + 1);
+                j.close_to(level + 1);
                 Back::Done
             }
             SourcePage::Feed(f) => {
@@ -759,7 +758,7 @@ impl SourceView {
                 j.folder_mut().and_then(parent).unwrap_or(Back::Done)
             }
             SourcePage::Catalog(j) if j.pages.len() > 1 => {
-                j.pages.pop();
+                j.close_to(j.pages.len() - 1);
                 Back::Done
             }
             SourcePage::Feed(f) if f.filters_open => {
@@ -1076,6 +1075,9 @@ pub struct UiState {
     pub up_next: Option<(u64, Vec<queue::Row>)>,
     /// The source being browsed (shown on the Sources screen).
     pub source: Option<SourceView>,
+    /// Sources left since the app started, by id (see
+    /// [`UiState::keep_source`]).
+    pub left: std::collections::HashMap<String, SourceView>,
     /// Counts requests to sources, so answers reach the page that asked.
     pub seq: u64,
     pub source_form: Option<SourceForm>,
@@ -1215,6 +1217,7 @@ impl Default for UiState {
             picking: None,
             up_next: None,
             source: None,
+            left: Default::default(),
             seq: 0,
             source_form: None,
             pin_form: None,
@@ -1275,7 +1278,7 @@ impl UiState {
                     self.renaming = false;
                 }
                 Screen::Sources => {
-                    self.source = None;
+                    self.leave_source();
                     self.source_form = None;
                 }
                 _ => {}
@@ -1340,6 +1343,36 @@ impl UiState {
         self.seq
     }
 
+    /// Leaves the source open under Sources, if any, for another or for the
+    /// list of them.
+    pub fn leave_source(&mut self) {
+        if let Some(sv) = self.source.take() {
+            self.keep_source(sv);
+        }
+    }
+
+    /// Keeps source page `sv`, being left, for [`UiState::left_source`] when
+    /// it is a kind with filters: a library, a media server or a feed.
+    pub fn keep_source(&mut self, mut sv: SourceView) {
+        if !matches!(
+            sv.page,
+            SourcePage::Library(_) | SourcePage::Catalog(_) | SourcePage::Feed(_)
+        ) {
+            return;
+        }
+        sv.up_to(0);
+        if let SourcePage::Feed(f) = &mut sv.page {
+            f.left();
+        }
+        self.left.insert(sv.source.clone(), sv);
+    }
+
+    /// Source `id` at its top as it was left, if it was since the app
+    /// started. What it shows is from then, to be brought up to date.
+    pub fn left_source(&mut self, id: &str) -> Option<SourceView> {
+        self.left.remove(id)
+    }
+
     /// Shows `view` under Sources, in place of what was open there.
     pub fn open_source_view(&mut self, view: SourceView) {
         self.close_details_on(Screen::Sources);
@@ -1395,7 +1428,7 @@ impl UiState {
             Back::Done => None,
             Back::Parent(a) => Some(*a),
             Back::Leave => {
-                self.source = None;
+                self.leave_source();
                 None
             }
         }
@@ -1644,6 +1677,50 @@ mod tests {
             s.source.as_ref().map(|v| &v.page),
             Some(SourcePage::Catalog(j)) if j.pages.len() == 1
         ));
+    }
+
+    #[test]
+    fn a_source_with_filters_is_kept_as_it_was_left_and_folders_are_not() {
+        let mut f = feeds::FeedView::new(fp_sources::SourceKind::HereSphere);
+        f.search = "beach".into();
+        f.scripted_only = true;
+        f.filters_open = true;
+        f.scanning = true;
+        f.requested.insert("http://vr/1".into());
+        f.details = Some(feeds::Details {
+            url: "http://vr/1".into(),
+            info: None,
+            loading: true,
+            error: None,
+        });
+        let mut s = UiState {
+            screen: Screen::Sources,
+            ..Default::default()
+        };
+        s.source = Some(SourceView {
+            source: "vr".into(),
+            name: "VR".into(),
+            page: SourcePage::Feed(f),
+        });
+        // From a scene's page, over the whole trail at once.
+        s.press_tab(Screen::Sources);
+        assert!(s.source.is_none());
+        let Some(SourcePage::Feed(f)) = s.left_source("vr").map(|sv| sv.page) else {
+            panic!("not kept")
+        };
+        assert!(f.search == "beach" && f.scripted_only);
+        assert!(f.details.is_none() && !f.filters_open, "at its top");
+        assert!(!f.scanning && f.requested.is_empty(), "asked for again");
+        assert!(s.left_source("vr").is_none());
+
+        // Folders open at their top.
+        s.source = Some(SourceView {
+            source: "nas".into(),
+            name: "NAS".into(),
+            page: SourcePage::Folders(Browse::default()),
+        });
+        assert!(s.source_back().is_none());
+        assert!(s.source.is_none() && s.left_source("nas").is_none());
     }
 
     #[test]
