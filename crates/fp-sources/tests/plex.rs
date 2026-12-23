@@ -53,7 +53,12 @@ fn reply(request: &Req) -> Resp {
             json!({"MediaContainer":{"offset":start,"totalSize":2,"Metadata":if start < 2 {vec![movie(if start==0 {"100"} else {"101"})]} else {vec![]}}})
         }
         "/hubs/continueWatching/items" | "/library/metadata/100" => {
-            json!({"MediaContainer":{"Metadata":[movie("100")]}})
+            let mut item = movie("100");
+            if params.get("includeGuids").is_some_and(|v| v == "1") {
+                item["Guid"] =
+                    json!([{"id":"imdb://tt0133093"},{"id":"tmdb://603"},{"id":"tvdb://169"}]);
+            }
+            json!({"MediaContainer":{"Metadata":[item]}})
         }
         // As a real server answers it: the videos are inside a hub.
         "/hubs/continueWatching" => {
@@ -1324,6 +1329,7 @@ fn opening_a_video_reads_its_details_once() {
     let source = PlexSource::new(&config(&server)).unwrap();
     let listed = source.item("100").unwrap().to_entry();
     let video = source.details(&listed).unwrap();
+    assert_eq!(video.ids, ["movie:imdb:133093", "movie:tmdb:603"]);
     source.sidecars(&video).unwrap();
     let session = source.watch_session(&video).unwrap();
     source.playback_tracks(&video).unwrap();

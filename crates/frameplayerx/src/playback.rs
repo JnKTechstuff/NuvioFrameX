@@ -1,7 +1,7 @@
 //! The media currently open: player, format, adjustments, scripts,
 //! subtitles and markers, plus progress bookkeeping in the library.
 
-use crate::services::Opener;
+use crate::services::{OpenError, Opener};
 use crate::settings::Settings;
 use crate::subtitles::{self, Pick};
 use crate::watch::{Reports, Watch};
@@ -354,6 +354,9 @@ fn middle_backdrop(grabber: &mut Grabber, length: f64) -> fp_media::Result<Optio
 pub struct Opened {
     pub playback: Playback,
     pub scripts: Vec<(Axis, Script)>,
+    /// Where the video was before its file was renamed, moved or replaced
+    /// ([`crate::follow`]).
+    pub were: Vec<String>,
 }
 
 fn title_from_name(name: &str) -> String {
@@ -386,14 +389,49 @@ fn kept_with_video(mut s: ViewSettings, format: VideoFormat) -> ViewSettings {
     s
 }
 
-/// Opens media; blocking (network probing), so run it on a job thread.
+/// Opens media; blocking (network probing), so run it on a job thread. A
+/// video whose file is gone opens from where that is now, if it is found.
 pub fn open(
-    mut req: OpenRequest,
+    req: OpenRequest,
     opener: &Opener,
     library: &Library,
     settings: &Settings,
     reports: &Reports,
 ) -> Result<Opened, String> {
+    let asked = req.clone();
+    open_request(req, None, opener, library, settings, reports)
+        .or_else(|e| {
+            let Some((was, entry)) = e
+                .gone
+                .then(|| crate::follow::find(opener, library, &asked))
+                .flatten()
+            else {
+                return Err(e);
+            };
+            log::info!("gone from where it was: opening {}", entry.location);
+            let now = OpenRequest {
+                location: entry.location.clone(),
+                entry: Some(entry),
+                // The other file's tracks.
+                source_audio: None,
+                source_subtitle: None,
+                ..asked
+            };
+            open_request(now, Some(was), opener, library, settings, reports)
+        })
+        .map_err(|e| e.message)
+}
+
+/// Opens `req` where it says. `was`: the video asked for, whose file is gone
+/// and which `req` was found to be.
+fn open_request(
+    mut req: OpenRequest,
+    was: Option<MediaId>,
+    opener: &Opener,
+    library: &Library,
+    settings: &Settings,
+    reports: &Reports,
+) -> Result<Opened, OpenError> {
     req.source_id = req.bound_source_id()?;
     let legacy_record = (!fp_sources::is_source_location(&req.location))
         .then(|| library.get_by_location(&req.location).ok().flatten())
@@ -419,7 +457,7 @@ pub fn open(
             e
         }),
         (Some(e), Some(src)) if fp_sources::is_source_location(&e.location) => {
-            Some(src.details(e).map_err(|e| crate::ui::errors::source(&e))?)
+            Some(src.details(e).map_err(|e| OpenError::from(&e))?)
         }
         (Some(e), Some(src)) => Some(src.details(e).unwrap_or_else(|_| e.clone())),
         // From the library or home: a server's details still carry the
@@ -434,7 +472,7 @@ pub fn open(
             let e = Entry::new(title, req.location.clone(), EntryKind::Video);
             let details = src.details(&e);
             if fp_sources::is_source_location(&req.location) {
-                Some(details.map_err(|e| crate::ui::errors::source(&e))?)
+                Some(details.map_err(|e| OpenError::from(&e))?)
             } else {
                 details.ok()
             }
@@ -497,7 +535,17 @@ pub fn open(
             Some(_) => {}
         }
     }
-    let failed = |e: String| {
+    let were = match &record {
+        Some(r) if download.is_none() => {
+            crate::follow::take_over(opener, library, r, entry.as_ref(), was)
+        }
+        _ => Vec::new(),
+    };
+    if !were.is_empty() {
+        created = None;
+        record = record.and_then(|r| library.get(r.id).ok().flatten());
+    }
+    let failed = |e: OpenError| {
         if let Some(id) = created
             && let Err(err) = library.remove_media(id)
         {
@@ -512,10 +560,11 @@ pub fn open(
         .start_at
         .or_else(|| {
             resume_point(
+                // To the server, one that takes over from another is new.
                 entry
                     .as_ref()
                     .and_then(|e| e.resume)
-                    .filter(|_| !played_offline),
+                    .filter(|at| !played_offline && (were.is_empty() || *at > 0.0)),
                 record.as_ref().map(|r| r.resume_position),
                 settings,
             )
@@ -707,7 +756,7 @@ pub fn open(
     // From where it was asked to start when the server can start it there
     // (and so seek), else from the beginning.
     let transcoded = |t: &TranscodeTarget| {
-        let fail = |e: String| format!("{label} ({}): {e}", t.label);
+        let fail = |e: String| OpenError::from(format!("{label} ({}): {e}", t.label));
         let src = source.clone().ok_or_else(|| fail("no server".into()))?;
         let restart = restart_at(src, &location, t, source_session.clone());
         let first = if t.seekable { start_at } else { 0.0 };
@@ -748,11 +797,11 @@ pub fn open(
                         log::info!("{label}: {e}; asking Plex to transcode");
                         Ok(None)
                     }
-                    Err(e) => Err(crate::ui::errors::source(&e)),
+                    Err(e) => Err(OpenError::from(&e)),
                 },
                 _ => match &download {
-                    Some((_, d)) => opener.open_in(None, &d.video_location()),
-                    None => opener.open_in(req.source_id.as_deref(), &location),
+                    Some((_, d)) => opener.open_video(None, &d.video_location()),
+                    None => opener.open_video(req.source_id.as_deref(), &location),
                 }
                 .map(Some),
             }
@@ -775,7 +824,8 @@ pub fn open(
                     (p, pick, Some(t))
                 }
                 Some(Err(e)) => {
-                    return Err(failed(format!("{label}: {}", crate::ui::errors::media(&e))));
+                    let e = format!("{label}: {}", crate::ui::errors::media(&e));
+                    return Err(failed(e.into()));
                 }
                 None => {
                     let t = targets[0].clone();
@@ -969,7 +1019,11 @@ pub fn open(
         skips: Default::default(),
     };
     playback.apply_timing();
-    Ok(Opened { playback, scripts })
+    Ok(Opened {
+        playback,
+        scripts,
+        were,
+    })
 }
 
 /// The finished download of the video at `location`, under the location

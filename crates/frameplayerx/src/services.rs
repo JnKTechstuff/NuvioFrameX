@@ -40,6 +40,38 @@ fn delete_error(e: &fp_sources::Error) -> String {
     }
 }
 
+/// Why a video didn't open, in the words shown for it.
+#[derive(Debug)]
+pub struct OpenError {
+    pub message: String,
+    /// Its file is no longer there: deleted, renamed or moved.
+    pub gone: bool,
+}
+
+impl From<&fp_sources::Error> for OpenError {
+    fn from(e: &fp_sources::Error) -> OpenError {
+        OpenError {
+            message: crate::ui::errors::source(e),
+            gone: matches!(e, fp_sources::Error::NotFound(_)),
+        }
+    }
+}
+
+impl From<String> for OpenError {
+    fn from(message: String) -> OpenError {
+        OpenError {
+            message,
+            gone: false,
+        }
+    }
+}
+
+impl From<&str> for OpenError {
+    fn from(message: &str) -> OpenError {
+        message.to_string().into()
+    }
+}
+
 /// What changing the source list did.
 pub struct SourcesChange {
     /// Sources that couldn't be set up.
@@ -141,6 +173,16 @@ impl Opener {
         source_id: Option<&str>,
         location: &str,
     ) -> Result<Arc<dyn ByteSource>, String> {
+        self.open_video(source_id, location).map_err(|e| e.message)
+    }
+
+    /// [`Self::open_in`], telling a file that is gone from one that can't
+    /// be read.
+    pub fn open_video(
+        &self,
+        source_id: Option<&str>,
+        location: &str,
+    ) -> Result<Arc<dyn ByteSource>, OpenError> {
         if let Some(local) = self.local_copy(location) {
             match self.open_in(None, &local) {
                 Ok(file) => return Ok(file),
@@ -152,7 +194,7 @@ impl Opener {
                 .subtitles
                 .open(location)
                 .map(|file| Arc::new(file) as Arc<dyn ByteSource>)
-                .map_err(|e| e.to_string());
+                .map_err(|e| e.to_string().into());
         }
         if fp_sources::is_source_location(location) {
             let owner = fp_sources::location_owner(location).ok_or(tr!("open-no-source"))?;
@@ -163,11 +205,14 @@ impl Opener {
                 .source(&owner)
                 .ok_or(tr!("open-no-source"))?
                 .open(location)
-                .map_err(|e| crate::ui::errors::source(&e));
+                .map_err(|e| OpenError::from(&e));
         }
         if location.starts_with(volume::SCHEME) {
             let path = volume::resolve(location).ok_or(not_inserted())?;
-            return self.open_in(None, &path);
+            return self.open_video(None, &path).map_err(|e| OpenError {
+                gone: volume::gone(location),
+                ..e
+            });
         }
         if location.starts_with('/') {
             let path = Path::new(location);
@@ -176,15 +221,16 @@ impl Opener {
             }
             return FileSource::open(path)
                 .map(|f| Arc::new(f) as Arc<dyn ByteSource>)
-                .map_err(|e| format!("{location}: {e}"));
+                .map_err(|e| OpenError {
+                    message: format!("{location}: {e}"),
+                    gone: volume::gone(location),
+                });
         }
         if let Some(path) = location.strip_prefix("file://") {
-            return self.open_in(None, path);
+            return self.open_video(None, path);
         }
         if let Some(src) = source_id.and_then(|id| self.source(id)) {
-            return src
-                .open(location)
-                .map_err(|e| crate::ui::errors::source(&e));
+            return src.open(location).map_err(|e| OpenError::from(&e));
         }
         // Try sources whose scheme fits, then plain HTTP.
         let sources: Vec<Arc<dyn Source>> = read(&self.sources).values().cloned().collect();
@@ -200,9 +246,9 @@ impl Opener {
                 .http
                 .open(location)
                 .map(|f| Arc::new(f) as Arc<dyn ByteSource>)
-                .map_err(|e| crate::ui::errors::source(&e));
+                .map_err(|e| OpenError::from(&e));
         }
-        Err(last)
+        Err(last.into())
     }
 
     pub fn open(&self, location: &str) -> Result<Arc<dyn ByteSource>, String> {

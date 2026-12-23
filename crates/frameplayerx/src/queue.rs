@@ -153,6 +153,25 @@ impl Queue {
         self.version += 1;
     }
 
+    /// The video at `was` turned out to be `now`, its file renamed, moved or
+    /// replaced: it is queued as that.
+    pub fn follow(&mut self, was: &str, now: &OpenRequest) {
+        for item in self.items.iter_mut().filter(|r| r.location == was) {
+            *item = OpenRequest {
+                start_at: item.start_at,
+                ..now.clone()
+            };
+            self.version += 1;
+        }
+        for (a, b) in &mut self.episodes {
+            for location in [a, b] {
+                if location == was {
+                    *location = now.location.clone();
+                }
+            }
+        }
+    }
+
     /// Keeps only the one playing.
     pub fn clear_rest(&mut self) {
         if let Some(current) = self.items.get(self.pos).cloned() {
@@ -301,6 +320,18 @@ mod tests {
         assert_eq!(q.neighbour(1, true), Some(0));
         q.set(vec![req("a")], 0);
         assert_eq!(q.neighbour(1, true), None, "no other video to step to");
+    }
+
+    #[test]
+    fn a_video_found_elsewhere_keeps_its_place() {
+        let mut q = Queue::default();
+        q.set(vec![req("e1")], 0);
+        q.add_next_episode(req("e2"));
+        let version = q.version;
+        q.follow("/v/e1.mp4", &req("better"));
+        assert_eq!((names(&q), q.pos), (vec!["better".into(), "e2".into()], 0));
+        assert_eq!(q.next_episode(), Some(1));
+        assert!(q.version > version);
     }
 
     #[test]

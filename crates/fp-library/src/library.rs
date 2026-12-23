@@ -46,6 +46,18 @@ fn partly_watched_sql() -> String {
     )
 }
 
+/// SQL true for videos never played that carry nothing the user set, of a
+/// media table aliased `m`.
+pub(crate) const NOTHING_KEPT: &str = "(m.last_played IS NULL AND m.favorite = 0 AND m.rating = 0
+    AND m.user_format IS NULL AND m.view_settings IS NULL
+    AND COALESCE(json_array_length(m.keyframes, '$.frames'), 0) = 0
+    AND NOT EXISTS (SELECT 1 FROM media_tags t WHERE t.media_id = m.id)
+    AND NOT EXISTS (SELECT 1 FROM markers k WHERE k.media_id = m.id AND k.from_source = 0)
+    AND NOT EXISTS (SELECT 1 FROM playlist_items p WHERE p.media_id = m.id)
+    AND NOT EXISTS (SELECT 1 FROM history h WHERE h.media_id = m.id)
+    AND NOT EXISTS (SELECT 1 FROM user_subtitles s WHERE s.media_id = m.id)
+    AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.media_id = m.id))";
+
 /// Handle to the media library database.
 ///
 /// # Concurrency
@@ -352,11 +364,11 @@ pub struct PlaybackUpdate {
     pub play_count: u32,
 }
 
-fn json<T: serde::Serialize>(value: &T) -> Result<String> {
+pub(crate) fn json<T: serde::Serialize>(value: &T) -> Result<String> {
     Ok(serde_json::to_string(value)?)
 }
 
-fn json_opt<T: serde::Serialize>(value: Option<&T>) -> Result<Option<String>> {
+pub(crate) fn json_opt<T: serde::Serialize>(value: Option<&T>) -> Result<Option<String>> {
     value.map(json).transpose()
 }
 
@@ -632,7 +644,8 @@ pub(crate) fn upsert_conn(conn: &Connection, u: &MediaUpsert) -> Result<UpsertOu
     if content_changed {
         conn.prepare_cached(
             "UPDATE media SET width = NULL, height = NULL, video_codec = NULL, probed = 0,
-                 probe_error = NULL, thumbnail = NULL, resume_thumbnail_at = NULL
+                 probe_error = NULL, thumbnail = NULL, resume_thumbnail_at = NULL,
+                 known_by = NULL
              WHERE id = ?1",
         )?
         .execute([old.id.0])?;
@@ -665,7 +678,7 @@ fn tag_id(conn: &Connection, name: &str) -> Result<i64> {
         .query_row([name], |r| r.get(0))?)
 }
 
-fn prune_tags(conn: &Connection) -> Result<()> {
+pub(crate) fn prune_tags(conn: &Connection) -> Result<()> {
     conn.execute(
         "DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM media_tags)",
         [],
@@ -740,7 +753,11 @@ pub(crate) fn set_user_format_conn(
 
 /// Has the worker make `rec`'s pictures again when `format`, the one it now
 /// plays in, shows another part of the frame.
-fn remake_pictures(conn: &Connection, rec: &MediaRecord, format: &VideoFormat) -> Result<()> {
+pub(crate) fn remake_pictures(
+    conn: &Connection,
+    rec: &MediaRecord,
+    format: &VideoFormat,
+) -> Result<()> {
     let before = ThumbnailCrop::for_format(&rec.effective_format().format);
     if ThumbnailCrop::for_format(format) != before {
         conn.execute(
@@ -1341,19 +1358,10 @@ impl Library {
     pub fn forget_unwatched(&self, source_id: &str) -> Result<usize> {
         self.in_tx(|c| {
             let n = c.execute(
-                "DELETE FROM media WHERE id IN (
-                     SELECT m.id FROM media m
-                     WHERE m.last_played IS NULL AND m.favorite = 0 AND m.rating = 0
-                       AND m.user_format IS NULL AND m.view_settings IS NULL
-                       AND COALESCE(json_array_length(m.keyframes, '$.frames'), 0) = 0
-                       AND NOT EXISTS (SELECT 1 FROM media_tags t WHERE t.media_id = m.id)
-                       AND NOT EXISTS (SELECT 1 FROM markers k
-                                       WHERE k.media_id = m.id AND k.from_source = 0)
-                       AND NOT EXISTS (SELECT 1 FROM playlist_items p WHERE p.media_id = m.id)
-                       AND NOT EXISTS (SELECT 1 FROM history h WHERE h.media_id = m.id)
-                       AND NOT EXISTS (SELECT 1 FROM user_subtitles s WHERE s.media_id = m.id)
-                       AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.media_id = m.id)
-                       AND m.source_id = ?1)",
+                &format!(
+                    "DELETE FROM media WHERE id IN (
+                         SELECT m.id FROM media m WHERE {NOTHING_KEPT} AND m.source_id = ?1)"
+                ),
                 [source_id],
             )?;
             prune_tags(c)?;
@@ -1602,7 +1610,7 @@ pub(crate) fn limit_i64(limit: usize) -> i64 {
 
 /// SQL leaving out videos on cards that are not inserted
 /// ([`fp_core::volume`]). Card IDs hold only letters, digits and dashes.
-fn on_inserted_cards() -> String {
+pub(crate) fn on_inserted_cards() -> String {
     let scheme = fp_core::volume::SCHEME;
     let mut sql = format!(" AND (m.location NOT LIKE '{scheme}%'");
     for id in fp_core::volume::mounted().into_iter().filter_map(|v| v.id) {

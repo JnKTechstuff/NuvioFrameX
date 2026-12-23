@@ -251,7 +251,7 @@ a place of its own on Home.
   shuffle); **Folders** has its folder as folders.
 - **Watch state:** on the headset.
 
-FramePlayerX looks for new and removed videos in a library when you add
+FramePlayerX looks for new, moved and removed videos in a library when you add
 it, when FramePlayerX starts, when its card is inserted, each time you open
 it, and when you press **Scan now** on its page. Its thumbnails are made in
 the background, on one core at low priority, from the video's keyframes,
@@ -678,6 +678,21 @@ Settings › Playback to have every video start from the beginning. One you
 stopped part way shows the frame where you stopped, made shortly after. Past
 90 % it counts as watched: its card gets a ✓, it starts from the beginning
 next time and shows its usual picture again.
+
+A video keeps its history, resume point, rating, playlists, adjustments and
+format when its file changes place:
+
+- **Renamed or moved**, anywhere but on a DLNA server or a feed:
+  FramePlayerX knows the file by its size and its first and last 64 KB. A
+  library follows it when it next looks for videos, another source when you
+  play the file where it is now, or play its old entry and the file is
+  still in the same folder.
+- **Replaced by a better copy** on Jellyfin, Emby or Plex: a film or an
+  episode is known by its IMDb or TMDb ID on that server. Play the new copy
+  or the old entry; both carry on where you were.
+
+This needs the old file to be gone: copies and versions kept side by side
+each have their own, and so does a video you downloaded.
 
 ### Deleting a file
 

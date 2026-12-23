@@ -387,6 +387,21 @@ them so, and the opener resolves them to wherever the card is mounted, so
 two cards with the same label and folders never share rows. A card's ID
 comes from `/dev/disk/by-uuid`.
 
+**Files that moved.** A row is found by its location, so a file under a new
+one gets a new row. `media.known_by` holds what a video is known by wherever
+its file goes: `file:<size>:<hash>` of its first and last 64 KB
+(`fp_core::fingerprint`) and, from a media server, `movie:` or `episode:`
+IMDb and TMDb IDs (`Entry::ids`). It is written once a video has opened, and
+by the library's worker for older rows with something to keep. A new row
+absorbs an earlier one (`fp-library/src/follow.rs`) when they share a file
+key, or an ID on the same server at a similar length, and the earlier file
+is gone: only a source answering "not found" counts, never one that is
+offline or a card that is out. Scans do this for libraries; the rest is done
+when a video opens (`frameplayerx/src/follow.rs`), which asks about earlier
+files only for a match, and looks for the new place of an entry whose file
+is gone. Jellyfin and Emby give a replaced or renamed file a new item ID;
+Plex keeps the item of a film or an episode.
+
 **Watch sync.** Servers that keep watch state (Jellyfin, Emby and Plex, HereSphere
 APIs that name an `eventServer`) also implement `Source::watch_session` and
 `Source::report_watch` (`fp-sources/src/watch.rs`). The open video's `Watch`
