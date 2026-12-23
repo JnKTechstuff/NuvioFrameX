@@ -63,6 +63,9 @@ pub struct ViewSettings {
     pub lens_centre: [[f32; 2]; 2],
     /// Swap left and right eyes.
     pub swap_eyes: bool,
+    /// Shows both eyes the left one's picture (the right one's while they are
+    /// swapped), so a 3D video plays in 2D.
+    pub in_2d: bool,
     /// Comfort focus for stereo 180° and fisheye videos: softens close-up
     /// stereo depth when something in the scene is very near.
     pub comfort_focus: bool,
@@ -159,6 +162,7 @@ impl Default for ViewSettings {
             lens_k2: 0.0,
             lens_centre: [[0.0; 2]; 2],
             swap_eyes: false,
+            in_2d: false,
             comfort_focus: false,
             focus_own: Some(false),
             exposure: 0.0,
@@ -232,6 +236,7 @@ impl ViewSettings {
             } else {
                 other.swap_eyes
             },
+            in_2d: if t < 0.5 { self.in_2d } else { other.in_2d },
             comfort_focus: if t < 0.5 {
                 self.comfort_focus
             } else {

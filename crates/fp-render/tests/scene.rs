@@ -342,6 +342,66 @@ fn fisheye_centres_move_each_image_on_its_own() {
 }
 
 #[test]
+fn a_3d_video_in_2d_shows_both_eyes_one_picture() {
+    let Some((mut r, mut e)) = setup() else {
+        return;
+    };
+    // The left or top picture red, the other blue, greener towards the right
+    // so that it shows if the eyes look at different places in one.
+    let green = |across: f32| (across * 100.0) as u8;
+    let sbs = frame(256, 128, |u, _| {
+        if u < 0.5 {
+            [230, green(u * 2.0), 0]
+        } else {
+            [0, green(u * 2.0 - 1.0), 230]
+        }
+    });
+    let tb = frame(128, 256, |u, v| {
+        if v < 0.5 {
+            [230, green(u), 0]
+        } else {
+            [0, green(u), 230]
+        }
+    });
+    // With corrections between the eyes, which would pull one picture apart.
+    let s = ViewSettings {
+        in_2d: true,
+        ipd_offset: 4.0,
+        vertical_align: 3.0,
+        rotation_align: 3.0,
+        comfort_focus: true,
+        ..ViewSettings::default()
+    };
+    let mut shown = |projection, stereo, f, settings| {
+        let mut p = params(projection, stereo, settings);
+        p.screen_pose = Mat4::from_translation(Vec3::new(0.0, 1.6, -4.0));
+        render(&mut r, &mut e, Some(f), &p, &[])
+    };
+    use StereoLayout::{HalfSideBySide, HalfTopBottom, SideBySide, TopBottom};
+    for (projection, stereo, f) in [
+        (Projection::EQUIRECT_180, SideBySide, &sbs),
+        (Projection::fisheye(180.0), SideBySide, &sbs),
+        (Projection::EQUIRECT_360, TopBottom, &tb),
+        (Projection::Flat, HalfSideBySide, &sbs),
+        (Projection::Flat, HalfTopBottom, &tb),
+    ] {
+        let eyes = shown(projection, stereo, f, s);
+        let [l, rr] = eyes.each_ref().map(|eye| centre(eye));
+        assert!(is_red(l) && is_red(rr), "{projection:?}: {l:?} {rr:?}");
+        // The eyes see a flat screen, which is near, from their own places.
+        if projection != Projection::Flat {
+            assert!(eyes[0] == eyes[1], "{projection:?}: different pictures");
+        }
+        let swapped = ViewSettings {
+            swap_eyes: true,
+            ..s
+        };
+        let [l, rr] = shown(projection, stereo, f, swapped).map(|eye| centre(&eye));
+        assert!(is_blue(l) && is_blue(rr), "{projection:?}: {l:?} {rr:?}");
+    }
+}
+
+#[test]
 fn a_fisheye_circle_stays_round_on_a_wide_image() {
     let Some((mut r, mut e)) = setup() else {
         return;

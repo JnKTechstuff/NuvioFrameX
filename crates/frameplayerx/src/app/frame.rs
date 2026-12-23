@@ -1595,7 +1595,7 @@ impl App {
         let pixel_aspect = video.map_or(1.0, |v| v.pixel_aspect as f32);
         let stereo = video
             .filter(|_| pictures)
-            .and_then(|v| crate::subtitles::StereoSubs::of(v, &p.format, s.swap_eyes));
+            .and_then(|v| crate::subtitles::StereoSubs::of(v, &p.format, s));
         self.subs_split = stereo.is_some();
         let colour = s
             .subtitle_colour
@@ -1744,6 +1744,7 @@ fn eye_picture(
         layout: stereo,
         canvas: size,
         swap_eyes: false,
+        in_2d: false,
     };
     let ((w, h), (sx, sy)) = eyes.half();
     let wide = (f64::from(w) * f64::from(sx) * pixel_aspect.max(0.01)).round() as u32;

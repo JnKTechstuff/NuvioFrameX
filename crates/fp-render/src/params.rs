@@ -573,6 +573,9 @@ pub(crate) fn build(
         StereoLayout::TopBottom | StereoLayout::HalfTopBottom => 2,
     };
     let swap = (video.format.eyes_swapped ^ s.swap_eyes) as u32;
+    // In 2D the eyes see one picture, which nothing may pull apart.
+    let in_2d = s.in_2d && video.format.stereo.is_stereo();
+    let apart = |degrees: f32| if in_2d { 0.0 } else { deg(degrees) };
     let (rows, offset, layout_code, tex) = match frame {
         Some(f) => {
             let (rows, off) = yuv_matrix(&f.color, f.layout);
@@ -652,12 +655,12 @@ pub(crate) fn build(
         anchor_inv: Mat4::from_quat(video.anchor.inverse()),
         screen_inv: video.screen_pose.inverse(),
         mode: [kind, stereo, swap, layout_code],
-        proj: Vec4::new(h_fov, v_fov, s.zoom.max(0.05), deg(s.ipd_offset)),
+        proj: Vec4::new(h_fov, v_fov, s.zoom.max(0.05), apart(s.ipd_offset)),
         lens: Vec4::new(
             s.lens_k1,
             s.lens_k2,
-            deg(s.vertical_align),
-            deg(s.rotation_align),
+            apart(s.vertical_align),
+            apart(s.rotation_align),
         ),
         circle,
         centres: Vec4::new(c0[0], -c0[1], c1[0], -c1[1]),
@@ -687,7 +690,7 @@ pub(crate) fn build(
             s.mask_second as u32 as f32,
         ),
         viewer: glam::vec3(0.0, s.height, -s.forward).extend(SPHERE_RADIUS),
-        display: [turns, cinema.is_some() as u32, 0, 0],
+        display: [turns, cinema.is_some() as u32, in_2d as u32, 0],
         hdr: Vec4::ZERO,
         tp10: Vec4::ZERO,
         tp10_uv: Vec4::ZERO,

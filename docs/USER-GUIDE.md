@@ -892,9 +892,12 @@ their names: 2D, 3D SBS (side by side), 3D TB (top/bottom), 3D HSBS and
 one to see its full name. **Automatic** goes back to the detected format.
 A choice is remembered for that video, and a video's details in your
 library have the same list. Choosing frame sequential, or leaving it,
-opens the video again where it was, since it decodes differently. For a 3D
-format, **Swap eyes** under the list shows each eye the other picture, for
-a file whose depth looks inside out.
+opens the video again where it was, since it decodes differently.
+
+Under the list, a 3D format has two switches. **Show in 2D** gives both eyes
+the same picture, to watch a 3D film or VR video without the depth (choosing
+2D in the list shows both eyes' pictures at once instead). **Swap eyes** shows
+each eye the other picture, for a file whose depth looks inside out.
 
 ### 3D Blu-rays and disc images
 
@@ -1001,9 +1004,9 @@ scene rather than Dolby's.
 
 **Adjust** (the sliders button on the control bar, or X on the left
 controller) opens the adjust panel for the video playing. Its tabs are
-Format, Position, VR (for a 3D 180°, 360° or fisheye video), Picture,
-Passthrough, Chapters and, with haptics on, Haptics. **Save for this video**
-keeps the changes with that video; **Reset** puts the picture's own
+Format, Position, VR (for a 180°, 360° or fisheye video playing in 3D),
+Picture, Passthrough, Chapters and, with haptics on, Haptics. **Save for this
+video** keeps the changes with that video; **Reset** puts the picture's own
 adjustments back.
 
 The **VR** tab has [Comfort focus](#comfort-focus), **Depth**, how far apart

@@ -52,7 +52,7 @@ struct Params {
     // for spherical video; w: radius of the sphere it is drawn on when offset
     viewer: vec4<f32>,
     // x: clockwise quarter turns that show the frame upright; y: 1 in a
-    // cinema
+    // cinema; z: 1 shows both eyes one picture, a 3D video in 2D
     display: vec4<u32>,
     // The tone curve, as PQ codes: x the brightest the picture gets, an HDR
     // scene's peak or SDR's white with `light` on it; y the screen's white
@@ -338,8 +338,13 @@ fn flat_surface(origin: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(u, 0.5 - p.y / h, 1.0);
 }
 
+// Which of a 3D frame's two pictures `eye` is shown: 0 the left or top one.
+fn picture_slot(eye: u32) -> u32 {
+    return select(eye, 0u, params.display.z != 0u) ^ params.mode.z;
+}
+
 fn to_eye_rect(uv: vec2<f32>, eye: u32) -> vec2<f32> {
-    let slot = f32(eye ^ params.mode.z);
+    let slot = f32(picture_slot(eye));
     switch params.mode.y {
         case 1u: { return vec2<f32>(uv.x * 0.5 + slot * 0.5, uv.y); }
         case 2u: { return vec2<f32>(uv.x, uv.y * 0.5 + slot * 0.5); }
@@ -389,7 +394,7 @@ fn video_uv(dir: vec3<f32>, eye: u32, comfort: bool) -> vec2<f32> {
     }
     if (kind == 2u) {
         // The centres belong to the images, so they follow a swap.
-        let slot = select(0u, eye ^ params.mode.z, params.mode.y != 0u);
+        let slot = select(0u, picture_slot(eye), params.mode.y != 0u);
         let centre = 0.5 + select(params.centres.xy, params.centres.zw, slot == 1u);
         return fisheye_uv(d, params.proj.x, params.lens.x, params.lens.y, params.circle.xy, centre);
     }
@@ -568,7 +573,7 @@ fn shade(in: VsOut, anti_shimmer: bool, comfort: bool, glow: bool) -> vec4<f32> 
     // the frame's top middle for the left half and on its corner for the
     // right half, wrapping round the frame's edges.
     if (params.key2.z > 0.0) {
-        let slot = f32(eye ^ params.mode.z);
+        let slot = f32(picture_slot(eye));
         let k = params.key2.z;
         let m = fract(vec2<f32>((1.0 - slot) * 0.5 + (uv.x - 0.5) * k * 0.5, (uv.y - 0.5) * k));
         let mask = sample_yuv(stored_uv(m));
