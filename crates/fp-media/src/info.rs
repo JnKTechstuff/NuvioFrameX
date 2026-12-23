@@ -16,6 +16,12 @@ pub enum StreamKind {
     Other,
 }
 
+/// The dispositions that make [`StreamInfo::aside`].
+const ASIDE: u32 = ff::AV_DISPOSITION_COMMENT
+    | ff::AV_DISPOSITION_VISUAL_IMPAIRED
+    | ff::AV_DISPOSITION_DESCRIPTIONS
+    | ff::AV_DISPOSITION_CLEAN_EFFECTS;
+
 /// HDR transfer function of a video stream.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Transfer {
@@ -37,6 +43,9 @@ pub struct StreamInfo {
     pub forced: bool,
     /// Subtitles that describe sounds too (SDH).
     pub hearing_impaired: bool,
+    /// Audio marked as not the film's own: a commentary, a description of
+    /// the picture, or the music and effects without the dialogue.
+    pub aside: bool,
     // video
     pub width: u32,
     pub height: u32,
@@ -390,6 +399,7 @@ pub fn read_info(input: &Input) -> MediaInfo {
             default: st.disposition & ff::AV_DISPOSITION_DEFAULT as i32 != 0,
             forced: st.disposition & ff::AV_DISPOSITION_FORCED as i32 != 0,
             hearing_impaired: st.disposition & ff::AV_DISPOSITION_HEARING_IMPAIRED as i32 != 0,
+            aside: st.disposition & ASIDE as i32 != 0,
             width: 0,
             height: 0,
             fps: 0.0,

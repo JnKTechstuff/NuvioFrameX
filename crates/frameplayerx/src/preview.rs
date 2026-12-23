@@ -794,7 +794,7 @@ impl Sim {
                     _ => SubtitleMode::Automatic,
                 };
                 if let Some(lang) = parts.get(2) {
-                    self.app.settings.subtitle_language = lang.to_string();
+                    self.app.settings.subtitle_language = Some(lang.to_string());
                 }
                 self.app.repaint_all();
                 self.run_frames(3)?;

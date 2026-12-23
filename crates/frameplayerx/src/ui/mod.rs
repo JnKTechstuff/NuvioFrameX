@@ -1028,6 +1028,8 @@ pub struct UiState {
     pub km_status: crate::evdev::DeviceStatus,
     /// The subtitle languages are listed in Settings › Sound and subtitles.
     pub languages_open: bool,
+    /// The audio languages are, there too.
+    pub audio_languages_open: bool,
     /// The interface's languages are listed in Settings › General.
     pub interface_languages_open: bool,
     pub keyboards_open: bool,
@@ -1183,6 +1185,7 @@ impl Default for UiState {
             km_listening: None,
             km_status: Default::default(),
             languages_open: false,
+            audio_languages_open: false,
             interface_languages_open: false,
             keyboards_open: false,
             history: LibraryGrid::history(),

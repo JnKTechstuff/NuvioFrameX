@@ -129,6 +129,10 @@ pub const DEFAULT_HOUSE_LIGHTS_DIM_SECS: f32 = 1.4;
 pub const HANDS_FREE_HOLD_SECS: std::ops::RangeInclusive<f32> = 0.4..=2.0;
 pub const DEFAULT_HANDS_FREE_HOLD_SECS: f32 = 0.75;
 
+/// [`Settings::audio_language`] when it is
+/// [`Settings::automatic_language`].
+pub const AUTOMATIC: &str = "automatic";
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -137,9 +141,15 @@ pub struct Settings {
     /// ALSA device ("default" routes to PipeWire on SteamOS).
     pub audio_device: String,
     pub volume: f32,
+    /// The language videos start their audio in: ISO 639-1 or
+    /// [`AUTOMATIC`]; none leaves it to each video.
+    pub audio_language: Option<String>,
     pub subtitles: SubtitleMode,
-    /// The language subtitles are wanted in (ISO 639-1).
-    pub subtitle_language: String,
+    /// The language subtitles are wanted in (ISO 639-1); none is
+    /// [`Settings::automatic_language`]. Left out of the file then, as up to
+    /// 0.24 a null there loses every setting.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subtitle_language: Option<String>,
     /// The interface's language, one of [`crate::i18n::LANGUAGES`]; none
     /// follows Steam's.
     pub language: Option<String>,
@@ -404,11 +414,9 @@ impl Default for Settings {
             hardware_decoding: true,
             audio_device: "default".into(),
             volume: 1.0,
+            audio_language: None,
             subtitles: SubtitleMode::default(),
-            subtitle_language: crate::i18n::system_language()
-                .and_then(|l| fp_core::language::from_locale(&l))
-                .unwrap_or("en")
-                .to_string(),
+            subtitle_language: None,
             language: None,
             keyboard: None,
             clock_24_hour: false,
@@ -597,6 +605,32 @@ impl Settings {
             .unwrap_or_else(|| self.interface_language())
     }
 
+    /// What Automatic is for subtitles and audio (ISO 639-1): the
+    /// interface's language when one is picked, else Steam's, which can be
+    /// one the interface doesn't come in.
+    pub fn automatic_language(&self) -> &'static str {
+        self.language
+            .as_deref()
+            .or(crate::i18n::system_language())
+            .and_then(fp_core::language::from_locale)
+            .unwrap_or("en")
+    }
+
+    /// The language subtitles are wanted in (ISO 639-1).
+    pub fn subtitle_language(&self) -> &str {
+        self.subtitle_language
+            .as_deref()
+            .unwrap_or_else(|| self.automatic_language())
+    }
+
+    /// The language videos start their audio in (ISO 639-1), if any.
+    pub fn audio_language(&self) -> Option<&str> {
+        match self.audio_language.as_deref() {
+            Some(AUTOMATIC) => Some(self.automatic_language()),
+            picked => picked,
+        }
+    }
+
     /// Loads settings, falling back to defaults (and logging why) when the
     /// file is missing or unreadable.
     pub fn load(path: &Path) -> Settings {
@@ -678,6 +712,35 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn subtitles_and_audio_follow_the_apps_language_until_one_is_picked() {
+        let mut s = Settings {
+            language: Some("zh-TW".into()),
+            ..Settings::default()
+        };
+        assert_eq!(s.subtitle_language(), "zh");
+        assert_eq!(s.audio_language(), None, "left to each video");
+        s.audio_language = Some(AUTOMATIC.into());
+        assert_eq!(s.audio_language(), Some("zh"));
+        s.language = Some("de".into());
+        assert_eq!(
+            (s.subtitle_language(), s.audio_language()),
+            ("de", Some("de"))
+        );
+        // Up to 0.24 a null here would lose every setting.
+        let json = serde_json::to_value(&s).unwrap();
+        assert!(json.get("subtitle_language").is_none());
+        assert_eq!(serde_json::from_value::<Settings>(json).unwrap(), s);
+
+        // As 0.24 saves it, picked or not: it stays.
+        let saved = r#"{"language": "de", "subtitle_language": "en", "audio_language": "ja"}"#;
+        let s: Settings = serde_json::from_str(saved).unwrap();
+        assert_eq!(
+            (s.subtitle_language(), s.audio_language()),
+            ("en", Some("ja"))
+        );
+    }
 
     #[test]
     fn presets_get_free_names_and_next_goes_round() {

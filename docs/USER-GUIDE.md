@@ -1197,14 +1197,16 @@ Settings › Sound and subtitles › **Subtitles** sets what a video starts with
 - **Always**: subtitles in your language whenever the video has them.
 - **Off**: none.
 
-**Your language** starts as the one Steam is set to. While a video plays,
-the pill beside its format on the control bar names the audio track playing
-and the subtitles showing. Press it for their lists side by side, in the
-same order: the audio tracks, then the subtitles, those in your language
-first, each with what tells it apart: forced, SDH, its title or file name,
-and its format. Pick one and it plays at once; a long list scrolls. Press
-the pill again, or point off the lists and press, to close it. A video
-without sound has no audio list.
+**Your language** starts on **Automatic**: the app's [language](#language), or
+Steam's while the app is on Automatic too. Choose one to keep it whatever
+theirs are; one saved by an earlier version stays until you do. While a video
+plays, the pill beside its format on the control bar names the audio track
+playing and the subtitles showing. Press it for their lists side by side, in
+the same order: the audio tracks, then the subtitles, those in your language
+first, each with what tells it apart: forced, SDH, its title or file name, and
+its format. Pick one and it plays at once; a long list scrolls. Press the pill
+again, or point off the lists and press, to close it. A video without sound
+has no audio list.
 
 When a file has more than one video track, such as other camera angles or a
 black-and-white version, the pill names the one playing before the audio,
@@ -1214,10 +1216,18 @@ again on it, where you were, in that track's own format unless you picked
 [one by hand](#changing-the-format). While a server transcodes the video,
 it chooses the track, so there is no list.
 
-What you pick there is kept with the video: it opens with the same video
-track, audio track or subtitles next time, while they are still there. Only
-what you picked is kept, so a video whose subtitles you never changed
-follows **Subtitles** above, even after you change it.
+A video starts with the audio track its file marks as the default. To hear
+films with several in your own language, or anime in Japanese, set
+**Audio language** in Settings › Sound and subtitles: a video with a track
+in that language starts with it, passing over commentary and audio
+description, and any other video starts as before. **Automatic** there is
+the same language as for subtitles.
+
+What you pick in the lists is kept with the video: it opens with the same
+video track, audio track or subtitles next time, while they are still
+there. Only what you picked is kept, so a video whose audio and subtitles
+you never changed follows **Audio language** and **Subtitles**, even after
+you change them.
 
 When the sound or the subtitles are out of step with the picture, press
 **Timing** over their list. In the list's place it shows how far the
@@ -1448,9 +1458,11 @@ Emby, Plex, DeoVR feeds and HereSphere APIs take it.
 
 Skipping while the server transcodes asks it to start again from there,
 which takes a few seconds. A feed's height marked "can't skip" is
-transcoded only from the start. Jellyfin, Emby and feeds keep the server's
-default audio track and none of the file's own subtitles; subtitle files
-still show. While Plex transcodes, the audio and subtitle lists select
+transcoded only from the start. Jellyfin and Emby send one audio track: the
+one you picked for the video, else the one in your **Audio language**, else
+the server's default. Feeds and Plex choose it themselves. Jellyfin, Emby
+and feeds send none of the file's own subtitles; subtitle files still show.
+While Plex transcodes, the audio and subtitle lists select
 the original server tracks and restart from the current position, keeping
 the pause state. Selected Plex subtitles are burned into the picture.
 Downloaded subtitles also work while Plex transcodes. Selecting one turns
@@ -1907,7 +1919,8 @@ FramePlayerX comes in English, German, Spanish, French, Polish, Japanese,
 and Simplified and Traditional Chinese. **Settings › General › Language**
 starts on **Automatic**, which follows the language Steam is set to
 (English when Steam's isn't one of these); choose one to keep it whatever
-Steam's is. The on-screen keyboard follows it ([Typing](#typing)).
+Steam's is. The on-screen keyboard follows it ([Typing](#typing)), and so
+can [subtitles](#subtitles) and audio.
 Server names, titles and other text from your servers show as they come.
 
 The translations started as machine drafts, so some wording is likely to be

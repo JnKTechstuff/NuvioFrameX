@@ -696,7 +696,7 @@ impl App {
     fn toggle_subtitles(&mut self) {
         let Some(p) = &mut self.playback else { return };
         let showing = p.subtitles_showing();
-        let language = &self.settings.subtitle_language;
+        let language = self.settings.subtitle_language();
         let info = p.player.info();
         let name = fp_sources::urlutil::last_segment(&p.request.location);
         let Some(pick) = crate::subtitles::toggled(

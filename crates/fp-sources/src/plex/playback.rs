@@ -147,6 +147,7 @@ impl PlexSource {
                         .or_else(|| text(s, "language"))
                         .or_else(|| text(s, "codec"))
                         .unwrap_or_default(),
+                    language: text(s, "languageTag").or_else(|| text(s, "languageCode")),
                     codec: text(s, "codec").unwrap_or_default(),
                     selected: boolean(s, "selected") == Some(true),
                 })

@@ -16,6 +16,8 @@ pub struct PlaybackTrack {
     pub location: Option<String>,
     pub subtitle: bool,
     pub title: String,
+    /// As the server writes it (`ger`, `de`).
+    pub language: Option<String>,
     pub codec: String,
     pub selected: bool,
 }

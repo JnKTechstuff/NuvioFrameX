@@ -411,6 +411,12 @@ thread sends every report in order, so a video's stop reaches the server
 before the next one's start, and quitting waits up to 3 s for it. A
 server's resume point (`Entry::resume`) wins over the database's.
 
+**Audio track.** `frameplayerx/src/audio_track.rs` picks the one a video
+starts with: the viewer's, else one in the Audio language setting, else the
+file's own. A Jellyfin or Emby transcode has a single track, so it is asked
+for by the server's own number (`AudioStreamIndex`), which isn't the stream's
+place in the file.
+
 **Subtitles.** `frameplayerx/src/subtitles.rs` picks the track a video starts
 with, from the Subtitles setting and the tracks' languages
 (`fp_core::language` reads `ara`, `pt-BR`, `de.forced`). The player decodes

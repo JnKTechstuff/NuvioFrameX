@@ -259,7 +259,7 @@ pub(crate) fn control_bar(
                 v.state,
                 v.actions,
                 v.settings.hardware_decoding,
-                &v.settings.subtitle_language,
+                v.settings.subtitle_language(),
             );
             ui.add_space(6.0);
             let hover = seek_row(
@@ -3103,7 +3103,7 @@ pub fn tracks_panel(ctx: &egui::Context, v: &mut View) {
     let Some(pb) = v.playback.as_deref() else {
         return;
     };
-    let choices = Choices::new(pb, &v.settings.subtitle_language);
+    let choices = Choices::new(pb, v.settings.subtitle_language());
     let sections = choices.sections();
     let server_tracks = choices.server_tracks;
     let can_time = |kind| matches!(pb.timing(kind), Timing::Kept(_) | Timing::Download);

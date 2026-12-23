@@ -129,7 +129,7 @@ impl App {
             return;
         }
         let title = subtitle_entry(&p.request, &p.title).name;
-        let language = api::language_code(&self.settings.subtitle_language).to_string();
+        let language = api::language_code(self.settings.subtitle_language()).to_string();
         self.refresh_subtitle_account();
         self.ui.subtitle_search = Some(Search::new(title, language));
         self.search_subtitles();
