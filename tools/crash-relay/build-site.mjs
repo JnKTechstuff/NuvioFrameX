@@ -18,6 +18,8 @@ await rm(output, { recursive: true, force: true });
 await cp(join(root, "site"), output, { recursive: true });
 await mkdir(join(output, "assets"), { recursive: true });
 await cp(join(root, "assets", "logo.svg"), join(output, "assets", "logo.svg"));
+// What `curl -fsSL https://frameplayerx.org.uk/install.sh | bash` runs.
+await cp(join(root, "tools", "frame-desktop-install", "install.sh"), join(output, "install.sh"));
 // The app's own font, so the site's text looks like the headset's.
 const fonts = join(root, "crates", "frameplayerx", "assets", "fonts");
 await mkdir(join(output, "fonts"), { recursive: true });

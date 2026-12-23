@@ -61,7 +61,11 @@ Every feature, in more detail, is on the website's [Features page](https://frame
 
 1. **Install FramePlayerX** with one of the buttons above, or from a terminal:
 
-   - **Desktop Mode, on the headset**: open this page in the headset's browser and press **Desktop Mode** to download the installer. Open `Install-FramePlayerX.desktop` from your Downloads folder and confirm when Desktop Mode asks whether to trust it. A terminal window opens, installs the latest release and adds FramePlayerX to your Steam library. It may ask to close Steam for a moment; the app then shows up in Gaming Mode.
+   - **Desktop Mode, on the headset**: open this page in the headset's browser and press **Desktop Mode** to download the installer. Open `Install-FramePlayerX.desktop` from your Downloads folder and confirm when Desktop Mode asks whether to trust it. A terminal window opens, installs the latest release and adds FramePlayerX to your Steam library. It may ask to close Steam for a moment; the app then shows up in Gaming Mode. To skip the download, open Konsole and paste this instead:
+
+     ```bash
+     curl -fsSL https://frameplayerx.org.uk/install.sh | bash
+     ```
 
    - **Frame Control from a PC**: turn on Developer Mode (Steam Settings › System › Developer Mode) and pair the headset once with [Frame Control](https://github.com/saphid/frame-control). Then press its button in your PC's browser and it installs the latest release on the headset.
 

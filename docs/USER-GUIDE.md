@@ -43,13 +43,19 @@ when Desktop Mode asks whether to trust it. A terminal window opens and:
 
 If Steam can't be updated while it's running, the installer asks to close
 it; the app then appears when you return to Gaming Mode, which it offers to
-do. Run the same file again to reinstall. To install the newest release,
-betas included, download `frameplayerx-desktop-install.py` from the
-[release page](https://github.com/remotesojourner/frameplayerx/releases/latest)
-and run it in Konsole:
+do. Run the same file again to reinstall.
+
+To do the same without downloading a file, open Konsole, paste this
+(right-click › Paste) and press Enter:
 
 ```
-python3 ~/Downloads/frameplayerx-desktop-install.py --beta
+curl -fsSL https://frameplayerx.org.uk/install.sh | bash
+```
+
+To install the newest release, betas included:
+
+```
+curl -fsSL https://frameplayerx.org.uk/install.sh | bash -s -- --beta
 ```
 
 The other two ways need **Developer Mode** on, and the headset paired once
@@ -132,12 +138,11 @@ opens, asks you to confirm, removes FramePlayerX, then asks whether to
 delete your settings and watch history too. If it closes Steam, the entry
 is gone when you return to Gaming Mode, which it offers to do.
 
-From Konsole, the same installer's `--remove` does this, and
-`--remove --purge` deletes your settings and watch history without asking:
+Or paste this into Konsole. With `--remove --purge` it deletes your settings
+and watch history without asking:
 
 ```
-curl -fsSL https://github.com/remotesojourner/frameplayerx/releases/latest/download/frameplayerx-desktop-install.py -o /tmp/frameplayerx-desktop-install.py
-python3 /tmp/frameplayerx-desktop-install.py --remove
+curl -fsSL https://frameplayerx.org.uk/install.sh | bash -s -- --remove
 ```
 
 **From a PC.** With the headset still paired (Developer Mode on):
