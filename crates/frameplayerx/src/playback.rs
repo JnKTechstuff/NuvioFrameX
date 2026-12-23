@@ -1,6 +1,7 @@
 //! The media currently open: player, format, adjustments, scripts,
 //! subtitles and markers, plus progress bookkeeping in the library.
 
+use crate::audio_track;
 use crate::services::{OpenError, Opener};
 use crate::settings::Settings;
 use crate::subtitles::{self, Pick};
@@ -665,17 +666,18 @@ fn open_request(
             let audio = if server_tracks {
                 None
             } else {
-                req.source_audio
+                let asked = req
+                    .source_audio
                     .as_ref()
                     .and_then(|id| source_tracks.iter().find(|t| !t.subtitle && t.id == *id))
-                    .and_then(|t| t.index)
-                    .or(picked.audio)
+                    .and_then(|t| t.index);
+                audio_track::starting(asked.or(picked.audio), settings.audio_language(), info)
             };
             pick = subtitles::starting(
                 picked.subtitles.as_ref(),
                 audio,
                 settings.subtitles,
-                &settings.subtitle_language,
+                settings.subtitle_language(),
                 info,
                 &starting_files,
                 &name,
@@ -732,9 +734,7 @@ fn open_request(
         .is_some_and(|s| s.kind() == fp_sources::SourceKind::Plex)
         && let Some(session) = source_session.as_mut()
     {
-        if req.source_audio.is_some() {
-            session.audio_stream = req.source_audio.clone();
-        }
+        session.audio_stream = req.source_audio.clone();
         session.subtitle_stream = Some(req.source_subtitle.clone().unwrap_or_else(|| "0".into()));
     }
     let targets = source
@@ -758,7 +758,24 @@ fn open_request(
     let transcoded = |t: &TranscodeTarget| {
         let fail = |e: String| OpenError::from(format!("{label} ({}): {e}", t.label));
         let src = source.clone().ok_or_else(|| fail("no server".into()))?;
-        let restart = restart_at(src, &location, t, source_session.clone());
+        let mut session = source_session.clone();
+        let language = settings.audio_language();
+        // Plex would save it for its other apps too, so there only a picked
+        // track is asked for.
+        if src.kind() == fp_sources::SourceKind::MediaBrowser
+            && (picked.audio.is_some() || language.is_some())
+            && let Some(session) = &mut session
+        {
+            let video = entry
+                .clone()
+                .unwrap_or_else(|| Entry::new(name.clone(), location.clone(), EntryKind::Video));
+            let tracks = src.playback_tracks(&video).unwrap_or_else(|e| {
+                log::warn!("{label}: audio tracks: {e}");
+                Vec::new()
+            });
+            session.audio_stream = audio_track::to_transcode(picked.audio, language, &tracks);
+        }
+        let restart = restart_at(src, &location, t, session);
         let first = if t.seekable { start_at } else { 0.0 };
         let stream = restart(first).map_err(fail)?;
         let config = PlayerConfig {
@@ -1109,10 +1126,7 @@ fn player_config(
         } else {
             fp_media::HwDecode::Off
         },
-        audio: fp_media::audio::output::Backend::Alsa {
-            device: settings.audio_device.clone(),
-            latency_ms: 80,
-        },
+        audio: settings.audio_backend(),
         start_at,
         volume: settings.volume,
         frame_sequential: user_format.map(|f| f.stereo == format::StereoLayout::FrameSequential),
@@ -2869,6 +2883,7 @@ mod tests {
         plex: bool,
         original_available: bool,
         transcode_subtitles: Mutex<Vec<Option<String>>>,
+        transcode_audio: Mutex<Vec<Option<String>>>,
     }
 
     fn open_test_clip() -> fp_sources::Result<Arc<dyn fp_core::ByteSource>> {
@@ -2910,27 +2925,33 @@ mod tests {
             Ok(Arc::new(fp_core::source::MemorySource(vec![7; 64 << 10])))
         }
         fn watch_session(&self, _: &Entry) -> Option<fp_sources::WatchSession> {
-            self.plex.then(|| fp_sources::WatchSession {
+            Some(fp_sources::WatchSession {
                 item: "1".into(),
                 title: "Film".into(),
                 endpoint: None,
                 id: "session".into(),
                 duration_ms: Some(300000),
-                media_id: Some("10".into()),
+                media_id: self.plex.then(|| "10".into()),
                 audio_stream: None,
                 subtitle_stream: None,
             })
         }
         fn playback_tracks(&self, _: &Entry) -> fp_sources::Result<Vec<fp_sources::PlaybackTrack>> {
-            Ok(vec![fp_sources::PlaybackTrack {
-                id: "301".into(),
-                index: Some(2),
+            let track = |id: &str, index, subtitle, language: &str| fp_sources::PlaybackTrack {
+                id: id.into(),
+                index: Some(index),
                 location: None,
-                subtitle: true,
-                title: "Server subtitles".into(),
-                codec: "srt".into(),
-                selected: true,
-            }])
+                subtitle,
+                title: "Server track".into(),
+                language: Some(language.into()),
+                codec: String::new(),
+                selected: index != 3,
+            };
+            Ok(if self.plex {
+                vec![track("301", 2, true, "eng")]
+            } else {
+                vec![track("2", 1, false, "eng"), track("4", 3, false, "ger")]
+            })
         }
         fn transcode_targets(&self, _: &Entry) -> Vec<TranscodeTarget> {
             [1080, 720]
@@ -2959,6 +2980,7 @@ mod tests {
             session: &fp_sources::WatchSession,
         ) -> fp_sources::Result<Arc<dyn fp_core::ByteSource>> {
             lock(&self.transcode_subtitles).push(session.subtitle_stream.clone());
+            lock(&self.transcode_audio).push(session.audio_stream.clone());
             self.open_transcode(location, id, start)
         }
     }
@@ -3167,6 +3189,70 @@ mod tests {
         assert_eq!(pb.player.duration(), 300.0);
         assert!(pb.player.can_seek());
         assert_eq!(pb.targets.len(), 2);
+    }
+
+    #[test]
+    fn a_video_starts_in_the_audio_language_unless_a_track_is_picked() {
+        let clip = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../fp-media/tests/data/audio_languages.mkv");
+        // English, a German commentary, German.
+        let plays = |language: Option<&str>, picked| {
+            let req = OpenRequest {
+                location: clip.to_string_lossy().into_owned(),
+                picked: fp_library::PickedTracks {
+                    audio: picked,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let settings = Settings {
+                audio_language: language.map(Into::into),
+                ..Settings::default()
+            };
+            let lib = Library::open_in_memory().unwrap();
+            let reports = Reports::start();
+            let opened = open(req, &Opener::new(), &lib, &settings, &reports).unwrap();
+            opened.playback.player.audio_stream()
+        };
+        assert_eq!(plays(None, None), Some(1));
+        assert_eq!(plays(Some("de"), None), Some(3), "not the commentary");
+        assert_eq!(plays(Some("fr"), None), Some(1));
+        assert_eq!(plays(Some("de"), Some(2)), Some(2), "picked");
+        assert_eq!(plays(Some("de"), Some(9)), Some(3), "picked, but gone");
+    }
+
+    #[test]
+    fn a_transcode_is_asked_for_in_the_audio_language() {
+        let asked = |language: Option<&str>, picked, plex| {
+            let server = Arc::new(Unplayable {
+                plex,
+                ..Default::default()
+            });
+            let opener = Opener::new();
+            opener.insert_source(server.clone());
+            let req = OpenRequest {
+                location: "mb:http://s#item=1".into(),
+                source_id: Some("server".into()),
+                quality: Quality::Transcode("720".into()),
+                transcode: Some("720".into()),
+                picked: fp_library::PickedTracks {
+                    audio: picked,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let settings = Settings {
+                audio_language: language.map(Into::into),
+                ..Settings::default()
+            };
+            let lib = Library::open_in_memory().unwrap();
+            open(req, &opener, &lib, &settings, &Reports::start()).unwrap();
+            lock(&server.transcode_audio).clone()
+        };
+        assert_eq!(asked(None, None, false), [None], "left to the server");
+        assert_eq!(asked(Some("de"), None, false), [Some("4".into())]);
+        assert_eq!(asked(Some("de"), Some(1), false), [Some("2".into())]);
+        assert_eq!(asked(Some("de"), None, true), [None], "Plex's own");
     }
 
     #[test]
@@ -3673,6 +3759,7 @@ mod tests {
             default: true,
             forced: false,
             hearing_impaired: false,
+            aside: false,
             width: 8192,
             height: 4096,
             fps: 59.94,
@@ -3868,6 +3955,7 @@ mod tests {
                 location: location.map(Into::into),
                 subtitle,
                 title: String::new(),
+                language: None,
                 codec: String::new(),
                 selected: false,
             };

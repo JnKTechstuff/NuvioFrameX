@@ -1069,6 +1069,77 @@ fn progressive_encoding_uses_seconds_kilobits_and_stops_on_drop() {
     assert!(server.count(|r| r.path().ends_with("/stop")) > 0);
 }
 
+/// Plex 1.43 plays the tracks saved for the video, not those in the
+/// transcode's address.
+#[test]
+fn a_picked_track_is_saved_on_the_server_before_its_transcode() {
+    let saved = Arc::new(Mutex::new([Some("201".to_string()), None]));
+    let server = TestServer::start(move |r| {
+        let url = url::Url::parse(&format!("http://test{}", r.url)).unwrap();
+        let mut saved = saved.lock().unwrap();
+        match r.path() {
+            "/library/parts/101" => {
+                for (key, id) in url.query_pairs().into_owned() {
+                    match key.as_str() {
+                        "audioStreamID" => saved[0] = Some(id),
+                        "subtitleStreamID" => saved[1] = Some(id),
+                        _ => {}
+                    }
+                }
+                resp(200, Vec::new(), &[])
+            }
+            "/library/metadata/100" => {
+                let mut item = movie("100");
+                item["Media"][0]["Part"][0]["Stream"] = ["201", "202", "301"]
+                    .iter()
+                    .map(|id| {
+                        json!({"id":id, "streamType":if *id == "301" { 3 } else { 2 },
+                            "selected":saved.iter().flatten().any(|s| s == id)})
+                    })
+                    .collect();
+                json_reply(&json!({"MediaContainer":{"Metadata":[item]}}))
+            }
+            _ => reply(r),
+        }
+    });
+    let source = PlexSource::new(&config(&server)).unwrap();
+    source.set_version(&source.item("100").unwrap().location, Some("10"));
+    let video = source
+        .details(&source.item("100").unwrap().to_entry())
+        .unwrap();
+    let target = source.transcode_targets(&video).pop().unwrap().id;
+    let saves = |audio: Option<&str>, subtitle: &str| {
+        let mut session = source.watch_session(&video).unwrap();
+        session.audio_stream = audio.map(Into::into);
+        session.subtitle_stream = Some(subtitle.into());
+        let before = server.requests().len();
+        source
+            .open_transcode_session(&video.location, &target, 0.0, &session)
+            .unwrap();
+        server.requests()[before..]
+            .iter()
+            .take_while(|r| !r.path().ends_with("/decision"))
+            .filter(|r| r.method == "PUT")
+            .map(|r| r.url.clone())
+            .collect::<Vec<_>>()
+    };
+    let none: [&str; 0] = [];
+    assert_eq!(saves(None, "0"), none, "nothing picked");
+    assert_eq!(
+        saves(Some("202"), "0"),
+        ["/library/parts/101?audioStreamID=202&allParts=1"]
+    );
+    assert_eq!(saves(Some("202"), "0"), none, "saved already");
+    assert_eq!(
+        saves(Some("202"), "301"),
+        ["/library/parts/101?subtitleStreamID=301&allParts=1"]
+    );
+    assert_eq!(
+        saves(Some("201"), "0"),
+        ["/library/parts/101?audioStreamID=201&allParts=1"]
+    );
+}
+
 fn json_reply(value: &Value) -> Resp {
     resp(
         200,

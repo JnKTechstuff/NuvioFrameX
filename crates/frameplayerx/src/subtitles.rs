@@ -490,6 +490,7 @@ mod tests {
             default: false,
             forced: false,
             hearing_impaired: false,
+            aside: false,
             width: 0,
             height: 0,
             fps: 0.0,

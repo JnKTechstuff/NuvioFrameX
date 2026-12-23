@@ -10,7 +10,7 @@ use i18n_embed::fluent::FluentLanguageLoader;
 use rust_embed::RustEmbed;
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex, OnceLock};
 
 #[derive(RustEmbed)]
 #[folder = "i18n/"]
@@ -104,7 +104,7 @@ pub fn current() -> &'static str {
 /// What Automatic shows: [`system_language`] when the interface comes in
 /// it, else English.
 pub fn automatic() -> &'static str {
-    system_language().map_or("en", |l| closest(&l))
+    system_language().map_or("en", closest)
 }
 
 /// The one of [`LANGUAGES`] nearest a language tag or locale: the same
@@ -126,8 +126,14 @@ fn closest(lang: &str) -> &'static str {
 }
 
 /// The headset's language: the one Steam is set to (SteamOS's own locale
-/// stays en_US whatever it is), else the system's (`LANG`).
-pub fn system_language() -> Option<String> {
+/// stays en_US whatever it is), else the system's (`LANG`). Read once, as
+/// changing it restarts Steam and so the app.
+pub fn system_language() -> Option<&'static str> {
+    static LANGUAGE: OnceLock<Option<String>> = OnceLock::new();
+    LANGUAGE.get_or_init(read_system_language).as_deref()
+}
+
+fn read_system_language() -> Option<String> {
     let home = std::env::var_os("HOME");
     let vdf = home.and_then(|h| {
         std::fs::read_to_string(std::path::Path::new(&h).join(".steam/registry.vdf")).ok()

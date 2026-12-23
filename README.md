@@ -31,7 +31,7 @@ A VR video player for the Valve Steam Frame. It plays flat, 180°, 360° and fis
 - **Cinema**: a full-size cinema for flat videos, with house lights that dim as the film starts, a cosy den high over Manhattan at night or a picnic blanket at an open-air screening under the stars
 - **Your videos**: on the headset, a microSD card or a USB drive, network shares, Jellyfin, Emby, Plex and any server with a DeoVR feed or HereSphere API, browsed as pictures, lists or folders, with a film's trailers and extras beside it and downloads to watch offline
 - **Watch history, Up next and playlists**: carry on where you left off, even after a file is renamed or moved or your server gets a better copy, skip intros, recaps and credits and go on to a series' next episode from Jellyfin, Emby or Plex, queue videos, keep playlists from any source and play the ones on Jellyfin, Emby or Plex
-- **Audio and subtitles**: every audio, subtitle and video track a file has, side by side in the player; subtitles from a file (Blu-ray SUP pictures too) or found on OpenSubtitles, ASS subtitles in their own fonts, colours and places on the picture, and sound or subtitles moved earlier or later to match the picture
+- **Audio and subtitles**: every audio, subtitle and video track a file has, side by side in the player, starting in the audio language you choose; subtitles from a file (Blu-ray SUP pictures too) or found on OpenSubtitles, ASS subtitles in their own fonts, colours and places on the picture, and sound or subtitles moved earlier or later to match the picture
 - **Adjustments**: position, depth, exposure and colours, and comfort focus for each video, and a screen that follows you lying down
 - **Passthrough**: your room around a flat screen, dimmed as much as you like, around the people in passthrough videos, and behind green or blue screens
 - **Controls**: use the controllers, a Bluetooth or USB keyboard, mouse or media remote, your phone, or go hands-free, and choose what each button and key does
@@ -113,7 +113,7 @@ FramePlayerX comes in English, German, Spanish, French, Polish, Japanese, and Si
 | Graphics | Vulkan through [ash](https://github.com/ash-rs/ash); the projections are drawn per pixel in a shader, straight from the decoder's buffers, foveated through variable-rate shading guided by eye tracking, and not drawn again while nothing in them changes |
 | Interface | [egui](https://github.com/emilk/egui) panels in VR, with the [Inter](https://rsms.me/inter/) font and [Phosphor](https://phosphoricons.com/) icons; subtitle text set by [cosmic-text](https://github.com/pop-os/cosmic-text), ASS subtitles drawn by [libass](https://github.com/libass/libass), and Chinese and Japanese typed through the input methods SteamOS comes with (IBus) |
 | Video | [FFmpeg](https://ffmpeg.org/) 7.1 for demuxing and software decoding, the Frame's V4L2 hardware decoder (H.264, 8- and 10-bit HEVC, and 8- and 10-bit AV1 on SteamOS 0.5.10+), [dav1d](https://code.videolan.org/videolan/dav1d) for software AV1 fallback |
-| Audio | ALSA |
+| Audio | ALSA, or PulseAudio's client library for an output you pick, both into PipeWire |
 | Storage | SQLite (videos, watch history, adjustments), JSON settings |
 | Builds | `cargo zigbuild` for Linux ARM64 against glibc 2.28 |
 

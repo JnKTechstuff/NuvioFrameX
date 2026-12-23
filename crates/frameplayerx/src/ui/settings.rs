@@ -6,8 +6,9 @@ use super::keyboard::latin_field;
 use super::keyboard_layouts::Layout;
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
-use super::{Action, SettingsTab, View, icons};
-use crate::settings::{HapticDeviceConfig, SCREEN_HEIGHT_MAX};
+use super::{Action, SettingsTab, UiState, View, icons};
+use crate::audio_outputs::AudioOutput;
+use crate::settings::{AUTOMATIC, HapticDeviceConfig, SCREEN_HEIGHT_MAX};
 use egui::{Align2, Color32, RichText, Sense, Vec2};
 
 fn tabs() -> [(SettingsTab, &'static str, &'static str); 12] {
@@ -287,15 +288,18 @@ fn language_shown(picked: &Option<String>, automatic: &str) -> String {
     }
 }
 
-/// A row that says which language is picked and opens the choices.
-fn language_row(
+/// A row that says what is picked and opens the `choices`, each an ID and a
+/// name, after `none`, which picks nothing, and with `notes` under them.
+#[allow(clippy::too_many_arguments)]
+fn choice_row(
     r: &mut widgets::Rows<'_>,
     label: &str,
     shown: &str,
     open: &mut bool,
     picked: &mut Option<String>,
-    languages: &[(&str, &str)],
-    desc: &str,
+    none: &str,
+    choices: &[(&str, impl AsRef<str>)],
+    notes: &[&str],
 ) {
     r.row(label, Some(shown), |ui| {
         let label = if *open {
@@ -313,18 +317,19 @@ fn language_row(
     r.content(|ui| {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
-            let auto = tr!("settings-language-automatic-chip");
-            if widgets::chip(ui, auto, picked.is_none()).clicked() {
+            if widgets::chip(ui, none, picked.is_none()).clicked() {
                 *picked = None;
             }
-            for &(code, name) in languages {
-                let on = picked.as_deref() == Some(code);
-                if widgets::chip(ui, name, on).clicked() {
-                    *picked = Some(code.to_string());
+            for (id, name) in choices {
+                let on = picked.as_deref() == Some(*id);
+                if widgets::chip(ui, name.as_ref(), on).clicked() {
+                    *picked = Some(id.to_string());
                 }
             }
         });
-        note(ui, desc);
+        for text in notes {
+            note(ui, text);
+        }
     });
 }
 
@@ -335,28 +340,30 @@ fn general(ui: &mut egui::Ui, v: &mut View) {
     ui.add_space(12.0);
     widgets::rows(ui, |r| {
         let shown = language_shown(&s.language, crate::i18n::automatic());
-        language_row(
+        choice_row(
             r,
             tr!("settings-language"),
             &shown,
             &mut v.state.interface_languages_open,
             &mut s.language,
+            tr!("settings-language-automatic-chip"),
             &crate::i18n::LANGUAGES,
-            tr!("settings-language-desc"),
+            &[tr!("settings-language-desc")],
         );
         let usable: Vec<_> = crate::i18n::LANGUAGES
             .into_iter()
             .filter(|l| v.state.keyboard.preview || Layout::named(l.0).usable())
             .collect();
         let shown = language_shown(&s.keyboard, &s.interface_language());
-        language_row(
+        choice_row(
             r,
             tr!("settings-keyboard"),
             &shown,
             &mut v.state.keyboards_open,
             &mut s.keyboard,
+            tr!("settings-language-automatic-chip"),
             &usable,
-            tr!("settings-keyboard-desc"),
+            &[tr!("settings-keyboard-desc")],
         );
         r.slider(
             tr!("settings-interface-size"),
@@ -512,7 +519,7 @@ fn download_to(ui: &mut egui::Ui, s: &mut crate::settings::Settings) {
 fn watch_history(
     ui: &mut egui::Ui,
     s: &mut crate::settings::Settings,
-    state: &mut super::UiState,
+    state: &mut UiState,
     services: &crate::services::Services,
     actions: &mut Vec<Action>,
 ) {
@@ -568,7 +575,7 @@ fn watch_history(
 fn server_on_home(
     r: &mut widgets::Rows,
     s: &mut crate::settings::Settings,
-    state: &super::UiState,
+    state: &UiState,
     services: &crate::services::Services,
 ) {
     use fp_sources::SourceKind::{MediaBrowser, Plex};
@@ -837,6 +844,11 @@ fn picture(ui: &mut egui::Ui, v: &mut View) {
 fn sound(ui: &mut egui::Ui, v: &mut View) {
     let s = &mut *v.settings;
     heading(ui, tr!("settings-sound-heading"));
+    if v.state.audio_outputs_open {
+        v.state.audio_outputs.refresh();
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(500));
+    }
     widgets::rows(ui, |r| {
         r.slider(
             tr!("settings-volume"),
@@ -847,22 +859,111 @@ fn sound(ui: &mut egui::Ui, v: &mut View) {
             "",
             2,
         );
-        r.row(
-            tr!("settings-audio-device"),
-            Some(tr!("settings-audio-device-desc")),
-            |ui| {
-                let field = ui.add(
-                    egui::TextEdit::singleline(&mut s.audio_device)
-                        .margin(egui::Margin::symmetric(12, 9))
-                        .font(theme::font(Weight::Regular, 17.0))
-                        .desired_width(260.0),
-                );
-                latin_field(&field);
-            },
-        );
+        audio_language(r, s, &mut v.state.audio_languages_open);
+        audio_device(r, s, v.state, v.actions);
     });
     subtitles(ui, s, &mut v.state.languages_open);
     super::subtitle_search::settings(ui, v);
+}
+
+/// The language videos start their audio in.
+fn audio_language(r: &mut widgets::Rows<'_>, s: &mut crate::settings::Settings, open: &mut bool) {
+    let own = tr!("settings-audio-language-own");
+    let automatic = tr!("settings-language-automatic-chip").to_string();
+    let shown = match s.audio_language.as_deref() {
+        None => own.to_string(),
+        Some(AUTOMATIC) => automatic_shown(s),
+        Some(code) => super::language_name(code).unwrap_or_default(),
+    };
+    let mut languages = vec![(AUTOMATIC, automatic)];
+    languages.extend(track_languages(*open));
+    choice_row(
+        r,
+        tr!("settings-audio-language"),
+        &shown,
+        open,
+        &mut s.audio_language,
+        own,
+        &languages,
+        &[
+            tr!("settings-audio-language-desc"),
+            tr!("settings-track-language-automatic-desc"),
+        ],
+    );
+}
+
+/// The output the sound plays through.
+fn audio_device(
+    r: &mut widgets::Rows<'_>,
+    s: &crate::settings::Settings,
+    state: &mut UiState,
+    actions: &mut Vec<Action>,
+) {
+    let automatic = tr!("settings-language-automatic-chip");
+    // An ALSA device typed when this was a text box stays until another is
+    // picked.
+    let typed = Some(&s.audio_device)
+        .filter(|d| *d != "default")
+        .map(|d| AudioOutput {
+            name: d.clone(),
+            description: d.clone(),
+        });
+    let mut now = s.audio_output.clone().or(typed);
+    let found = state.audio_outputs.list();
+    let mut outputs = found.clone().unwrap_or_default();
+    let mut away = None;
+    if let Some(now) = &mut now {
+        match outputs.iter().find(|o| o.name == now.name) {
+            // As it is called, and numbered, now.
+            Some(o) => now.clone_from(o),
+            None => {
+                outputs.push(now.clone());
+                away = found.filter(|_| s.audio_output.is_some()).map(|_| {
+                    tr!(
+                        "settings-audio-device-away",
+                        device = now.description.as_str()
+                    )
+                });
+            }
+        }
+    }
+    let mut picked = now.as_ref().map(|o| o.name.clone());
+    let choices: Vec<_> = outputs
+        .iter()
+        .map(|o| (o.name.as_str(), o.description.as_str()))
+        .collect();
+    let mut notes = vec![tr!("settings-audio-device-desc")];
+    notes.extend(away.as_deref());
+    choice_row(
+        r,
+        tr!("settings-audio-device"),
+        now.as_ref().map_or(automatic, |o| &o.description),
+        &mut state.audio_outputs_open,
+        &mut picked,
+        automatic,
+        &choices,
+        &notes,
+    );
+    if picked != now.map(|o| o.name) {
+        let output = outputs
+            .into_iter()
+            .find(|o| Some(&o.name) == picked.as_ref());
+        actions.push(Action::SetAudioOutput(output));
+    }
+}
+
+/// Automatic for subtitles and audio, with the language it is.
+fn automatic_shown(s: &crate::settings::Settings) -> String {
+    let name = super::language_name(s.automatic_language()).unwrap_or_default();
+    tr!("settings-language-automatic", language = name)
+}
+
+/// The languages a track can be in, named, for a row that is `open`.
+fn track_languages(open: bool) -> impl Iterator<Item = (&'static str, String)> {
+    fp_core::language::LANGUAGES
+        .iter()
+        .filter(move |_| open)
+        .map(|(code, _, _)| (*code, super::language_name(code).unwrap_or_default()))
 }
 
 /// Which subtitles videos start with, in which language, and how far away,
@@ -896,31 +997,22 @@ fn subtitles(ui: &mut egui::Ui, s: &mut crate::settings::Settings, languages_ope
     ui.add_space(6.0);
     widgets::rows(ui, |r| {
         if s.subtitles != SubtitleMode::Off {
-            let name = super::language_name(&s.subtitle_language)
-                .unwrap_or_else(|| tr!("settings-language-not-set").to_string());
-            r.row(tr!("settings-your-language"), Some(&name), |ui| {
-                let label = if *languages_open {
-                    tr!("common-done")
-                } else {
-                    tr!("common-change")
-                };
-                if widgets::button(ui, None, label, Kind::Secondary).clicked() {
-                    *languages_open = !*languages_open;
-                }
-            });
-            if *languages_open {
-                r.content(|ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
-                        for (code, _, _) in fp_core::language::LANGUAGES {
-                            let name = super::language_name(code).unwrap_or_default();
-                            if widgets::chip(ui, &name, s.subtitle_language == *code).clicked() {
-                                s.subtitle_language = code.to_string();
-                            }
-                        }
-                    });
-                });
-            }
+            let shown = match s.subtitle_language.as_deref() {
+                None => automatic_shown(s),
+                Some(code) => super::language_name(code)
+                    .unwrap_or_else(|| tr!("settings-language-not-set").to_string()),
+            };
+            let languages: Vec<_> = track_languages(*languages_open).collect();
+            choice_row(
+                r,
+                tr!("settings-your-language"),
+                &shown,
+                languages_open,
+                &mut s.subtitle_language,
+                tr!("settings-language-automatic-chip"),
+                &languages,
+                &[tr!("settings-track-language-automatic-desc")],
+            );
         }
         r.slider(
             tr!("settings-subtitle-depth"),

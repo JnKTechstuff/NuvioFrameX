@@ -103,7 +103,7 @@ headset's Noto Sans CJK; for the preview, install it with
 | `frameplayerx` | The app: the XR loop, the interface, and wiring everything together |
 | `fp-core` | Shared types: formats and their detection, view settings, the source contract, data folders |
 | `fp-ffmpeg-sys` | Bindings to the bundled FFmpeg 7.1, per architecture (`tools/gen-ffmpeg-bindings.sh`) |
-| `fp-media` | Demuxing, decoding (V4L2 hardware, 10-bit HEVC as Q10C; software; 3D Blu-ray and MV-HEVC rewritten for the hardware decoder), Dolby Vision RPUs, the A/V clock, ALSA audio, subtitles (libass for ASS), thumbnails |
+| `fp-media` | Demuxing, decoding (V4L2 hardware, 10-bit HEVC as Q10C; software; 3D Blu-ray and MV-HEVC rewritten for the hardware decoder), Dolby Vision RPUs, the A/V clock, audio output (ALSA, or PulseAudio's client library for an output picked), subtitles (libass for ASS), thumbnails |
 | `fp-render` | The Vulkan renderer: the projection shader for every format, the Q10C to P010 conversion (Dolby Vision applied in it), egui panels, quads |
 | `fp-xr` | OpenXR: the session and swapchains, controller input, passthrough |
 | `fp-xr-loader` | Finds the active OpenXR runtime and loads it directly, with no Khronos loader to ship (shared with `frame-probe`) |
@@ -375,7 +375,10 @@ the original Part.
 Plex transcodes use progressive Matroska over `ByteSource`, not FFmpeg
 networking. Restarting after a seek creates an encoding session distinct
 from the watch-report session and stops the previous encoding. Original
-server track IDs survive the restart.
+server track IDs survive the restart. Plex (1.43.6) plays the audio and burns
+in the subtitles saved for the video, whatever the address asks for, so a
+picked track is saved there first (`PUT /library/parts/<id>`). Its other apps
+follow what is saved, so the Audio language setting isn't.
 
 **Libraries and cards.** A library is a source (`SourceConfig::Library`)
 whose folder is scanned into the database under its own id
@@ -410,6 +413,22 @@ events: start, pause, resume, seek, speed, a tick every 10 s, and stop. One
 thread sends every report in order, so a video's stop reaches the server
 before the next one's start, and quitting waits up to 3 s for it. A
 server's resume point (`Entry::resume`) wins over the database's.
+
+**Audio track.** `frameplayerx/src/audio_track.rs` picks the one a video
+starts with: the viewer's, else one in the Audio language setting, else the
+file's own. A Jellyfin or Emby transcode has a single track, so it is asked
+for by the server's own number (`AudioStreamIndex`), which isn't the stream's
+place in the file.
+
+**Audio device.** Automatic plays through ALSA's `default`, which SteamOS
+routes to PipeWire. An output picked in Settings plays through
+`libpulse-simple` instead (`Pulse` in `fp-media/src/audio/output.rs`), with
+numbered channels (`AUX0`, `AUX1`) in place of left and right. While the
+headset's speakers are the default output, SteamOS 0.5.12 sends every stream
+with ordinary channels through its spatial filter, which always ends at the
+default output, whatever the stream asks for
+(`/etc/wireplumber/scripts/spatial-node-config.lua`). `pactl` lists the
+outputs (`frameplayerx/src/audio_outputs.rs`).
 
 **Subtitles.** `frameplayerx/src/subtitles.rs` picks the track a video starts
 with, from the Subtitles setting and the tracks' languages

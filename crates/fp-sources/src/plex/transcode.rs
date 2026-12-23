@@ -2,11 +2,13 @@
 
 use super::{PlexSource, resource_url};
 use crate::error::{Error, Result};
-use crate::json::{array, num, text, uint};
+use crate::json::{array, boolean, num, text, uint};
 use crate::transcode::{self, Streamed, TranscodeTarget};
+use crate::urlutil::encode_form_value;
 use crate::watch::WatchSession;
 use fp_core::source::{ByteSource, Entry};
 use fp_core::sync::lock;
+use serde_json::Value;
 use std::sync::Arc;
 
 impl PlexSource {
@@ -87,6 +89,12 @@ impl PlexSource {
             .iter()
             .position(|m| text(m, "id").as_ref() == Some(media_id))
             .ok_or_else(|| Error::NotFound("Plex version".into()))?;
+        if let Some(watch) = watch
+            && let Some(part) = array(&array(&raw, "Media")[media_index], "Part").first()
+            && let Err(e) = self.save_tracks(&location.id, part, watch)
+        {
+            log::warn!("{}: saving the tracks picked: {e}", self.name);
+        }
         let endpoint = self.client()?;
         let encoding = crate::watch::session_id();
         if let Some(before) = lock(&self.encoding).replace(encoding.clone()) {
@@ -152,6 +160,41 @@ impl PlexSource {
                 stop(&endpoint.client, &endpoint.base, &encoding);
             })),
         ))
+    }
+}
+
+impl PlexSource {
+    /// Saves the picked tracks as the server's own choice for the video. A
+    /// transcode has the audio and burns in the subtitles saved there,
+    /// whatever its address asks for; it only honours having no subtitles.
+    fn save_tracks(&self, item: &str, part: &Value, watch: &WatchSession) -> Result<()> {
+        let saved = |id: &str| {
+            array(part, "Stream").iter().any(|s| {
+                text(s, "id").as_deref() == Some(id) && boolean(s, "selected") == Some(true)
+            })
+        };
+        let subtitle = watch.subtitle_stream.as_deref().filter(|id| *id != "0");
+        let picks: Vec<_> = [
+            ("audioStreamID", watch.audio_stream.as_deref()),
+            ("subtitleStreamID", subtitle),
+        ]
+        .into_iter()
+        .filter_map(|(key, id)| Some((key, id.filter(|id| !saved(id))?)))
+        .collect();
+        if picks.is_empty() {
+            return Ok(());
+        }
+        let part = text(part, "id").ok_or_else(|| Error::parse("Plex part", "missing id"))?;
+        let mut query = url::form_urlencoded::Serializer::new(String::new());
+        query.extend_pairs(picks).append_pair("allParts", "1");
+        let path = format!(
+            "/library/parts/{}?{}",
+            encode_form_value(&part),
+            query.finish()
+        );
+        self.request("PUT", &path, &[])?;
+        lock(&self.metadata).remove(item);
+        Ok(())
     }
 }
 

@@ -303,6 +303,9 @@ struct Shared {
     /// the sound plays.
     subtitle_delay_ms: AtomicI32,
     audio_delay_ms: AtomicI32,
+    /// Where the sound is to play from now on, until the audio thread has
+    /// opened it.
+    audio_output: Mutex<Option<output::Backend>>,
     /// [`PlayerConfig::read_ahead_secs`].
     read_ahead_secs: f64,
     head: Mutex<ambisonic::Quat>,
@@ -448,6 +451,7 @@ impl Player {
             external_ass: Mutex::default(),
             subtitle_delay_ms: AtomicI32::new(0),
             audio_delay_ms: AtomicI32::new(0),
+            audio_output: Mutex::default(),
             read_ahead_secs: config.read_ahead_secs,
             head: Mutex::new(ambisonic::IDENTITY),
             volume: Mutex::new(config.volume),
@@ -765,6 +769,11 @@ impl Player {
         self.shared
             .audio_delay_ms
             .store(delay_ms, Ordering::Relaxed);
+    }
+
+    /// Moves the sound to another output, from where it is.
+    pub fn set_audio_output(&self, output: output::Backend) {
+        *lock(&self.shared.audio_output) = Some(output);
     }
 
     /// Seconds the video is always read ahead, so embedded subtitles are
@@ -2002,6 +2011,11 @@ fn audio_thread(
         sh.stats().audio_decoder = d.name.clone();
     }
     while !sh.quit.load(Ordering::Acquire) {
+        let moved = lock(&sh.audio_output).take();
+        if let Some(backend) = moved {
+            sink = output::open(&backend, 2);
+            sh.stats().audio_sink = sink.name();
+        }
         // Track switch.
         {
             let mut c = sh.ctl();

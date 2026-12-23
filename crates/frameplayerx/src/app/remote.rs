@@ -56,7 +56,7 @@ impl App {
             .collect();
         let showing = p.subtitles_showing();
         let subtitles =
-            crate::subtitles::rows(&self.settings.subtitle_language, info, &p.subtitle_files)
+            crate::subtitles::rows(self.settings.subtitle_language(), info, &p.subtitle_files)
                 .into_iter()
                 .filter_map(|row| {
                     let track = match row.pick {

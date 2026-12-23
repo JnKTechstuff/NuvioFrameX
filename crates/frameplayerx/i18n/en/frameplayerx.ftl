@@ -192,9 +192,16 @@ background-grey = Grey
 background-navy = Navy
 settings-sound-heading = Sound
 settings-volume = Volume
+settings-audio-language = Audio language
+# Short: a chip, the audio track the video starts with by itself.
+settings-audio-language-own = Video's default
+settings-audio-language-desc = The audio a video starts with, when it has a track in this language. Commentary and audio description are skipped.
+# Under the languages to pick for audio and for subtitles.
+settings-track-language-automatic-desc = Automatic follows the app's language, or Steam's when the app's is automatic too.
 settings-audio-device = Audio device
-# "default" is the device's name: keep it as it is.
-settings-audio-device-desc = "default" follows the system output.
+settings-audio-device-desc = Automatic plays through the device SteamOS is using. Any other you pick is used whenever it's connected.
+# Under the audio devices while the one picked is not there. $device is its name.
+settings-audio-device-away = { $device } isn't connected, so the sound plays through the device SteamOS is using.
 settings-subtitles = Subtitles
 settings-subtitles-off-desc = Videos start without subtitles.
 settings-subtitles-automatic-desc = Subtitles in your language when a video's audio is in another one, forced subtitles for the parts in another language, and a subtitle file named like the video.

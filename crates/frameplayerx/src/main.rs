@@ -10,6 +10,8 @@
 #[macro_use]
 mod i18n;
 mod app;
+mod audio_outputs;
+mod audio_track;
 mod battery;
 mod bindings;
 mod clock;
