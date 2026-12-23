@@ -224,6 +224,7 @@ impl PlexSource {
             })
             .collect();
         entry.segments = segments(&raw);
+        entry.ids = item_identity(&raw, None).ids();
         Ok(entry)
     }
 
@@ -455,6 +456,7 @@ mod identity_tests {
         let identity = item_identity(&movie, None);
         assert_eq!(identity.kind, Some(MediaKind::Movie));
         assert_eq!(identity.imdb_id, Some(46889));
+        assert_eq!(identity.ids(), ["movie:imdb:46889"]);
     }
 
     #[test]

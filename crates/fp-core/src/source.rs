@@ -231,6 +231,10 @@ pub struct Entry {
     /// The intro, recap and credits its server marks, in time order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub segments: Vec<Segment>,
+    /// A film's or episode's IMDb and TMDb ids, by its server's details:
+    /// `movie:imdb:133093`. Another copy of it has the same.
+    #[serde(skip)]
+    pub ids: Vec<String>,
 }
 
 /// A part of a video its server marks, which the player offers to skip.
@@ -324,6 +328,7 @@ impl Entry {
             description: None,
             tags: Vec::new(),
             segments: Vec::new(),
+            ids: Vec::new(),
         }
     }
 }

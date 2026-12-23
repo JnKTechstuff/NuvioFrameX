@@ -7,6 +7,7 @@
 //! - [`display`]: refresh rate, render resolution and foveated rendering.
 //! - [`source`]: the contract between media sources and the player
 //!   ([`ByteSource`], [`Entry`]).
+//! - [`fingerprint`]: telling a video file from others whatever its name.
 //! - [`playback`]: playback status and commands shared with haptics and the
 //!   remote-control API.
 //! - [`language`]: language tags of subtitle and audio tracks.
@@ -16,6 +17,7 @@
 
 pub mod dirs;
 pub mod display;
+pub mod fingerprint;
 pub mod format;
 pub mod halves;
 pub mod language;

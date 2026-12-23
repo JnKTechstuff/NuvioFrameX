@@ -460,6 +460,7 @@ pub(crate) fn apply_item_details(
     if let Some(item) = catalog::parse_item(v, base_url).filter(|i| !i.name.trim().is_empty()) {
         entry.name = item.name_opened_as(&entry.name);
     }
+    entry.ids = source_media_identity(v, None).ids();
     if let Some(ticks) = num(v, "RunTimeTicks") {
         entry.duration = Some(ticks_to_seconds(ticks));
     }
@@ -1532,7 +1533,7 @@ impl Source for MediaBrowserSource {
         };
         let (_, user_id) = self.client()?;
         let path = format!(
-            "/Users/{user_id}/Items/{id}?Fields=MediaSources,Chapters,Path,Overview,Tags,CanDelete,CanDownload"
+            "/Users/{user_id}/Items/{id}?Fields=MediaSources,Chapters,Path,Overview,Tags,ProviderIds,CanDelete,CanDownload"
         );
         let v = self.api_get_json(&path)?;
         if let Some(parsed) = catalog::parse_item(&v, &self.base_url) {
@@ -2134,6 +2135,7 @@ mod tests {
             identity.release_basename.as_deref(),
             Some("Second.release.mkv")
         );
+        assert_eq!(identity.ids(), ["episode:imdb:12345", "episode:tmdb:123"]);
     }
 
     #[test]
@@ -2503,6 +2505,7 @@ mod tests {
             "Id": "e7",
             "Name": "The Original",
             "Type": "Episode",
+            "ProviderIds": {"Imdb": "tt4227538", "Tvdb": "5350910"},
             "SeriesName": "Westworld",
             "ParentIndexNumber": 1,
             "IndexNumber": 1
@@ -2516,6 +2519,7 @@ mod tests {
             None,
         );
         assert_eq!(entry.name, "Westworld S1:E1 · The Original");
+        assert_eq!(entry.ids, ["episode:imdb:4227538"]);
         // An extra keeps its film, which the server doesn't name.
         let v = json!({"Id": "t1", "Name": "Teaser", "Type": "Trailer", "ExtraType": "Trailer"});
         let mut entry = Entry::new(

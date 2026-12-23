@@ -159,9 +159,14 @@ CREATE TABLE downloads (
 );
 CREATE INDEX downloads_added ON downloads(added_at);";
 
+/// Version 7: what a video is known by wherever its file goes, a JSON list
+/// ([`Library::known_by`](crate::Library::known_by)); NULL until it is
+/// looked at.
+const V7: &str = "ALTER TABLE media ADD COLUMN known_by TEXT;";
+
 /// All migrations, oldest first. The schema version equals the number of
 /// migrations applied.
-pub(crate) const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6];
+pub(crate) const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7];
 
 /// Schema version this build writes.
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;

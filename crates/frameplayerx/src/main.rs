@@ -19,6 +19,7 @@ mod downloads;
 mod drives;
 mod evdev;
 mod folder_playback;
+mod follow;
 mod gaze;
 mod hands_free;
 mod image_cache;

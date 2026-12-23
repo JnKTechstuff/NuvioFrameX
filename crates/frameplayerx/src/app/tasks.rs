@@ -835,6 +835,11 @@ impl App {
 
     /// A video finished opening; one asked for before the latest is closed.
     fn opened(&mut self, seq: u64, r: Result<Opened, String>) {
+        if let Ok(o) = &r {
+            for was in &o.were {
+                self.queue.follow(was, &o.playback.request);
+            }
+        }
         if seq != self.open_seq {
             if let Ok(o) = r {
                 o.playback.close(&self.services.library);
@@ -895,12 +900,33 @@ impl App {
                 self.sub_key.clear();
                 self.ui.invalidate();
                 self.find_next_episode();
+                self.note_what_plays();
             }
             Err(e) => {
                 log::warn!("open failed: {e}");
                 self.ui.open_error = Some(e);
             }
         }
+    }
+
+    /// Notes what the video now open is known by wherever its file goes,
+    /// while the file is surely there.
+    fn note_what_plays(&self) {
+        let Some((id, p)) = self
+            .playback
+            .as_ref()
+            .filter(|p| !p.downloaded)
+            .and_then(|p| Some((p.record_id?, p)))
+        else {
+            return;
+        };
+        let (opener, library) = (self.services.opener.clone(), self.services.library.clone());
+        let entry = p.request.entry.clone();
+        self.jobs.spawn("note", move || {
+            crate::prober::background();
+            crate::follow::note(&opener, &library, id, entry.as_ref());
+            Job::Done
+        });
     }
 
     /// A folder listing, for the folder on screen if it is still that one.

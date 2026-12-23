@@ -189,6 +189,18 @@ pub fn present(location: &str) -> bool {
     resolve(location).is_some()
 }
 
+/// Whether the file at `location` was deleted, renamed or moved: not when
+/// its card is out, nor when it can't be told.
+pub fn gone(location: &str) -> bool {
+    // A card's file located by its path says nothing about which card is in.
+    if location.starts_with(REMOVABLE_ROOT) {
+        return false;
+    }
+    resolve(location).is_some_and(|path| {
+        std::fs::metadata(&*path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -199,6 +211,16 @@ mod tests {
             device: "/dev/mmcblk0p1".into(),
             id: id.map(str::to_string),
         }
+    }
+
+    #[test]
+    fn a_file_is_gone_only_when_nothing_else_explains_it() {
+        let dir = std::env::temp_dir();
+        let missing = dir.join(format!("fp-gone-{}.mkv", std::process::id()));
+        assert!(gone(&missing.to_string_lossy()));
+        assert!(!gone(&dir.to_string_lossy()));
+        assert!(!gone("volume:NOT-IN/film.mkv"), "its card is out");
+        assert!(!gone("/run/media/deck/SD/film.mkv"));
     }
 
     #[test]
