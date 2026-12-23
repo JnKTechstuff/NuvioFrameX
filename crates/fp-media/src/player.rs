@@ -1094,6 +1094,8 @@ fn demux_thread(
     // keyframes aren't marked.
     let mut await_key: Option<f64> = None;
     let mut read_errors = 0;
+    // The streams `input` was last told to read.
+    let mut reading = None;
     while !sh.quit.load(Ordering::Acquire) {
         let (seek, skip_damaged, audio_stream, sub_stream) = {
             let mut c = sh.ctl();
@@ -1114,6 +1116,7 @@ fn demux_thread(
                 match reopen(restart, &input, req.target, sh.quit.clone()) {
                     Ok(next) => {
                         input = next;
+                        reading = None;
                         time_base = time_bases(&input);
                         shift = origin - input.origin();
                         annexb = None;
@@ -1266,6 +1269,10 @@ fn demux_thread(
             let c = sh.ctl();
             let _ = sh.ctl_cv.wait_timeout(c, Duration::from_millis(10));
             continue;
+        }
+        let playing = [video_index, audio_stream, sub_stream];
+        if reading.replace(playing) != Some(playing) {
+            input.read_only(&playing.into_iter().flatten().collect::<Vec<_>>());
         }
         match input.read(pkt.as_ptr()) {
             Ok(true) => {
@@ -2714,6 +2721,26 @@ mod tests {
         });
         assert_eq!(p.subtitle_stream(), None);
         assert!(p.subtitles().is_empty());
+    }
+
+    #[test]
+    fn subtitles_picked_while_playing_show_after_none_were_read() {
+        for file in ["hevc10_tb.mkv", "mov_text.mp4"] {
+            let p = open_with(
+                file,
+                PlayerConfig {
+                    start_paused: true,
+                    ..cfg()
+                },
+                |_| Tracks::default(),
+            );
+            run(&p, 2.0, |_, f| f.is_some());
+            let own = p.info().subtitle_streams().next().map(|s| s.index);
+            assert!(own.is_some(), "{file}");
+            p.select_subtitle(own);
+            run(&p, 5.0, |p, _| !lock(&p.shared.cues).is_empty());
+            assert!(!lock(&p.shared.cues).is_empty(), "{file}");
+        }
     }
 
     #[test]

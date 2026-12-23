@@ -410,6 +410,8 @@ adjust-depth = Głębia
 adjust-depth-desc = Odstęp między obrazami dla oczu; zmniejsz, jeśli trudno je połączyć w jeden.
 adjust-vertical-align = Wyrównanie w pionie
 adjust-rotation-align = Wyrównanie obrotu
+adjust-in-2d = Pokaż w 2D
+adjust-in-2d-desc = Oboje oczu widzi ten sam obraz.
 adjust-swap-eyes = Zamień oczy
 adjust-swap-eyes-desc = Dla plików z zamienioną lewą i prawą stroną.
 adjust-interlaced = Z przeplotem
@@ -1280,6 +1282,8 @@ remote-command-failed = Polecenie nie powiodło się: { $error }
 remote-not-sent = Nie wysłano: { $error }
 remote-position = { $position } z { $duration }
 keyboard-space = spacja
+keyboard-paste = Wklej
+keyboard-nothing-to-paste = Brak skopiowanego tekstu do wklejenia
 keyboard-show = Pokaż klawiaturę
 keyboard-failed = Nie udało się uruchomić tej klawiatury, więc jest po angielsku
 

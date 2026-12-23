@@ -542,6 +542,8 @@ adjust-depth = Depth
 adjust-depth-desc = Eye separation; lower if it's hard to fuse.
 adjust-vertical-align = Vertical align
 adjust-rotation-align = Rotation align
+adjust-in-2d = Show in 2D
+adjust-in-2d-desc = Both eyes see the same picture.
 adjust-swap-eyes = Swap eyes
 adjust-swap-eyes-desc = For left/right swapped files.
 adjust-interlaced = Interlaced
@@ -1725,6 +1727,10 @@ remote-position = { $position } of { $duration }
 
 # Short: the space bar's label.
 keyboard-space = space
+# Short: a key that types the text copied last.
+keyboard-paste = Paste
+# A short message after pressing Paste with no text copied.
+keyboard-nothing-to-paste = No copied text to paste
 # A button under a text field, while a Bluetooth or USB keyboard is connected: brings up the on-screen keyboard.
 keyboard-show = Show keyboard
 # A short message when the Chinese or Japanese keyboard can't be used.

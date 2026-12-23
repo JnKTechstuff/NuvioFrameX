@@ -547,7 +547,9 @@ from a small cache of blocks and fetches the next ones in the background. With
 a source's Parallel downloads on, `spread.rs` spreads them over four
 connections, as one fills only part of the headset's Wi-Fi. When a video's
 sound is stored apart from its pictures, the read-ahead follows the pictures
-and the last blocks read for the sound are kept.
+and the last blocks read for the sound are kept. `Input::read_only` has FFmpeg
+skip every track not playing: an MP4 can store each of dozens of subtitle
+tracks gigabytes away, and a line in all of them is then a read at each.
 
 **Keyboards and typing.** `evdev.rs` reads Bluetooth and USB keyboards, mice
 and media remotes from `/dev/input`, with libxkbcommon for the layout set in
@@ -561,6 +563,16 @@ SteamOS ships (`ibus-pinyin` for Pinyin and Zhuyin, `ibus-anthy` for
 Japanese). The test that types with them is ignored unless asked for, as Anthy
 remembers words in `~/.anthy`. On a system that has them, run it with
 `cargo test -p frameplayerx ime:: -- --include-ignored`.
+
+**Copying and pasting.** SteamOS runs two X displays, one for Steam and its
+browser and one for the apps Steam starts, and each keeps a clipboard of its
+own. `clipboard.rs` takes the newest copy of either, by the time its owner
+gives, and offers what is copied in the app on both. It works on a thread of
+its own, started by the first copy or paste, as another app may be slow to
+answer. Tests keep to the app's own copies; the one that uses the displays is
+ignored unless asked for, as it replaces what was copied:
+`cargo test -p frameplayerx clipboard:: -- --include-ignored`. Under WSL that
+is the Windows clipboard.
 
 **Pictures.** A card shows `MediaRecord::picture`: the frame where a partly
 watched video was left off, else its server's picture, else a thumbnail the

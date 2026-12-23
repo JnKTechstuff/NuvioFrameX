@@ -1508,11 +1508,11 @@ const VR_TAB: usize = 2;
 const HAPTICS_TAB: usize = 6;
 
 /// The tabs shown, by their place in [`tabs`]: VR only for a 3D 180°, 360°
-/// or fisheye video, as its depth and eye alignment do nothing for a flat
-/// screen and would only pull one picture apart, and Haptics only while
-/// haptics are on.
-fn tabs_shown(format: VideoFormat, haptics: bool) -> Vec<usize> {
-    let vr = format.stereo.is_stereo() && format.projection != Projection::Flat;
+/// or fisheye video not shown in 2D, as its depth and eye alignment do
+/// nothing for a flat screen and would only pull one picture apart, and
+/// Haptics only while haptics are on.
+fn tabs_shown(format: VideoFormat, in_2d: bool, haptics: bool) -> Vec<usize> {
+    let vr = format.stereo.is_stereo() && !in_2d && format.projection != Projection::Flat;
     (0..tabs().len())
         .filter(|&i| match i {
             VR_TAB => vr,
@@ -1549,7 +1549,7 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
             v.actions,
         );
         let all = tabs();
-        let shown = tabs_shown(pb.format, v.settings.haptics_enabled);
+        let shown = tabs_shown(pb.format, pb.settings.in_2d, v.settings.haptics_enabled);
         if !shown.contains(&v.state.adjust_tab) {
             v.state.adjust_tab = 0;
         }
@@ -1810,6 +1810,11 @@ fn format_tab(
     if stereo || interlaced.is_some() {
         widgets::rows(ui, |r| {
             if stereo {
+                r.switch(
+                    tr!("adjust-in-2d"),
+                    Some(tr!("adjust-in-2d-desc")),
+                    &mut s.in_2d,
+                );
                 r.switch(
                     tr!("adjust-swap-eyes"),
                     Some(tr!("adjust-swap-eyes-desc")),
@@ -4261,12 +4266,14 @@ mod tests {
     #[test]
     fn the_vr_tab_shows_only_for_3d_vr_videos() {
         use fp_core::format::Projection as P;
-        let shown = |p, s| tabs_shown(VideoFormat::new(p, s), false).contains(&VR_TAB);
+        let shown = |p, s| tabs_shown(VideoFormat::new(p, s), false, false).contains(&VR_TAB);
         assert!(shown(P::EQUIRECT_180, StereoLayout::SideBySide));
         assert!(shown(P::EQUIRECT_360, StereoLayout::TopBottom));
         assert!(!shown(P::EQUIRECT_360, StereoLayout::Mono), "one picture");
         assert!(!shown(P::Flat, StereoLayout::SideBySide), "a flat screen");
         assert!(!shown(P::Flat, StereoLayout::Mono));
+        let vr180 = VideoFormat::new(P::EQUIRECT_180, StereoLayout::SideBySide);
+        assert!(!tabs_shown(vr180, true, false).contains(&VR_TAB), "in 2D");
     }
 
     #[test]
@@ -4279,8 +4286,8 @@ mod tests {
     #[test]
     fn hidden_tabs_keep_the_others_places() {
         let flat = VideoFormat::new(Projection::Flat, StereoLayout::Mono);
-        assert_eq!(tabs_shown(flat, false), [0, 1, 3, 4, 5]);
-        assert_eq!(tabs_shown(flat, true), [0, 1, 3, 4, 5, HAPTICS_TAB]);
+        assert_eq!(tabs_shown(flat, false, false), [0, 1, 3, 4, 5]);
+        assert_eq!(tabs_shown(flat, false, true), [0, 1, 3, 4, 5, HAPTICS_TAB]);
     }
 
     #[test]

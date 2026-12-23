@@ -2286,6 +2286,7 @@ impl Renderer {
         let glow_eyes =
             glow.then(|| [false, true].map(|tp10| self.glow.eye_pipeline(tp10, self.anti_shimmer)));
         let want_focus = video.settings.comfort_focus
+            && !video.settings.in_2d
             && video.format.can_comfort_focus()
             && self.slots[slot_idx].has_video;
         // Where comfort focus measures this frame, if it does.

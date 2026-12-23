@@ -283,6 +283,9 @@ pub struct App {
     ime: Option<crate::ime::Ime>,
     /// One that couldn't start: its keyboard is the English one from then on.
     ime_failed: Option<crate::ime::Method>,
+    clipboard: crate::clipboard::Clipboard,
+    /// The panel and the text field the last paste goes into.
+    pasting: Option<(usize, egui::Id)>,
     mouse: crate::mouse::MousePointer,
     km_controls: crate::mouse::KmControls,
     /// What the panels last heard of Settings › Controls › Hands-free
@@ -540,6 +543,8 @@ impl App {
             injected_km: Vec::new(),
             ime: None,
             ime_failed: None,
+            clipboard: Default::default(),
+            pasting: None,
             mouse: crate::mouse::MousePointer::default(),
             km_controls: crate::mouse::KmControls::default(),
             hands_free_ui: false,

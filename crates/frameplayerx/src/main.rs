@@ -14,6 +14,7 @@ mod audio_outputs;
 mod audio_track;
 mod battery;
 mod bindings;
+mod clipboard;
 mod clock;
 mod controls;
 mod crash;

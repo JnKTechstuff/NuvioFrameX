@@ -407,6 +407,8 @@ adjust-depth = Profondeur
 adjust-depth-desc = Écart entre les yeux ; plus bas si les images fusionnent mal.
 adjust-vertical-align = Alignement vertical
 adjust-rotation-align = Alignement en rotation
+adjust-in-2d = Afficher en 2D
+adjust-in-2d-desc = Les deux yeux voient la même image.
 adjust-swap-eyes = Inverser les yeux
 adjust-swap-eyes-desc = Pour les fichiers où gauche et droite sont inversés.
 adjust-interlaced = Entrelacé
@@ -1257,6 +1259,8 @@ remote-not-sent = Non envoyé : { $error }
 remote-position = { $position } sur { $duration }
 keyboard-space = espace
 # A button under a text field, while a Bluetooth or USB keyboard is connected: brings up the on-screen keyboard.
+keyboard-paste = Coller
+keyboard-nothing-to-paste = Aucun texte copié à coller
 keyboard-show = Afficher le clavier
 keyboard-failed = Ce clavier n’a pas pu démarrer, il est donc en anglais
 

@@ -400,6 +400,8 @@ adjust-depth = 深度
 adjust-depth-desc = 兩眼影像的間距；如果難以融合成單一影像，請調低。
 adjust-vertical-align = 垂直對齊
 adjust-rotation-align = 旋轉對齊
+adjust-in-2d = 以 2D 顯示
+adjust-in-2d-desc = 雙眼看到相同的畫面。
 adjust-swap-eyes = 左右眼對調
 adjust-swap-eyes-desc = 用於左右顛倒的檔案。
 adjust-interlaced = 交錯式
@@ -1187,6 +1189,8 @@ remote-command-failed = 命令失敗：{ $error }
 remote-not-sent = 未傳送：{ $error }
 remote-position = { $position }/{ $duration }
 keyboard-space = 空白鍵
+keyboard-paste = 貼上
+keyboard-nothing-to-paste = 沒有可貼上的文字
 keyboard-show = 顯示鍵盤
 keyboard-failed = 該鍵盤無法啟動，因此使用英文鍵盤
 

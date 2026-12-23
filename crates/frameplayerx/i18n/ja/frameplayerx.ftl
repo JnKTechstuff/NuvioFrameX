@@ -401,6 +401,8 @@ adjust-depth = 奥行き
 adjust-depth-desc = 左右の目の間隔。像が重なりにくいときは下げてください。
 adjust-vertical-align = 上下の位置合わせ
 adjust-rotation-align = 回転の位置合わせ
+adjust-in-2d = 2D で表示
+adjust-in-2d-desc = 両目に同じ映像が見えます。
 adjust-swap-eyes = 左右を入れ替え
 adjust-swap-eyes-desc = 左右が逆になったファイル向け。
 adjust-interlaced = インターレース
@@ -1191,6 +1193,8 @@ remote-not-sent = 送信されませんでした：{ $error }
 remote-position = { $position } / { $duration }
 keyboard-space = スペース
 # A button under a text field, while a Bluetooth or USB keyboard is connected: brings up the on-screen keyboard.
+keyboard-paste = 貼り付け
+keyboard-nothing-to-paste = 貼り付けるテキストがありません
 keyboard-show = キーボードを表示
 keyboard-failed = このキーボードを起動できなかったため、英語になっています
 

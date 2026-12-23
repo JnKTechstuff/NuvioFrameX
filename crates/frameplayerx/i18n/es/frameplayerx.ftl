@@ -409,6 +409,8 @@ adjust-depth = Profundidad
 adjust-depth-desc = Separación de los ojos; más baja si cuesta fusionar las imágenes.
 adjust-vertical-align = Alineación vertical
 adjust-rotation-align = Alineación de giro
+adjust-in-2d = Ver en 2D
+adjust-in-2d-desc = Los dos ojos ven la misma imagen.
 adjust-swap-eyes = Intercambiar ojos
 adjust-swap-eyes-desc = Para archivos con izquierda y derecha invertidas.
 adjust-interlaced = Entrelazado
@@ -1273,6 +1275,8 @@ remote-not-sent = No enviado: { $error }
 remote-position = { $position } de { $duration }
 keyboard-space = espacio
 # A button under a text field, while a Bluetooth or USB keyboard is connected: brings up the on-screen keyboard.
+keyboard-paste = Pegar
+keyboard-nothing-to-paste = No hay texto copiado que pegar
 keyboard-show = Mostrar teclado
 keyboard-failed = Ese teclado no se ha podido iniciar, así que está en inglés
 source-kind-plex-desc = Plex Media Server
