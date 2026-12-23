@@ -161,7 +161,7 @@ impl Grid {
         on
     }
 
-    /// The chips of the filters that are on.
+    /// The names of the filters that are on.
     fn labels(&self) -> Vec<String> {
         self.on()
             .into_iter()
@@ -177,7 +177,7 @@ impl Grid {
             .collect()
     }
 
-    /// Takes off the filter of chip `i` (see [`Grid::labels`]).
+    /// Takes off filter `i` of [`Grid::labels`].
     fn take_off(&mut self, i: usize) {
         let on = self.on().into_iter().nth(i);
         let q = &mut self.query;
@@ -1662,7 +1662,7 @@ fn grid_controls(
         if page::search_field(ui, &mut g.query.search, tr!("jf-search"), 220.0) {
             g.typed = Some(Instant::now());
         }
-        if page::filters_button(ui, g.on().len()).clicked() {
+        if page::filters_button(ui, &g.labels()).clicked() {
             g.filters_open = !g.filters_open;
         }
         ui.add_space(10.0);
@@ -1714,17 +1714,6 @@ fn grid_controls(
             &mut v.settings.list_view,
         );
     });
-    match page::active_filters(ui, &g.labels()) {
-        Some(page::FilterEdit::Remove(i)) => {
-            g.take_off(i);
-            changed = true;
-        }
-        Some(page::FilterEdit::Clear) => {
-            g.clear_filters();
-            changed = true;
-        }
-        None => {}
-    }
     ui.add_space(8.0);
     if let Some(t) = g.typed {
         if t.elapsed() >= SEARCH_DELAY {
@@ -1741,11 +1730,16 @@ fn grid_controls(
         }
         let mut open = true;
         let count = tr!("count-items", count = g.total);
-        let clear = page::filter_drawer(ui, &mut open, &count, |ui| changed |= drawer(ui, g, caps));
+        let edit = page::filter_drawer(ui, &mut open, &count, &g.labels(), |ui| {
+            changed |= drawer(ui, g, caps);
+            g.labels()
+        });
         g.filters_open = open;
-        if clear {
-            g.clear_filters();
-            changed = true;
+        changed |= edit.is_some();
+        match edit {
+            Some(page::FilterEdit::Remove(i)) => g.take_off(i),
+            Some(page::FilterEdit::Clear) => g.clear_filters(),
+            None => {}
         }
     }
     if changed {

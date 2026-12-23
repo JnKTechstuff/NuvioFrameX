@@ -146,11 +146,7 @@ impl FeedFilters {
         on
     }
 
-    pub fn count(&self) -> usize {
-        self.on().len()
-    }
-
-    /// The chips of the filters that are on.
+    /// The names of the filters that are on.
     fn labels(&self) -> Vec<String> {
         self.on()
             .into_iter()
@@ -166,7 +162,7 @@ impl FeedFilters {
             .collect()
     }
 
-    /// Takes off the filter of chip `i` (see [`FeedFilters::labels`]).
+    /// Takes off filter `i` of [`FeedFilters::labels`].
     fn take_off(&mut self, i: usize) {
         match self.on().into_iter().nth(i) {
             Some(On::Studio(s)) => {
@@ -744,17 +740,6 @@ pub fn page(
         }
         page::count_and_view(ui, &count, &mut v.settings.list_view);
     });
-    match page::active_filters(ui, &f.filters.labels()) {
-        Some(page::FilterEdit::Remove(i)) => {
-            f.filters.take_off(i);
-            changed = true;
-        }
-        Some(page::FilterEdit::Clear) => {
-            f.filters = FeedFilters::default();
-            changed = true;
-        }
-        None => {}
-    }
     ui.add_space(10.0);
     page::status(ui, f.loading && f.order.is_empty(), f.error.as_deref());
 
@@ -767,13 +752,16 @@ pub fn page(
         let facets = f.facets();
         let mut open = true;
         let count = tr!("count-scenes", count = total);
-        let clear = page::filter_drawer(ui, &mut open, &count, |ui| {
+        let edit = page::filter_drawer(ui, &mut open, &count, &f.filters.labels(), |ui| {
             changed |= drawer(ui, f, &facets);
+            f.filters.labels()
         });
         f.filters_open = open;
-        if clear {
-            f.filters = FeedFilters::default();
-            changed = true;
+        changed |= edit.is_some();
+        match edit {
+            Some(page::FilterEdit::Remove(i)) => f.filters.take_off(i),
+            Some(page::FilterEdit::Clear) => f.filters = FeedFilters::default(),
+            None => {}
         }
     }
     if changed {
@@ -971,7 +959,7 @@ fn filters(ui: &mut egui::Ui, f: &mut FeedView, haptics: bool) -> bool {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         changed |= page::search_field(ui, &mut f.search, tr!("feed-search"), 300.0);
-        if page::filters_button(ui, f.filters.count()).clicked() {
+        if page::filters_button(ui, &f.filters.labels()).clicked() {
             f.filters_open = !f.filters_open;
         }
         ui.add_space(10.0);
@@ -1507,7 +1495,7 @@ mod tests {
         f.filters.rating = Some(20);
         assert_eq!(titles(&f), ["Scene 5"], "rated 2.5; Scene 3 1.5");
         f.filters.rating = Some(30);
-        // Each on as a chip, taken off one by one.
+        // Each on by its name, taken off one by one.
         assert_eq!(
             f.filters.labels(),
             [
@@ -1521,7 +1509,7 @@ mod tests {
         );
         f.filters.take_off(5);
         f.filters.take_off(1);
-        assert_eq!(f.filters.count(), 4);
+        assert_eq!(f.filters.labels().len(), 4);
         assert!(f.filters.people.is_empty() && f.filters.rating.is_none());
         // Each section counts within what the others keep: North's scenes of
         // 30 to 60 minutes. South has none there, and is left out.

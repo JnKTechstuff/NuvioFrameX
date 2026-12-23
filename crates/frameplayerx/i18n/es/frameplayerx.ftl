@@ -963,6 +963,7 @@ source-not-scene-feed = no es un feed de escenas
 sort-shuffle-again = Mezclar de nuevo
 filters-clear-all = Borrar todo
 filters = Filtros
+filters-none-on = Los filtros que elijas aparecen aquí
 filters-show-fewer = Ver menos
 common-loading = Cargando…
 folders-search = Buscar en esta carpeta

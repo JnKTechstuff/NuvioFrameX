@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "The filters you pick no longer take space from your videos. They are listed at the top of the Filters panel, where you can take them off one by one, and when you point at the Filters button.",
+  "de": "Die gewählten Filter nehmen Ihren Videos keinen Platz mehr weg. Sie stehen oben im Filterbereich, wo Sie sie einzeln entfernen können, und erscheinen, wenn Sie auf die Schaltfläche „Filter“ zeigen.",
+  "es": "Los filtros que eliges ya no quitan espacio a tus vídeos. Aparecen en la parte superior del panel Filtros, donde puedes quitarlos uno a uno, y al apuntar al botón Filtros.",
+  "fr": "Les filtres choisis ne prennent plus de place à vos vidéos. Ils sont listés en haut du panneau Filtres, où vous pouvez les retirer un par un, et lorsque vous pointez le bouton Filtres.",
+  "pl": "Wybrane filtry nie zabierają już miejsca filmom. Są wymienione na górze panelu Filtry, gdzie możesz je usuwać pojedynczo, oraz po wskazaniu przycisku Filtry.",
+  "ja": "選んだフィルターが動画の表示スペースを狭めなくなりました。フィルターパネルの上部に一覧表示され、1つずつ外せます。フィルターボタンを指しても確認できます。",
+  "zh-CN": "所选的筛选条件不再占用视频的显示空间。它们列在筛选面板顶部，可以逐个取消；指向“筛选”按钮时也会显示。",
+  "zh-TW": "所選的篩選條件不再占用影片的顯示空間。它們列在篩選面板頂端，可以逐一取消；指向「篩選」按鈕時也會顯示。"
+}

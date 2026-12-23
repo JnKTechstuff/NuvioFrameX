@@ -909,6 +909,7 @@ source-not-scene-feed = シーンのフィードではありません
 sort-shuffle-again = もう一度シャッフル
 filters-clear-all = すべてクリア
 filters = フィルター
+filters-none-on = 選んだフィルターはここに表示されます
 filters-show-fewer = 少なく表示
 common-loading = 読み込み中…
 folders-search = このフォルダーを検索

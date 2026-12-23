@@ -971,6 +971,7 @@ source-not-scene-feed = to nie jest kanał ze scenami
 sort-shuffle-again = Losuj ponownie
 filters-clear-all = Wyczyść wszystkie
 filters = Filtry
+filters-none-on = Tu pojawią się wybrane filtry
 filters-show-fewer = Pokaż mniej
 common-loading = Wczytywanie…
 folders-search = Przeszukaj ten folder

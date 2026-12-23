@@ -952,6 +952,7 @@ source-not-scene-feed = pas un flux de scènes
 sort-shuffle-again = Remélanger
 filters-clear-all = Tout effacer
 filters = Filtres
+filters-none-on = Les filtres choisis s’affichent ici
 filters-show-fewer = Moins
 common-loading = Chargement…
 folders-search = Chercher dans ce dossier

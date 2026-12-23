@@ -417,14 +417,15 @@ pub const DRAWER_MARGIN: f32 = 64.0;
 /// Corners of the browse panel's body (see [`widgets::panel_slab`]).
 const PANEL_RADIUS: u8 = 28;
 
-/// The Filters button, lit and counting the filters that are on.
-pub fn filters_button(ui: &mut egui::Ui, on: usize) -> egui::Response {
-    let label = if on == 0 {
-        tr!("filters").to_string()
-    } else {
-        format!("{}  {on}", tr!("filters"))
-    };
-    widgets::chip_icon(ui, Some(icons::SLIDERS_HORIZONTAL), &label, on > 0)
+/// The Filters button, lit and counting the filters that are `on`, which its
+/// tip lists.
+pub fn filters_button(ui: &mut egui::Ui, on: &[String]) -> egui::Response {
+    let icon = Some(icons::SLIDERS_HORIZONTAL);
+    if on.is_empty() {
+        return widgets::chip_icon(ui, icon, tr!("filters"), false);
+    }
+    let label = format!("{}  {}", tr!("filters"), on.len());
+    widgets::chip_icon(ui, icon, &label, true).tip(&on.join("\n"))
 }
 
 /// What a press on the filters that are on asks for.
@@ -435,47 +436,139 @@ pub enum FilterEdit {
     Clear,
 }
 
-/// The filters that are on, a chip each under the sorts (pressing one takes
-/// it off), and Clear all; nothing while none is.
-pub fn active_filters(ui: &mut egui::Ui, labels: &[String]) -> Option<FilterEdit> {
-    if labels.is_empty() {
-        return None;
-    }
-    let mut edit = None;
-    ui.add_space(4.0);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = Vec2::splat(8.0);
-        for (i, label) in labels.iter().enumerate() {
-            if widgets::chip(ui, &format!("{label}  {}", icons::X), true).clicked() {
-                edit = Some(FilterEdit::Remove(i));
+/// A line of the filters that are on, and the gap between two chips of them.
+const ON_LINE: f32 = 40.0;
+const ON_GAP: f32 = 8.0;
+
+/// How the filters that are on wrap: the places in `widths` each line holds,
+/// `room` wide.
+fn on_lines(widths: &[f32], room: f32) -> Vec<std::ops::Range<usize>> {
+    let mut lines: Vec<std::ops::Range<usize>> = Vec::new();
+    let mut x = 0.0;
+    for (i, w) in widths.iter().enumerate() {
+        match lines.last_mut() {
+            Some(line) if x + ON_GAP + w <= room => {
+                line.end = i + 1;
+                x += ON_GAP + w;
+            }
+            _ => {
+                lines.push(i..i + 1);
+                x = *w;
             }
         }
-        if widgets::button_sized(
-            ui,
-            None,
-            tr!("filters-clear-all"),
-            widgets::Kind::Ghost,
-            40.0,
-        )
-        .clicked()
-        {
-            edit = Some(FilterEdit::Clear);
-        }
-    });
-    edit
+    }
+    lines
 }
 
-/// The filters drawer ([`drawer`]): `count` says how many the filters keep,
-/// `add` draws its sections ([`filter_section`]). True when Clear all was
-/// pressed.
+/// The height of that many lines; with no filter on, a line says where they
+/// will be.
+fn on_height(lines: usize) -> f32 {
+    let lines = lines.max(1) as f32;
+    lines * ON_LINE + (lines - 1.0) * ON_GAP
+}
+
+/// The filters that are on go from `height` to the `needed` one in a list
+/// scrolled to `offset`: their height and the offset that leave what is under
+/// them where it is. Near the top there may be too little to scroll back, and
+/// they keep some of their height until there is.
+fn hold_still(height: f32, needed: f32, offset: f32) -> (f32, f32) {
+    let less = (height - needed).min(offset);
+    (height - less, offset - less)
+}
+
+/// The filters that are on as chips, each cut to `room`.
+struct OnChips {
+    labels: Vec<String>,
+    lines: Vec<std::ops::Range<usize>>,
+}
+
+impl OnChips {
+    fn new(ui: &egui::Ui, on: &[String], room: f32) -> Self {
+        let chip = |name: &str| format!("{name}  {}", icons::X);
+        let labels: Vec<String> = on
+            .iter()
+            .map(|name| {
+                let (mut kept, mut label) = (name.clone(), chip(name));
+                while widgets::chip_width(ui, &label) > room && kept.pop().is_some() {
+                    label = chip(&format!("{kept}…"));
+                }
+                label
+            })
+            .collect();
+        let widths: Vec<f32> = labels.iter().map(|l| widgets::chip_width(ui, l)).collect();
+        let lines = on_lines(&widths, room);
+        Self { labels, lines }
+    }
+
+    fn height(&self) -> f32 {
+        on_height(self.lines.len())
+    }
+
+    /// Draws them at the top of a space `height` tall; the place of the one
+    /// pressed.
+    fn show(&self, ui: &mut egui::Ui, height: f32) -> Option<usize> {
+        let size = Vec2::new(ui.available_width(), height);
+        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+        let line = egui::Rect::from_min_size(rect.min, Vec2::new(size.x, ON_LINE));
+        if self.lines.is_empty() {
+            ui.painter().text(
+                line.left_center(),
+                Align2::LEFT_CENTER,
+                tr!("filters-none-on"),
+                theme::font(Weight::Medium, 16.0),
+                theme::TEXT_3,
+            );
+        }
+        let mut pressed = None;
+        for (n, places) in self.lines.iter().enumerate() {
+            let down = Vec2::new(0.0, n as f32 * (ON_LINE + ON_GAP));
+            let mut ui = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt(("filters-on", n))
+                    .max_rect(line.translate(down))
+                    .layout(Layout::left_to_right(Align::Min)),
+            );
+            ui.spacing_mut().item_spacing.x = ON_GAP;
+            for i in places.clone() {
+                if widgets::chip(&mut ui, &self.labels[i], true).clicked() {
+                    pressed = Some(i);
+                }
+            }
+        }
+        pressed
+    }
+}
+
+/// The height the filters that are on had in the drawer's last pass.
+#[derive(Clone, Copy)]
+struct OnHeight {
+    pass: u64,
+    height: f32,
+}
+
+/// The filters drawer ([`drawer`]), which opens at its top: `count` says how
+/// many the filters keep, `on` are the filters that are on, listed first (a
+/// press takes one off), and `add` draws the sections ([`filter_section`])
+/// under them and returns the filters on after it. A choice pressed there
+/// stays under the pointer when that list grows or shrinks.
 pub fn filter_drawer(
     ui: &egui::Ui,
     open: &mut bool,
     count: &str,
-    add: impl FnOnce(&mut egui::Ui),
-) -> bool {
-    let mut clear = false;
-    drawer(
+    on: &[String],
+    add: impl FnOnce(&mut egui::Ui) -> Vec<String>,
+) -> Option<FilterEdit> {
+    let ctx = ui.ctx();
+    let key = egui::Id::new("filters-on");
+    let pass = ctx.cumulative_pass_nr();
+    let last = ctx
+        .data(|d| d.get_temp::<OnHeight>(key))
+        .filter(|l| l.pass + 1 == pass);
+    let room = FILTERS_WIDTH - DRAWER_MARGIN;
+    let chips = OnChips::new(ui, on, room);
+    let height = last.map_or(0.0, |l| l.height).max(chips.height());
+    let (mut clear, mut remove) = (false, None);
+    let mut out = drawer(
         ui,
         "filters",
         FILTERS_WIDTH,
@@ -494,27 +587,55 @@ pub fn filter_drawer(
                 clear = true;
             }
         },
-        add,
+        last.is_none(),
+        |ui| {
+            // Few sections still scroll past every line but the first, or
+            // they couldn't be held still.
+            ui.set_min_height(ui.available_height() + height - ON_LINE);
+            ui.add_space(4.0);
+            remove = chips.show(ui, height);
+            add(ui)
+        },
         count,
     );
-    clear
+    let edit = if clear {
+        Some(FilterEdit::Clear)
+    } else {
+        remove.map(FilterEdit::Remove)
+    };
+    // Taking one off there, the chips stay under the pointer instead.
+    let height = if edit.is_some() {
+        0.0
+    } else {
+        let needed = OnChips::new(ui, &out.inner, room).height();
+        let (height, offset) = hold_still(height, needed, out.state.offset.y);
+        if offset != out.state.offset.y {
+            out.state.offset.y = offset;
+            out.state.store(ctx, out.id);
+            ctx.request_repaint();
+        }
+        height
+    };
+    ctx.data_mut(|d| d.insert_temp(key, OnHeight { pass, height }));
+    edit
 }
 
 /// A drawer `width` wide over the right of the browse panel, with the page
 /// dimmed beside it; a press there, ✕ or Done closes it. Its `title` has
-/// `actions` beside ✕, `add` draws what scrolls under it, and `note` sits
-/// beside Done at its foot.
+/// `actions` beside ✕, `add` draws what scrolls under it (from its top when
+/// `top`), and `note` sits beside Done at its foot.
 #[allow(clippy::too_many_arguments)]
-pub fn drawer(
+pub fn drawer<R>(
     ui: &egui::Ui,
     id: &str,
     width: f32,
     open: &mut bool,
     title: &str,
     actions: impl FnOnce(&mut egui::Ui),
-    add: impl FnOnce(&mut egui::Ui),
+    top: bool,
+    add: impl FnOnce(&mut egui::Ui) -> R,
     note: &str,
-) {
+) -> egui::scroll_area::ScrollAreaOutput<R> {
     let ctx = ui.ctx().clone();
     let body = ctx.screen_rect() - widgets::SHADOW_ROOM;
     let page = egui::Rect::from_min_max(egui::pos2(body.left(), body.top() + NAV_HEIGHT), body.max);
@@ -596,15 +717,19 @@ pub fn drawer(
                     actions(ui);
                 });
             });
-            egui::ScrollArea::vertical()
+            let mut area = egui::ScrollArea::vertical()
                 .id_salt(id)
                 .max_height(sections.height())
-                .auto_shrink([false, false])
-                .show_list(&mut part(sections), |ui| {
-                    ui.set_width(ui.available_width());
-                    add(ui);
-                    ui.add_space(12.0);
-                });
+                .auto_shrink([false, false]);
+            if top {
+                area = area.vertical_scroll_offset(0.0);
+            }
+            let out = area.show_list(&mut part(sections), |ui| {
+                ui.set_width(ui.available_width());
+                let r = add(ui);
+                ui.add_space(12.0);
+                r
+            });
             part(footer).horizontal(|ui| {
                 ui.set_height(footer.height());
                 ui.label(
@@ -626,7 +751,9 @@ pub fn drawer(
                     }
                 });
             });
-        });
+            out
+        })
+        .inner
 }
 
 /// A section of the filters drawer: its title over its choices, which wrap.
@@ -1539,6 +1666,34 @@ pub fn prose(ui: &mut egui::Ui, text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn filters_that_are_on_wrap_in_the_drawer() {
+        assert!(on_lines(&[], 400.0).is_empty());
+        assert_eq!(on_lines(&[100.0, 292.0, 40.0], 400.0), [0..2, 2..3]);
+        assert_eq!(on_lines(&[100.0, 293.0, 90.0], 400.0), [0..1, 1..3]);
+        assert_eq!(on_height(0), on_height(1), "the first moves nothing");
+        assert_eq!(on_height(3), 136.0);
+    }
+
+    #[test]
+    fn a_choice_stays_put_as_the_filters_over_it_change() {
+        // Where what is under them shows is their height less the offset.
+        for (height, needed, offset) in [
+            (40.0, 88.0, 0.0),
+            (40.0, 88.0, 300.0),
+            (88.0, 40.0, 300.0),
+            (88.0, 40.0, 20.0),
+            (88.0, 40.0, 0.0),
+        ] {
+            let (h, o) = hold_still(height, needed, offset);
+            assert_eq!(h - o, height - offset);
+            assert!(h >= needed && o >= 0.0);
+        }
+        // Room kept near the top goes once there is enough to scroll back.
+        assert_eq!(hold_still(88.0, 40.0, 0.0), (88.0, 0.0));
+        assert_eq!(hold_still(88.0, 40.0, 60.0), (40.0, 12.0));
+    }
 
     #[test]
     fn each_page_keeps_how_far_down_it_is() {

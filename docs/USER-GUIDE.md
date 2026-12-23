@@ -648,13 +648,14 @@ and brought up to date each time it opens; library search finds those
 tags too. In a folder, the ⋯ on a video's row offers the same.
 
 **Filters** opens a drawer on the right: what you pick there applies at
-once, any of the choices in a section and all of the sections together,
-and each shows as a chip under the sorts; press a chip to take it off, or
-*Clear all*. A long section (people, tags, studios, genres) has a box to
-find one and shows a few, with **Show all** for the rest. **Shuffle** puts
-a list in a new random order each time you pick it or press **Shuffle
-again**; opening a video's page and coming back keeps the order. Grids
-load more as you scroll to their end.
+once, any of the choices in a section and all of the sections together. The
+filters that are on are listed at its top; press one to take it off, or
+*Clear all*. They take no room from the videos: the **Filters** button counts
+them, and lists them when you point at it. A long section (people, tags,
+studios, genres) has a box to find one and shows a few, with **Show all** for
+the rest. **Shuffle** puts a list in a new random order each time you pick it
+or press **Shuffle again**; opening a video's page and coming back keeps the
+order. Grids load more as you scroll to their end.
 
 ### Watch history
 
