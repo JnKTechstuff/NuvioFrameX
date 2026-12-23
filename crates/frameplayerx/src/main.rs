@@ -512,7 +512,7 @@ fn run_xr(args: &Args) -> Result<(), Error> {
     let mut gpu_ms = perf::GpuWindow::default();
     let mut last_frame_ms = None;
     let mut timing_since = Instant::now();
-    // The refresh rate, resolution and foveation in use.
+    // The display settings in use.
     let mut display: Option<fp_core::display::Display> = None;
     // Each frame's gaze angle from where the head faces, when eye tracking
     // gave one, and how many of those it tracked and were set aside.
@@ -672,6 +672,7 @@ fn run_xr(args: &Args) -> Result<(), Error> {
                 log::warn!("eye pictures {} across: {e}", want.eye_resolution);
             }
             renderer.set_foveation(want.foveation);
+            renderer.set_anti_shimmer(want.anti_shimmer);
             display = Some(want);
         }
         if timing_since.elapsed() > Duration::from_secs(10) && !frame_ms.is_empty() {

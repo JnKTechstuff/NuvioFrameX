@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "New: Anti-shimmer, in Settings › General › Display, makes fine detail and small text on a flat screen, such as a 4K film's credits, sparkle less as you move your head. It's off to begin with, as it makes the picture a little softer.",
+  "de": "Neu: „Flimmerreduzierung“ unter Einstellungen › Allgemein › Anzeige lässt feine Details und kleinen Text auf einer flachen Leinwand, etwa den Abspann eines 4K-Films, weniger flimmern, wenn Sie den Kopf bewegen. Sie ist anfangs aus, da das Bild damit etwas weicher wird.",
+  "es": "Novedad: Reducción de parpadeo, en Ajustes › General › Pantalla, hace que los detalles finos y el texto pequeño en una pantalla plana, como los créditos de una película en 4K, parpadeen menos al mover la cabeza. Al principio está desactivada, ya que la imagen queda algo más suave.",
+  "fr": "Nouveau : Anti-scintillement, dans Paramètres › Général › Affichage, fait moins scintiller les détails fins et les petits textes sur un écran plat, comme le générique d’un film 4K, quand vous bougez la tête. Il est désactivé au départ, car l’image devient un peu plus douce.",
+  "pl": "Nowość: Redukcja migotania w Ustawienia › Ogólne › Wyświetlacz sprawia, że drobne szczegóły i mały tekst na płaskim ekranie, na przykład napisy końcowe filmu 4K, migoczą mniej, gdy poruszasz głową. Na początku jest wyłączona, bo obraz staje się z nią nieco mniej ostry.",
+  "ja": "新機能：「設定」›「一般」›「ディスプレイ」の「ちらつき低減」をオンにすると、4K映画のエンドロールなど、平面スクリーンの細かい部分や小さな文字が、頭を動かしたときにちらつきにくくなります。映像が少し柔らかくなるため、最初はオフになっています。",
+  "zh-CN": "新功能：“设置”›“常规”›“显示”中的“抗闪烁”可减少平面屏幕上的精细画面和小字（例如 4K 电影的片尾字幕）在转动头部时的闪烁。由于画面会稍微柔和一些，默认关闭。",
+  "zh-TW": "新功能：「設定 › 一般 › 顯示」中的「抗閃爍」可減少平面螢幕上的精細畫面和小字（例如 4K 電影的片尾字幕）在轉動頭部時的閃爍。由於畫面會稍微柔和一些，預設為關閉。"
+}

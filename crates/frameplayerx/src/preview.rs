@@ -21,6 +21,7 @@
 //! | `km-devices [NAMES]` | list connected keyboard/mouse names in Settings › Controls |
 //! | `look-at PANEL X Y` | turn the head to a panel's fractional X, Y: with hands-free navigation, its dot goes there |
 //! | `foveation off/low/high` | set Settings › General › Display › Foveated rendering |
+//! | `anti-shimmer on/off` | set Settings › General › Display › Anti-shimmer |
 //! | `environment classic/luxe/den/park/dark` | set the global flat-video background |
 //! | `video-environment classic/luxe/den/park/dark/global` | set the open video's background |
 //! | `format-flat` | play the open video on a flat screen, keeping its stereo layout |
@@ -225,6 +226,8 @@ impl Sim {
             .set_gaze(self.gaze.map(|g| self.head * g * Vec3::NEG_Z));
         self.renderer
             .set_foveation(self.app.settings.display.foveation);
+        self.renderer
+            .set_anti_shimmer(self.app.settings.display.anti_shimmer);
         let targets = self.eyes.targets();
         let can_reuse = self
             .renderer
@@ -762,6 +765,9 @@ impl Sim {
                     Some("high") => Foveation::High,
                     _ => return Err("foveation needs off, low or high".into()),
                 };
+            }
+            Some("anti-shimmer") => {
+                self.app.settings.display.anti_shimmer = parts.get(1) != Some(&"off");
             }
             Some("keyboard") => {
                 let language = parts.get(1).copied().unwrap_or("en");

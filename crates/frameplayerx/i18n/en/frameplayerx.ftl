@@ -85,6 +85,8 @@ foveation-off = Off
 foveation-low = Low
 # Short: a chip.
 foveation-high = High
+settings-anti-shimmer = Anti-shimmer
+settings-anti-shimmer-desc = Fine detail and small text on a flat screen sparkle less as you move your head. A little softer, with more GPU work.
 settings-thumbnails = Thumbnails
 settings-make-thumbnails = Make thumbnails
 settings-make-thumbnails-desc = For videos whose server has no picture: a frame of the video, made on the headset while nothing plays.

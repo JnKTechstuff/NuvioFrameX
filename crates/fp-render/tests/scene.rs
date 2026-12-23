@@ -607,6 +607,10 @@ fn eye_pictures_are_shown_again_only_while_nothing_in_them_changes() {
     }
     // What was drawn last is what shows.
     assert!(is_red(centre(&e.read(&r, 0).unwrap())));
+    for on in [true, false] {
+        r.set_anti_shimmer(on);
+        assert!(!step(&mut r, &e, &red, &p, 1.61, &[]), "anti-shimmer: {on}");
+    }
 
     // A quad drawn into the eyes, the way the subtitle strip is: drawn
     // again only when it changes.
@@ -764,6 +768,18 @@ fn screen_glow_takes_each_edges_colour_and_leaves_the_picture_alone() {
 
     r.set_screen_glow(None);
     assert_eq!(render(&mut r, &mut e, Some(&f), &p, &[]), off);
+
+    r.set_anti_shimmer(true);
+    let off = render(&mut r, &mut e, Some(&f), &p, &[]);
+    r.set_screen_glow(Some(FULL_GLOW));
+    for _ in 0..3 {
+        render(&mut r, &mut e, Some(&f), &p, &[]);
+    }
+    let on = render(&mut r, &mut e, Some(&f), &p, &[]);
+    assert_ne!(px(&on[0], left, y), [0; 3], "glow with anti-shimmer");
+    for x in [SIZE / 4, SIZE / 2, 3 * SIZE / 4] {
+        assert_eq!(px(&on[0], x, y), px(&off[0], x, y), "picture at {x}");
+    }
     e.destroy(&r);
 }
 
@@ -906,8 +922,9 @@ fn cinema_lights_and_stereo_video_render_behind_panel_quads() {
 
     // Use both settings so devices with fragment shading rate can run the same
     // check with the rate attachment enabled as well as without it.
-    for foveation in [Foveation::Off, Foveation::High] {
+    for (foveation, anti_shimmer) in [(Foveation::Off, false), (Foveation::High, true)] {
         r.set_foveation(foveation);
+        r.set_anti_shimmer(anti_shimmer);
         let room = |lights, lights_down| CinemaParams {
             room: cinema,
             pose,
@@ -1414,6 +1431,140 @@ fn saturated_bt2020_colours_are_compressed_into_the_screens_gamut() {
         // Clipping each channel would have left one or two at zero.
         assert!(got.iter().all(|&ch| ch > 0), "{name} clipped: {got:?}");
         render(&mut r, &mut e, None, &p, &[]);
+    }
+    e.destroy(&r);
+}
+
+/// A flat screen 6 m wide, 4 m ahead at eye height, on black: 96 pixels.
+fn flat_ahead(stereo: StereoLayout, settings: ViewSettings) -> VideoParams {
+    VideoParams {
+        screen_pose: Mat4::from_translation(Vec3::new(0.0, 1.6, -4.0)),
+        background: [0.0, 0.0, 0.0, 1.0],
+        ..params(Projection::Flat, stereo, settings)
+    }
+}
+
+/// The left eye's picture of `f`, its head turned `yaw` degrees.
+fn turned(
+    r: &mut Renderer,
+    e: &mut OffscreenEyes,
+    f: &Arc<fp_media::VideoFrame>,
+    p: &VideoParams,
+    yaw: f32,
+) -> Vec<u8> {
+    let head = Quat::from_rotation_y(yaw.to_radians());
+    let views = [-0.032, 0.032].map(|x| EyeView {
+        view: view(Vec3::new(x, 1.6, 0.0), head),
+        proj: projection(Fov::symmetric(90.0), 0.05, 100.0),
+    });
+    r.begin_frame().unwrap();
+    r.set_video(Some(f)).unwrap();
+    r.draw(&e.targets(), &views, p, &[]).unwrap();
+    r.end_frame().unwrap();
+    e.read(r, 0).unwrap()
+}
+
+#[test]
+fn anti_shimmer_holds_fine_detail_on_a_shrunk_flat_picture_still() {
+    let Some((mut r, mut e)) = setup() else {
+        return;
+    };
+    // White lines one video pixel wide, about four of them to an eye pixel.
+    let f = frame(384, 216, |u, _| {
+        if ((u * 384.0) as u32).is_multiple_of(16) {
+            [255; 3]
+        } else {
+            [0; 3]
+        }
+    });
+    // How much of the middle row's light comes and goes as the head turns by
+    // less than a pixel.
+    let mut flicker = |anti_shimmer, sharpen| {
+        r.set_anti_shimmer(anti_shimmer);
+        let settings = ViewSettings {
+            sharpen,
+            ..Default::default()
+        };
+        let p = flat_ahead(StereoLayout::Mono, settings);
+        let lit: Vec<u32> = (0..8)
+            .map(|i| {
+                let img = turned(&mut r, &mut e, &f, &p, i as f32 * 0.1);
+                (0..SIZE).map(|x| px(&img, x, SIZE / 2)[1] as u32).sum()
+            })
+            .collect();
+        let (low, high) = (*lit.iter().min().unwrap(), *lit.iter().max().unwrap());
+        (high - low) as f32 / high as f32
+    };
+    let off = flicker(false, 0.0);
+    let (plain, sharpened) = (flicker(true, 0.0), flicker(true, 1.0));
+    assert!(off > 0.4, "{off}");
+    assert!(plain < 0.2, "{plain}");
+    assert!(sharpened < 0.25, "{sharpened}");
+    e.destroy(&r);
+}
+
+#[test]
+fn a_shrunk_picture_never_mixes_in_the_other_eyes() {
+    let Some((mut r, mut e)) = setup() else {
+        return;
+    };
+    let f = frame(1024, 288, |u, _| {
+        if u < 0.5 {
+            [230, 20, 20]
+        } else {
+            [20, 20, 230]
+        }
+    });
+    let p = flat_ahead(StereoLayout::SideBySide, ViewSettings::default());
+    r.set_anti_shimmer(true);
+    let [l, right] = render(&mut r, &mut e, Some(&f), &p, &[]);
+    assert!(is_red(centre(&l)) && is_blue(centre(&right)));
+    for x in 0..SIZE {
+        let (a, b) = (px(&l, x, SIZE / 2), px(&right, x, SIZE / 2));
+        assert!(a[2] < 60, "left eye at {x}: {a:?}");
+        assert!(b[0] < 60, "right eye at {x}: {b:?}");
+    }
+    e.destroy(&r);
+}
+
+#[test]
+fn a_dark_gradient_shows_no_bands() {
+    let Some((mut r, mut e)) = setup() else {
+        return;
+    };
+    let p = flat_ahead(StereoLayout::Mono, ViewSettings::default());
+    // One code brighter from the middle on: a gradient over the 12 pixels
+    // between the middles of two of the video's.
+    let rgba: Vec<u8> = (0..32)
+        .flat_map(|i| {
+            if i % 8 < 4 {
+                [20, 20, 20, 255]
+            } else {
+                [21, 21, 21, 255]
+            }
+        })
+        .collect();
+    let f = fp_media::VideoFrame::from_rgba_as(8, 4, &rgba, PixelLayout::P010, true);
+    let f = Arc::new(f.expect("frame"));
+    let [l, _] = render(&mut r, &mut e, Some(&f), &p, &[]);
+    let column = |x: u32| {
+        let rows = SIZE / 2 - 20..SIZE / 2 + 20;
+        rows.map(|y| px(&l, x, y)[1] as f32).sum::<f32>() / 40.0
+    };
+    let (dark, light) = (column(SIZE / 2 - 14), column(SIZE / 2 + 14));
+    assert!(light - dark > 0.5, "{dark} to {light}");
+    // Each column averages to its place between them, where a band would sit
+    // at one end or the other.
+    for i in 0..12 {
+        let got = column(SIZE / 2 - 6 + i);
+        let want = dark + (light - dark) * (i as f32 + 0.5) / 12.0;
+        assert!((got - want).abs() < 0.25, "column {i}: {got}, not {want}");
+    }
+    // Black stays black.
+    let black = frame(8, 4, |_, _| [0; 3]);
+    let [l, _] = render(&mut r, &mut e, Some(&black), &p, &[]);
+    for x in SIZE / 4..3 * SIZE / 4 {
+        assert_eq!(px(&l, x, SIZE / 2), [0; 3], "at {x}");
     }
     e.destroy(&r);
 }
