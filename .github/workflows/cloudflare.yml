@@ -9,6 +9,7 @@ on:
       - 'assets/*.svg'
       - 'crates/frameplayerx/assets/fonts/Inter-*'
       - 'tools/crash-relay/**'
+      - 'tools/frame-desktop-install/install.sh'
       - '.github/workflows/cloudflare.yml'
   workflow_dispatch:
 

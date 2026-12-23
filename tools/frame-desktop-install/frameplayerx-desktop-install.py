@@ -5,7 +5,7 @@ and adds it to the Steam library. No Developer Mode, PC or SSH needed.
 Runs on the headset as the normal user, with the Python 3 that SteamOS ships
 (standard library only). Install-FramePlayerX.desktop downloads it from the
 latest release and runs it in a terminal, Uninstall-FramePlayerX.desktop
-the same with --remove; by hand:
+the same with --remove, install.sh the same with any options; by hand:
 
   python3 frameplayerx-desktop-install.py                     # latest stable release
   python3 frameplayerx-desktop-install.py --beta              # newest release, betas too

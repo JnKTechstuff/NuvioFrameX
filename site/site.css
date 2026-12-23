@@ -615,6 +615,7 @@ h3 {
 
 .install-main, .install-side {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
 }
 
@@ -692,6 +693,39 @@ h3 {
   overflow-x: auto;
   overflow-wrap: normal;
   white-space: pre;
+}
+
+.command {
+  margin-top: 1.25rem;
+  color: var(--text-2);
+}
+
+.command-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 0.6rem;
+}
+
+.command pre {
+  flex: 1 1 15rem;
+  min-width: 0;
+  margin: 0;
+}
+
+.command pre code {
+  display: block;
+  padding: 0.75rem 0.9rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.command .btn {
+  min-width: 6rem;
+}
+
+.command .btn[hidden] {
+  display: none;
 }
 
 .install-card .note {

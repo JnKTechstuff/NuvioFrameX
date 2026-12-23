@@ -28,7 +28,7 @@ cargo test --workspace                    # GPU tests use any Vulkan device (lav
 cargo clippy --workspace --all-targets   # lints are in [workspace.lints]
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 (cd tools/frame-desktop-install && python3 -m unittest)   # the Desktop Mode installer
-shellcheck packaging/*.sh tools/*.sh      # as CI does
+shellcheck packaging/*.sh tools/*.sh tools/frame-desktop-install/*.sh   # as CI does
 ```
 
 Under WSL, keep the Linux build off the Windows drive with
@@ -121,7 +121,7 @@ headset's Noto Sans CJK; for the preview, install it with
 | `site/` | The website at frameplayerx.org.uk (see [Project website](#project-website)), including the page the README's Frame Control button opens (see [Install buttons](#install-buttons)) |
 | `packaging/` | What goes in the release zip besides the binary: the launcher, a README and the licences |
 | `tools/` | Build, package, preview and test scripts |
-| `tools/frame-desktop-install/` | The Desktop Mode installer: a Python script, and the install and uninstall `.desktop` launchers that download and run it (see its [README](../tools/frame-desktop-install/README.md)) |
+| `tools/frame-desktop-install/` | The Desktop Mode installer: a Python script, and the install and uninstall `.desktop` launchers and the `install.sh` that download and run it (see its [README](../tools/frame-desktop-install/README.md)) |
 | `tools/crash-relay/` | Cloudflare Worker and build script for the [website](#project-website) and [crash relay](#crash-reports) |
 
 ## How it fits together
@@ -1082,7 +1082,8 @@ npx --yes wrangler@4.161.0 dev --config tools/crash-relay/wrangler.toml
 ```
 
 Run the build script again after editing `site/`, the user guide or the
-logo. It copies the public files, the logo and the app's Inter font into
+logo. It copies the public files, the logo, the app's Inter font and
+`tools/frame-desktop-install/install.sh` (`/install.sh`) into
 `dist/website/`, renders the guide and writes `sitemap.xml` with every page
 but `404.html` (what Cloudflare serves for an unknown address) and
 `frame-control.html`. The pages in `site/` repeat the same header and footer,

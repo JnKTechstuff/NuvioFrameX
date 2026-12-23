@@ -21,6 +21,7 @@
   <link rel="preload" href="/fonts/Inter-Regular.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="preload" href="/fonts/Inter-Bold.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="stylesheet" href="/site.css">
+  <script src="/copy.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -79,7 +80,14 @@
               </li>
               <li><span>Open <code>Install-FramePlayerX.desktop</code> from your Downloads folder and confirm that you trust it.</span></li>
             </ol>
-            <p class="note">A terminal window installs FramePlayerX and may ask to close Steam for a moment. The app then shows up in Gaming Mode.</p>
+            <div class="command">
+              <p>Or skip the download: open Konsole, paste this (right-click › Paste) and press Enter.</p>
+              <div class="command-row">
+                <pre><code id="install-command">curl -fsSL https://frameplayerx.org.uk/install.sh | bash</code></pre>
+                <button class="btn btn-secondary" type="button" data-copy="install-command" aria-live="polite" hidden>Copy</button>
+              </div>
+            </div>
+            <p class="note">Either way, a terminal window installs FramePlayerX and may ask to close Steam for a moment. The app then shows up in Gaming Mode.</p>
           </article>
           <div class="after-install">
             <p><strong>Then</strong> start it from your Steam library. Browse the headset and its cards under <strong>On this device</strong>, and add a folder library or a media server under <strong>Sources › Add source</strong>.</p>

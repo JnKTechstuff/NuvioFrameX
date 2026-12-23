@@ -1,14 +1,17 @@
 # Installing from Desktop Mode
 
 Installs FramePlayerX on a Steam Frame from its Desktop Mode, with no PC,
-and adds it to the Steam library. Both files here are attached to every
-release:
+and adds it to the Steam library. The launchers and the installer are
+attached to every release, and the website serves `install.sh`:
 
 - `Install-FramePlayerX.desktop`: what people download. Opened in Desktop
   Mode, it downloads `frameplayerx-desktop-install.py` from the latest
   stable release and runs it in a Konsole window, which stays open so the
   result can be read. Desktop Mode asks once whether to trust the file.
 - `Uninstall-FramePlayerX.desktop`: the same, running it with `--remove`.
+- `install.sh`: the same from a terminal, with
+  `curl -fsSL https://frameplayerx.org.uk/install.sh | bash`. Options go
+  after `bash -s --`, e.g. `bash -s -- --beta`.
 - `frameplayerx-desktop-install.py`: the installer. It uses only the Python
   3 that SteamOS ships.
 
@@ -62,5 +65,5 @@ deleted when someone says so.
 ## Tests
 
 `test_frameplayerx_desktop_install.py` covers choosing the release, the
-binary VDF round trip, the library entry, the zip unpacking, uninstalling
-and both launchers. CI runs it; locally, run `python3 -m unittest` in this folder.
+binary VDF round trip, the library entry, the zip unpacking, uninstalling,
+both launchers and `install.sh`. CI runs it; locally, run `python3 -m unittest` in this folder.
