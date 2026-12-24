@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::controls::{Cmd, Context};
+use crate::playback::NextAudio;
 
 impl App {
     /// DeoVR-style controller bindings (see controls.rs).
@@ -461,7 +462,9 @@ impl App {
             Cmd::Previous => self.step_queue(-1),
             Cmd::Chapter(dir) => self.step_chapter(dir),
             Cmd::Bookmark => self.apply(Action::AddBookmark),
+            Cmd::AddStar => self.add_star(),
             Cmd::ToggleSubtitles => self.toggle_subtitles(),
+            Cmd::NextAudio => self.next_audio(),
             Cmd::ResetImage => {
                 if let Some(p) = &mut self.playback {
                     let d = self.settings.default_view;
@@ -729,6 +732,40 @@ impl App {
             None => tr!("toast-subtitles-off").to_string(),
         });
     }
+
+    /// Plays the next audio track, and names it.
+    fn next_audio(&mut self) {
+        let Some(p) = &self.playback else { return };
+        let (action, track) = match p.next_audio() {
+            Some(NextAudio::Stream(i, name)) => (Action::SelectAudio(i), name),
+            Some(NextAudio::Source(id, name)) => (Action::SelectSourceAudio(id), name),
+            None => {
+                self.ui.toast(tr!("toast-no-other-audio"));
+                return;
+            }
+        };
+        self.ui.toast(tr!("toast-audio", track = track));
+        self.apply(action);
+    }
+
+    fn add_star(&mut self) {
+        let Some(p) = &self.playback else { return };
+        let Some(id) = p.record_id else {
+            self.ui.toast(tr!("toast-rating-no-source"));
+            return;
+        };
+        let rating = one_star_more(p.rating);
+        self.ui.toast(match rating {
+            0 => tr!("toast-rating-none").to_string(),
+            n => tr!("toast-rating", stars = n),
+        });
+        self.apply(Action::SetRating(id, rating));
+    }
+}
+
+/// The stars after `now`: one more, and after five none.
+fn one_star_more(now: u8) -> u8 {
+    if now < 5 { now + 1 } else { 0 }
 }
 
 /// Seconds into a chapter within which Previous chapter goes to the one
@@ -740,6 +777,15 @@ mod tests {
     use super::*;
     use crate::evdev::KmEvent;
     use crate::km_bindings::{InputBind, KeyAction, KeyCode, Modifiers};
+
+    #[test]
+    fn stars_go_round_from_none_to_five() {
+        let mut given = vec![0];
+        for _ in 0..6 {
+            given.push(one_star_more(given[given.len() - 1]));
+        }
+        assert_eq!(given, [0, 1, 2, 3, 4, 5, 0]);
+    }
 
     fn test_app() -> App {
         let settings = Settings {

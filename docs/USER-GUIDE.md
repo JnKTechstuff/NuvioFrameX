@@ -1741,10 +1741,13 @@ does what it does without the grip. **Reset to defaults** puts this layout
 back. For example, to zoom with the right thumbstick, set the right
 controller's thumbstick **↑↓ Up / down** (or **Grip + ↑↓**) to Zoom, or to
 click with a bumper, set it to **Click**: it then does all the trigger
-does, dragging included, and the trigger still works. The
-trigger, a grip on a panel or flat screen, grip + trigger, the thumbstick
-while you hold something, both grips, menu paging and slider steps are
-fixed.
+does, dragging included, and the trigger still works. The trigger, a grip on
+a panel or flat screen, grip + trigger, the thumbstick while you hold
+something, both grips, menu paging and slider steps are fixed.
+
+Two of the actions have no button to begin with. **Next audio track** plays
+the video's audio tracks in turn and names each. **Add a star** gives the
+video one star more with each press, and none after five.
 
 ### Bluetooth and USB devices
 
@@ -1772,9 +1775,11 @@ To begin with:
 | `P` / `N`, or Media Previous / Next | Previous / next video |
 | `[` / `]`, or `PgUp` / `PgDn` | Previous / next chapter or bookmark |
 | `B` | Bookmark where you are |
+| `G` | Add a star |
 | `↑` / `↓` | Volume up / down |
 | `M` | Mute |
 | `C` | Subtitles on / off |
+| `Shift + C` | Next audio track |
 | `T` | Audio and subtitles panel |
 | `Esc`, `Backspace`, Right click or Mouse back | Back |
 | `Tab` or `Home` | Browse |

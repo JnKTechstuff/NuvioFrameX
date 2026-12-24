@@ -1181,7 +1181,10 @@ action-back-minute = Back 1 minute
 action-forward-minute = Forward 1 minute
 action-mute = Mute
 action-subtitles = Subtitles on / off
+action-next-audio = Next audio track
 action-bookmark = Bookmark
+# Gives the video one star more (1 to 5), and none after five.
+action-add-star = Add a star
 action-reset-picture = Reset picture
 action-show-hide = Show / hide controls
 action-adjust = Adjust panel
@@ -1198,6 +1201,8 @@ action-short-next = Next
 action-short-previous-chapter = Prev. chapter
 # Very short: a label beside the controller picture.
 action-short-subtitles = Subtitles
+# Very short: a label beside the controller picture.
+action-short-next-audio = Next audio
 # Very short: one minute back.
 toast-minus-minute = −1 min
 # Very short: one minute ahead.
@@ -1297,6 +1302,9 @@ toast-seat-distance = { $metres } m from the screen
 # Which video in the list is playing.
 toast-queue-position = { $at } of { $of }
 toast-subtitles = Subtitles: { $title }
+# $track is the audio track's name, such as English · eac3 · 6 ch.
+toast-audio = Audio: { $track }
+toast-no-other-audio = This video has no other audio track
 
 ## Playlists, folders, the library page, Up next, the crash report, toasts
 
@@ -1457,6 +1465,10 @@ toast-no-presets = No presets yet: save one at the top of the adjust panel
 toast-nothing-to-play = Nothing here to play
 toast-bookmark-added = Bookmark added
 toast-bookmark-exists = Already bookmarked here
+# $stars is 1 to 5.
+toast-rating = Rating: { $stars }/5
+toast-rating-none = Rating removed
+toast-rating-no-source = Only videos from your sources can have stars
 toast-history-cleared = Watch history cleared
 # Play next and Add to queue are buttons: use their translations.
 queue-empty = Nothing queued: Play next and Add to queue are on a video's details

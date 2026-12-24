@@ -221,6 +221,8 @@ impl SceneInfo {
         if !self.tags.is_empty() {
             entry.tags = self.tags.clone();
         }
+        let rating = self.rating.filter(|_| self.write_rating);
+        entry.rating = rating.map(|r| r.clamp(0.0, 5.0) as u8);
     }
 }
 

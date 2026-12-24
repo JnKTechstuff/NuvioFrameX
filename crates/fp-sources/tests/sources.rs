@@ -674,6 +674,7 @@ fn heresphere_library_details_and_open() {
     let info = scenes_api.scene(&beach.location, false).unwrap();
     assert_eq!((info.favorite, info.write_favorite), (Some(false), true));
     assert_eq!((info.rating, info.write_rating), (Some(3.5), true));
+    assert_eq!(src.details(beach).unwrap().rating, Some(3), "whole stars");
     let sent = || -> serde_json::Value {
         let requests = server.requests();
         let last = requests.iter().rev().find(|r| r.path() == "/heresphere/1");

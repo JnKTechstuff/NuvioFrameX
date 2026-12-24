@@ -235,6 +235,10 @@ pub struct Entry {
     /// `movie:imdb:133093`. Another copy of it has the same.
     #[serde(skip)]
     pub ids: Vec<String>,
+    /// Its whole stars on its server, by its details, when the server takes
+    /// new ones.
+    #[serde(skip)]
+    pub rating: Option<u8>,
 }
 
 /// A part of a video its server marks, which the player offers to skip.
@@ -329,6 +333,7 @@ impl Entry {
             tags: Vec::new(),
             segments: Vec::new(),
             ids: Vec::new(),
+            rating: None,
         }
     }
 }

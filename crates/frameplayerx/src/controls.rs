@@ -57,7 +57,10 @@ pub enum Cmd {
     /// -1 the previous chapter or bookmark, +1 the next.
     Chapter(i32),
     Bookmark,
+    /// One star more for the video, and after five none.
+    AddStar,
     ToggleSubtitles,
+    NextAudio,
     ResetImage,
     /// The next preset (see [`crate::settings::Settings::next_preset`]).
     NextPreset,
@@ -516,7 +519,9 @@ fn button_cmd(action: ButtonAction, playing: bool) -> Option<Cmd> {
         B::PreviousChapter => Cmd::Chapter(-1),
         B::NextChapter => Cmd::Chapter(1),
         B::Bookmark => Cmd::Bookmark,
+        B::AddStar => Cmd::AddStar,
         B::Subtitles => Cmd::ToggleSubtitles,
+        B::NextAudio => Cmd::NextAudio,
         B::NextPreset => Cmd::NextPreset,
     };
     Some(cmd)

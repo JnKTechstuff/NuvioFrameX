@@ -3365,11 +3365,7 @@ fn audio_list(
             }
             let playing = pb.player.audio_stream();
             for s in &choices.audio {
-                let mut title = crate::subtitles::track_name(info, s);
-                if s.ambisonic {
-                    title += tr!("tracks-spatial");
-                }
-                let detail = format!("{} · {} ch", s.codec, s.channels);
+                let (title, detail) = crate::subtitles::audio_label(info, s);
                 let on = playing == Some(s.index);
                 let row = track_row(ui, &title, &detail, on);
                 if on && fresh {

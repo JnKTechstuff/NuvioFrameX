@@ -120,6 +120,9 @@ pub struct Playback {
     pub request: OpenRequest,
     pub title: String,
     pub record_id: Option<MediaId>,
+    /// Its stars, 0 for none: its server's where that takes new ones, else
+    /// the library's.
+    pub rating: u8,
     session: Option<SessionId>,
     pub format: VideoFormat,
     pub evidence: Evidence,
@@ -193,6 +196,23 @@ pub struct Playback {
     /// Skip intro, Skip credits and Up next as it plays.
     pub skips: crate::skips::Skips,
     pub part: crate::loop_part::LoopPart,
+}
+
+/// What [`Playback::next_audio`] found, and its name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NextAudio {
+    Stream(usize, String),
+    /// One the server puts in the stream it transcodes, by its id.
+    Source(String, String),
+}
+
+/// The one after the one that is `on`, the first after the last. None with
+/// fewer than two.
+fn after<T>(items: &[T], on: impl Fn(&T) -> bool) -> Option<&T> {
+    let next = items.iter().position(on).map_or(0, |i| i + 1);
+    items
+        .get(next % items.len().max(1))
+        .filter(|_| items.len() > 1)
 }
 
 /// The size, each way, the backdrop's picture is scaled to fit: plenty of
@@ -954,6 +974,11 @@ fn open_request(
         .unwrap_or_else(|| title_from_name(&name));
     let markers = markers(&info, entry.as_ref(), record.as_ref(), library);
     let record_id = record.as_ref().map(|r| r.id);
+    let rating = entry
+        .as_ref()
+        .and_then(|e| e.rating)
+        .or(record.as_ref().map(|r| r.rating))
+        .unwrap_or(0);
     // Without a session nothing of this play is kept: no history, no
     // resume point.
     let session = record_id
@@ -1001,6 +1026,7 @@ fn open_request(
         },
         title,
         record_id,
+        rating,
         session,
         format: resolved.format,
         evidence: resolved.evidence,
@@ -1542,6 +1568,23 @@ impl Playback {
     /// the stream it transcodes.
     pub fn server_tracks(&self) -> bool {
         self.transcoding.is_some() && !self.source_tracks.is_empty()
+    }
+
+    /// The audio track after the one playing, in the picker's order and
+    /// round to its first; None with no other.
+    pub fn next_audio(&self) -> Option<NextAudio> {
+        if self.server_tracks() {
+            let tracks: Vec<_> = self.source_tracks.iter().filter(|t| !t.subtitle).collect();
+            let picked = self.request.source_audio.as_deref();
+            let next = after(&tracks, |t| picked.map_or(t.selected, |id| id == t.id))?;
+            return Some(NextAudio::Source(next.id.clone(), next.title.clone()));
+        }
+        let info = self.player.info();
+        let tracks: Vec<_> = info.audio_streams().collect();
+        let playing = self.player.audio_stream();
+        let next = after(&tracks, |s| playing == Some(s.index))?;
+        let (title, detail) = subtitles::audio_label(info, next);
+        Some(NextAudio::Stream(next.index, format!("{title} · {detail}")))
     }
 
     /// Whether one of the server's own subtitles is showing, drawn into the
@@ -2512,6 +2555,16 @@ fn damage_skip_step(seen_jumps: &mut u64, skipping: bool, total_jumps: u64) -> (
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_next_track_goes_round_and_needs_another() {
+        let next = |items: &[u8], on: Option<u8>| after(items, |x| Some(*x) == on).copied();
+        assert_eq!(next(&[4, 7, 9], Some(4)), Some(7));
+        assert_eq!(next(&[4, 7, 9], Some(9)), Some(4));
+        assert_eq!(next(&[4, 7, 9], None), Some(4), "none playing");
+        assert_eq!(next(&[4], Some(4)), None);
+        assert_eq!(next(&[], None), None);
+    }
 
     #[test]
     fn repeated_bookmarks_show_once_and_are_removed_together() {

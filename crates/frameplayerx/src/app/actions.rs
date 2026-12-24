@@ -744,6 +744,9 @@ impl App {
     }
 
     fn save_rating(&mut self, id: fp_library::MediaId, rating: u8) {
+        if let Some(p) = self.playback.as_mut().filter(|p| p.record_id == Some(id)) {
+            p.rating = rating;
+        }
         let r = self.services.library.set_rating(id, rating);
         self.library_changed("the rating", |e| tr!("error-save-rating", error = e), r);
     }

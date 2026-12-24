@@ -31,7 +31,9 @@ pub enum ButtonAction {
     ForwardOneMinute,
     Mute,
     Subtitles,
+    NextAudio,
     Bookmark,
+    AddStar,
     ResetPicture,
     ShowHideControls,
     AdjustPanel,
@@ -41,7 +43,7 @@ pub enum ButtonAction {
 }
 
 impl ButtonAction {
-    pub const ALL: [ButtonAction; 22] = [
+    pub const ALL: [ButtonAction; 24] = [
         ButtonAction::Click,
         ButtonAction::PlayPause,
         ButtonAction::Back,
@@ -56,7 +58,9 @@ impl ButtonAction {
         ButtonAction::ForwardOneMinute,
         ButtonAction::Mute,
         ButtonAction::Subtitles,
+        ButtonAction::NextAudio,
         ButtonAction::Bookmark,
+        ButtonAction::AddStar,
         ButtonAction::ResetPicture,
         ButtonAction::ShowHideControls,
         ButtonAction::AdjustPanel,
@@ -83,7 +87,9 @@ impl ButtonAction {
             ButtonAction::ForwardOneMinute => tr!("action-forward-minute"),
             ButtonAction::Mute => tr!("action-mute"),
             ButtonAction::Subtitles => tr!("action-subtitles"),
+            ButtonAction::NextAudio => tr!("action-next-audio"),
             ButtonAction::Bookmark => tr!("action-bookmark"),
+            ButtonAction::AddStar => tr!("action-add-star"),
             ButtonAction::ResetPicture => tr!("action-reset-picture"),
             ButtonAction::ShowHideControls => tr!("action-show-hide"),
             ButtonAction::AdjustPanel => tr!("action-adjust"),
@@ -101,6 +107,7 @@ impl ButtonAction {
             ButtonAction::NextVideo => tr!("action-short-next"),
             ButtonAction::PreviousChapter => tr!("action-short-previous-chapter"),
             ButtonAction::Subtitles => tr!("action-short-subtitles"),
+            ButtonAction::NextAudio => tr!("action-short-next-audio"),
             ButtonAction::BackOneMinute => tr!("toast-minus-minute"),
             ButtonAction::ForwardOneMinute => tr!("toast-plus-minute"),
             ButtonAction::ResetPicture => tr!("action-short-reset"),
