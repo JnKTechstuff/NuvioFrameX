@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "Videos from a HereSphere API start the way your server says: with the eyes the right way round, or with the background taken out to show your room.",
+  "de": "Videos von einer HereSphere-API starten so, wie Ihr Server es vorgibt: mit den Augen in der richtigen Reihenfolge oder mit entferntem Hintergrund, sodass Ihr Raum zu sehen ist.",
+  "es": "Los vídeos de una API de HereSphere empiezan como indica tu servidor: con los ojos en el orden correcto o con el fondo quitado para que se vea tu habitación.",
+  "fr": "Les vidéos d’une API HereSphere démarrent comme l’indique votre serveur : avec les yeux dans le bon ordre, ou avec l’arrière-plan retiré pour laisser voir votre pièce.",
+  "pl": "Filmy z API HereSphere zaczynają się tak, jak podaje serwer: z oczami we właściwej kolejności albo z usuniętym tłem, przez które widać twój pokój.",
+  "ja": "HereSphere APIの映像が、サーバーの指定どおりに始まるようになりました。左右の目が正しい順で表示され、背景を取り除いて部屋を見せる映像もそのまま始まります。",
+  "zh-CN": "HereSphere API 中的视频现在会按服务器给出的方式开始播放：左右眼顺序正确，或直接去除背景，显示你的房间。",
+  "zh-TW": "HereSphere API 中的影片現在會依伺服器指定的方式開始播放：左右眼順序正確，或直接去除背景，顯示您的房間。"
+}

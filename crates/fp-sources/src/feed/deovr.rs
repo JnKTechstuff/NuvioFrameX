@@ -7,7 +7,7 @@ use super::{
 use crate::json::{array, boolean, get, num, text};
 use crate::urlutil::last_segment;
 use fp_core::format::{Projection, StereoLayout, VideoFormat, detect_from_name};
-use fp_core::source::{Entry, EntryKind, is_video_name};
+use fp_core::source::{Entry, EntryKind, ServerView, is_video_name};
 use serde_json::Value;
 
 /// DeoVR puts a sheet's tile size in its filename, even on signed URLs.
@@ -120,6 +120,7 @@ pub fn parse_deovr_scene(v: &Value, base: &str) -> SceneInfo {
         thumbnail_url: url_field(v, "thumbnailUrl", base),
         trickplay_url: timeline_preview(v, base),
         format: deovr_format(v),
+        view: ServerView::default(),
         sources,
         scripts: array(v, "fleshlight")
             .iter()

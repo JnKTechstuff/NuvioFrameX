@@ -4,7 +4,7 @@
 use crate::error::{Error, Result};
 use crate::transcode::TranscodeTarget;
 use fp_core::format::{VideoFormat, detect_from_name};
-use fp_core::source::{Entry, EntryKind, SubtitleFile};
+use fp_core::source::{Entry, EntryKind, ServerView, SubtitleFile};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -81,6 +81,8 @@ pub struct SceneInfo {
     pub trickplay_url: Option<String>,
     /// Projection and stereo layout the feed declares.
     pub format: Option<VideoFormat>,
+    /// How else the server says to show it.
+    pub view: ServerView,
     /// Available encodings.
     pub sources: Vec<MediaSource>,
     /// Haptic script URLs.
@@ -211,6 +213,7 @@ impl SceneInfo {
             .format
             .or_else(|| detect_from_name(&entry.name))
             .or(entry.format);
+        entry.view = self.view;
         if entry.size.is_none() {
             entry.size = self.best_source(None).and_then(|s| s.size);
         }

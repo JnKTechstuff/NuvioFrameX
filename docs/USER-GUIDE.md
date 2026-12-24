@@ -544,6 +544,10 @@ heights it [transcodes](#server-transcoding) to.
   as HereSphere sends it, and the token from then on.
 - **Browsing:** the server's scene groups, searched, sorted and filtered
   (below).
+- **How a video is shown:** a HereSphere API can say that a video's eyes are
+  the other way round, that it has [its own mask](#videos-with-their-own-mask-_alpha),
+  or that it was filmed against a green or blue screen, and the video starts
+  that way. What you save for a video goes before it.
 - **Watch state:** a HereSphere API that asks for playback events gets the
   ones HereSphere itself sends (open, play, pause and close, with the
   position), from which the server counts plays and keeps resume points;
@@ -1930,10 +1934,10 @@ Many passthrough videos carry a see-through mask inside the
 picture, and their names end in `_alpha` (for example
 `Scene_4096p_FISHEYE190_alpha.mp4`). FramePlayerX reads the mask by itself:
 only the people stay and the room shows around them, with nothing to set.
-For a file whose name doesn't say so (renamed, or named by a server), press
-**Room** on the control bar, or turn on **Use the video's mask** in the
-Passthrough tab; either is remembered for that file. Only side-by-side
-videos can carry a mask.
+A HereSphere API can say it of a file whose name doesn't. For any other
+(renamed, or named by a server), press **Room** on the control bar, or turn on
+**Use the video's mask** in the Passthrough tab; either is remembered for that
+file. Only side-by-side videos can carry a mask.
 
 A few newer videos have a mask in two layers, a part of the body kept apart
 in the second so that it can be hidden. Both show; turn off **Show the
@@ -1964,7 +1968,8 @@ with the red/green/blue sliders; that replaces the found one.
 feathers the cut, **Spill removal** takes the screen's tint off hair and
 edges, and **Edge trim** pulls the cut inwards, to take off a thin green line
 that is left. A keyed video turns passthrough on by itself, whatever its
-format.
+format. A video a HereSphere API says was filmed for it starts keyed, with the
+server's colour when it gives one.
 
 **Settings › Passthrough** sets this for every video. To change one video,
 open the adjust panel's **Passthrough** tab while it plays: changing anything
