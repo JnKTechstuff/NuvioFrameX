@@ -836,7 +836,17 @@ impl Input {
 
     fn seek_file(&mut self, seconds: f64) -> Result<()> {
         self.peeked.clear();
-        let ts = ((seconds.max(0.0) + self.origin) * ff::AV_TIME_BASE as f64) as i64;
+        // Looking for its first timestamp, a transport stream ends up past
+        // the keyframe there: one from before it finds the beginning.
+        // SAFETY: fmt is open, and its format's name a C string.
+        let transport =
+            unsafe { CStr::from_ptr((*(*self.fmt).iformat).name) }.to_bytes() == b"mpegts";
+        let early = if transport && seconds <= 0.0 {
+            1.0
+        } else {
+            0.0
+        };
+        let ts = ((seconds.max(0.0) - early + self.origin) * ff::AV_TIME_BASE as f64) as i64;
         let (stream, ts) = self.seek_stream(ts);
         // SAFETY: fmt is open.
         unsafe {

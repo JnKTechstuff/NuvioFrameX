@@ -3288,4 +3288,29 @@ mod tests {
         run(&p, 5.0, |_, f| f.is_some());
         assert_eq!(p.current_frame().map(|f| f.width), Some(160));
     }
+
+    #[test]
+    fn a_transport_stream_starts_over_from_its_first_frame() {
+        let p = Player::open(
+            crate::ts_fixture::h264_aac_ts(10.0),
+            "x.ts",
+            PlayerConfig {
+                start_paused: true,
+                ..cfg()
+            },
+            |_| Tracks::default(),
+        )
+        .unwrap();
+        let first = first_frame(&p);
+        for precise in [true, false] {
+            // Past its second keyframe, a second in.
+            p.set_speed(2.0);
+            p.play();
+            run(&p, 3.0, |_, f| f.is_some_and(|f| f.pts > 1.1));
+            p.pause();
+            p.seek(0.0, precise);
+            let shown = run(&p, 2.0, |_, f| f.is_some_and(|f| f.pts < 1.1));
+            assert_eq!(shown.last(), Some(&first), "precise {precise}: {shown:?}");
+        }
+    }
 }
