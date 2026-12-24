@@ -1478,11 +1478,14 @@ Emby, Plex, DeoVR feeds and HereSphere APIs take it.
 
 Skipping while the server transcodes asks it to start again from there, which
 takes a few seconds. A feed's height marked "can't skip" is transcoded only
-from the start. Jellyfin, Emby and Plex send one audio track: the one you
-picked for the video, else (on Jellyfin and Emby) the one in your **Audio
-language**, else the server's choice. Feeds always choose it themselves.
-Jellyfin, Emby and feeds send none of the file's own subtitles; subtitle files
-still show.
+from the start. Feeds choose the audio track themselves and send none of the
+file's own subtitles; subtitle files still show.
+
+While Jellyfin or Emby transcodes, the lists still have all of the file's
+audio tracks and subtitles, and start with the same ones as when the file
+plays. The server sends one of each, so picking another asks it to start
+again from there. The subtitles come as they are in the file, so their style,
+place and timing can be changed as usual.
 
 While Plex transcodes, the audio and subtitle lists select the original server
 tracks and restart from the current position, keeping the pause state.

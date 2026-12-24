@@ -3087,11 +3087,11 @@ struct Choices<'a> {
 
 impl<'a> Choices<'a> {
     fn new(pb: &'a crate::playback::Playback, language: &str) -> Choices<'a> {
-        let info = pb.player.info();
+        let info = pb.tracks();
         Choices {
             pb,
             server_tracks: pb.transcoding.is_some() && !pb.source_tracks.is_empty(),
-            videos: crate::subtitles::video_rows(info),
+            videos: crate::subtitles::video_rows(pb.player.info()),
             audio: info.audio_streams().collect(),
             subtitles: crate::subtitles::rows(language, info, &pb.subtitle_files),
         }
@@ -3141,11 +3141,11 @@ impl<'a> Choices<'a> {
                     .map_or_else(off, |t| t.title.clone())
             }
             Section::Audio => {
-                let playing = pb.player.audio_stream();
+                let playing = pb.audio_playing();
                 self.audio
                     .iter()
                     .find(|s| playing == Some(s.index))
-                    .map_or_else(off, |s| crate::subtitles::track_name(pb.player.info(), s))
+                    .map_or_else(off, |s| crate::subtitles::track_name(pb.tracks(), s))
             }
             Section::Subtitles => {
                 let server = pb
@@ -3359,7 +3359,7 @@ fn audio_list(
     actions: &mut Vec<Action>,
 ) -> bool {
     let pb = choices.pb;
-    let info = pb.player.info();
+    let info = pb.tracks();
     track_list(
         ui,
         rect,
@@ -3389,7 +3389,7 @@ fn audio_list(
                 }
                 return;
             }
-            let playing = pb.player.audio_stream();
+            let playing = pb.audio_playing();
             for s in &choices.audio {
                 let (title, detail) = crate::subtitles::audio_label(info, s);
                 let on = playing == Some(s.index);

@@ -149,6 +149,9 @@ impl PlexSource {
                         .unwrap_or_default(),
                     language: text(s, "languageTag").or_else(|| text(s, "languageCode")),
                     codec: text(s, "codec").unwrap_or_default(),
+                    channels: uint(s, "channels").unwrap_or(0),
+                    forced: boolean(s, "forced") == Some(true),
+                    hearing_impaired: boolean(s, "hearingImpaired") == Some(true),
                     selected: boolean(s, "selected") == Some(true),
                 })
             })

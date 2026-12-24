@@ -37,8 +37,8 @@ impl App {
         {
             self.remote_picture = Some((p.request.location.clone(), picture(&self.services, p)));
         }
-        let info = p.player.info();
-        let playing = p.player.audio_stream();
+        let info = p.tracks();
+        let playing = p.audio_playing();
         let audio = info
             .audio_streams()
             .map(|s| {

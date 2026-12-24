@@ -719,7 +719,11 @@ impl Player {
     pub fn select_subtitle(&self, index: Option<usize>) {
         self.shared.ctl().subtitle_stream = index;
         lock(&self.shared.cues).clear();
-        self.seek(self.position(), true);
+        // Only a stream to show has to be read again from here: a server that
+        // transcodes would start over.
+        if index.is_some() {
+            self.seek(self.position(), true);
+        }
     }
 
     pub fn subtitle_stream(&self) -> Option<usize> {
@@ -805,6 +809,10 @@ impl Player {
         let ext = lock(&self.shared.external_cues);
         if !ext.is_empty() {
             return subtitle::active(&ext, at).into_iter().cloned().collect();
+        }
+        // One being decoded as they were hidden can still have been added.
+        if self.subtitle_stream().is_none() {
+            return Vec::new();
         }
         let cues = lock(&self.shared.cues);
         subtitle::active(&cues, at).into_iter().cloned().collect()

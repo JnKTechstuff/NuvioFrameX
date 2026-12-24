@@ -21,6 +21,7 @@ mod crash;
 mod downloads;
 mod drives;
 mod evdev;
+mod file_tracks;
 mod folder_playback;
 mod follow;
 mod gaze;
