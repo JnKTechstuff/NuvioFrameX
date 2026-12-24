@@ -304,6 +304,10 @@ impl App {
                 self.apply(Action::SeekRelative(self.settings.seek_step * dir as f64));
                 buzz.push((self.pointer.active, 0.15, 10));
             }
+            Cmd::Frame(dir) => {
+                self.apply(Action::StepFrame(dir > 0));
+                buzz.push((self.pointer.active, 0.15, 10));
+            }
             Cmd::Skip(dir) => {
                 self.apply(Action::SeekRelative(60.0 * dir as f64));
                 self.ui.toast(if dir > 0 {

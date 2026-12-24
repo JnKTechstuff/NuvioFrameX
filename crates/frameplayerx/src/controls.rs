@@ -13,7 +13,7 @@
 //! | Y / D-pad up | Next video | Show or hide the controls |
 //! | Menu / View | Library | Recenter |
 //! | Bumper | Forward 1 minute | Back 1 minute |
-//! | Grip + thumbstick | Up / down raises or lowers you, or a flat screen | Left / right turns the picture, up / down zooms |
+//! | Grip + thumbstick | Left / right steps a frame, up / down raises or lowers you, or a flat screen | Left / right turns the picture, up / down zooms |
 //! | Grip + X / Y | Previous / next chapter | As without the grip |
 //! | Grip + A | Bookmark | As without the grip |
 //! | Grip + thumbstick press | Subtitles on / off | As without the grip |
@@ -39,6 +39,8 @@ pub enum Cmd {
     Menu,
     /// -1 back, +1 forward, by the seek step.
     Seek(i32),
+    /// -1 the frame before, +1 the next.
+    Frame(i32),
     /// -1 back, +1 forward, by a minute.
     Skip(i32),
     /// Picture pitch change (degrees this frame; up positive).
@@ -389,8 +391,17 @@ impl Controls {
             // thumbstick does nothing else meanwhile.
             let dragging = self.drag.is_some_and(|d| d.hand == i);
             if ctx.holding[i] || dragging {
+                // Except for frames: the same grip off the panels takes hold
+                // of a flat screen.
+                let steps = self.held[i][Axis::GripX.index()];
                 self.held[i] = Default::default();
-                if dragging && s.y.abs() > PUSH_DEADZONE {
+                if dragging && s.x.abs() > s.y.abs() && map.axis(Axis::GripX) == AxisAction::Frames
+                {
+                    self.held[i][Axis::GripX.index()] = steps;
+                    if let Some(dir) = self.step(i, Axis::GripX, s.x, ctx.dt, true) {
+                        out.push(Cmd::Frame(dir));
+                    }
+                } else if dragging && s.y.abs() > PUSH_DEADZONE {
                     out.push(Cmd::Push(s.y));
                 }
                 continue;
@@ -419,6 +430,11 @@ impl Controls {
                     AxisAction::Seek => {
                         if let Some(dir) = self.step(i, axis, v, ctx.dt, true) {
                             out.push(Cmd::Seek(dir));
+                        }
+                    }
+                    AxisAction::Frames => {
+                        if let Some(dir) = self.step(i, axis, v, ctx.dt, true) {
+                            out.push(Cmd::Frame(dir));
                         }
                     }
                     // Continuous: only along the axis the stick mostly points.
@@ -510,6 +526,8 @@ fn button_cmd(action: ButtonAction, playing: bool) -> Option<Cmd> {
         B::NextVideo => Cmd::Next,
         B::SeekBack => Cmd::Seek(-1),
         B::SeekForward => Cmd::Seek(1),
+        B::FrameBack => Cmd::Frame(-1),
+        B::FrameForward => Cmd::Frame(1),
         B::BackOneMinute => Cmd::Skip(-1),
         B::ForwardOneMinute => Cmd::Skip(1),
         B::Mute => Cmd::ToggleMute,
@@ -685,6 +703,40 @@ mod tests {
     }
 
     #[test]
+    fn right_grip_and_stick_step_frames() {
+        let mut c = Controls::default();
+        let mut h = hands();
+        h[RIGHT].squeeze = 1.0;
+        h[RIGHT].stick = Vec2::new(-0.9, 0.0);
+        assert_eq!(run(&mut c, &h, ctx(true)), vec![Cmd::Frame(-1)]);
+        // On a panel too: with the grip held, it doesn't page.
+        let over = Context {
+            over_ui: true,
+            ..ctx(true)
+        };
+        let held: Vec<_> = (0..14).flat_map(|_| run(&mut c, &h, over)).collect();
+        assert_eq!(held, vec![Cmd::Frame(-1); 3]);
+
+        // The same grip has taken hold of a flat screen.
+        let mut c = Controls::default();
+        let mut h = hands();
+        h[RIGHT].squeeze = 1.0;
+        let flat = Context {
+            movable: true,
+            ..ctx(true)
+        };
+        let grip = Context {
+            grip_outside: Some(RIGHT),
+            ..flat
+        };
+        assert_eq!(run(&mut c, &h, grip), vec![Cmd::MoveBegin]);
+        h[RIGHT].stick = Vec2::new(0.9, 0.3);
+        let mut out: Vec<_> = (0..6).flat_map(|_| run(&mut c, &h, flat)).collect();
+        out.retain(|c| !matches!(c, Cmd::MoveTo { .. }));
+        assert_eq!(out, vec![Cmd::Frame(1); 2], "one push, one repeat");
+    }
+
+    #[test]
     fn right_stick_up_is_volume_left_is_tilt() {
         let mut c = Controls::default();
         let mut h = hands();
@@ -720,12 +772,9 @@ mod tests {
             matches!(z[..], [Cmd::Zoom(d)] if d > 0.0),
             "down zooms in: {z:?}"
         );
-        // The right grip + stick: left / right does nothing (and does not
-        // seek), up raises you.
+        // The right grip + stick: up raises you.
         let mut h = hands();
         h[RIGHT].squeeze = 1.0;
-        h[RIGHT].stick = Vec2::new(0.9, 0.0);
-        assert_eq!(run(&mut Controls::default(), &h, ctx(true)), vec![]);
         h[RIGHT].stick = Vec2::new(0.0, 0.9);
         let up = run(&mut Controls::default(), &h, ctx(true));
         assert!(matches!(up[..], [Cmd::Height(d)] if d > 0.0), "{up:?}");

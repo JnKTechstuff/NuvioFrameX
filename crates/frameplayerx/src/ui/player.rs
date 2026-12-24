@@ -2947,11 +2947,36 @@ fn loop_part_row(r: &mut widgets::Rows, pb: &crate::playback::Playback, actions:
     });
 }
 
-/// Chapters tab: a part of the video to repeat, its chapters and bookmarks
-/// to go to, and how playback is going.
+/// The row that goes through the video a frame at a time.
+fn frames_row(r: &mut widgets::Rows, actions: &mut Vec<Action>) {
+    r.row(
+        tr!("action-frames"),
+        Some(tr!("adjust-frames-desc")),
+        |ui| {
+            // Laid out right to left.
+            for (icon, tip, forward) in [
+                (icons::CARET_RIGHT, tr!("action-frame-forward"), true),
+                (icons::CARET_LEFT, tr!("action-frame-back"), false),
+            ] {
+                if widgets::icon_button(ui, icon, 44.0, false)
+                    .tip(tip)
+                    .clicked()
+                {
+                    actions.push(Action::StepFrame(forward));
+                }
+            }
+        },
+    );
+}
+
+/// Chapters tab: single frames, a part of the video to repeat, its chapters
+/// and bookmarks to go to, and how playback is going.
 fn chapters_tab(ui: &mut egui::Ui, pb: &crate::playback::Playback, actions: &mut Vec<Action>) {
     if pb.player.can_seek() {
-        widgets::rows(ui, |r| loop_part_row(r, pb, actions));
+        widgets::rows(ui, |r| {
+            frames_row(r, actions);
+            loop_part_row(r, pb, actions);
+        });
         ui.add_space(6.0);
     }
     if pb.markers.is_empty() {

@@ -632,6 +632,13 @@ impl InputBind {
         }
     }
 
+    pub const fn ctrl(code: KeyCode) -> Self {
+        Self::Key {
+            code,
+            mods: Modifiers::CTRL,
+        }
+    }
+
     pub const fn mouse(button: MouseBtn) -> Self {
         Self::Mouse { button }
     }
@@ -765,6 +772,8 @@ pub enum KeyAction {
     PlayPause,
     SeekBack,
     SeekForward,
+    FrameBack,
+    FrameForward,
     BackOneMinute,
     ForwardOneMinute,
     PreviousVideo,
@@ -801,10 +810,12 @@ pub enum KeyAction {
 }
 
 impl KeyAction {
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 38] = [
         Self::PlayPause,
         Self::SeekBack,
         Self::SeekForward,
+        Self::FrameBack,
+        Self::FrameForward,
         Self::BackOneMinute,
         Self::ForwardOneMinute,
         Self::PreviousVideo,
@@ -845,6 +856,8 @@ impl KeyAction {
             Self::PlayPause
             | Self::SeekBack
             | Self::SeekForward
+            | Self::FrameBack
+            | Self::FrameForward
             | Self::BackOneMinute
             | Self::ForwardOneMinute
             | Self::PreviousVideo
@@ -886,6 +899,8 @@ impl KeyAction {
             Self::PlayPause => tr!("action-play-pause"),
             Self::SeekBack => tr!("action-seek-back"),
             Self::SeekForward => tr!("action-seek-forward"),
+            Self::FrameBack => tr!("action-frame-back"),
+            Self::FrameForward => tr!("action-frame-forward"),
             Self::BackOneMinute => tr!("action-back-minute"),
             Self::ForwardOneMinute => tr!("action-forward-minute"),
             Self::PreviousVideo => tr!("action-previous-video"),
@@ -929,6 +944,8 @@ impl KeyAction {
             self,
             Self::SeekBack
                 | Self::SeekForward
+                | Self::FrameBack
+                | Self::FrameForward
                 | Self::BackOneMinute
                 | Self::ForwardOneMinute
                 | Self::PreviousChapter
@@ -964,6 +981,8 @@ impl KeyAction {
             }
             Self::SeekBack => const { &[I::key(K::Left), I::key(K::J)] },
             Self::SeekForward => const { &[I::key(K::Right), I::key(K::L)] },
+            Self::FrameBack => const { &[I::ctrl(K::Left)] },
+            Self::FrameForward => const { &[I::ctrl(K::Right)] },
             Self::BackOneMinute => {
                 const {
                     &[

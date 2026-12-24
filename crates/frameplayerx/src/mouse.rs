@@ -471,6 +471,8 @@ fn discrete_cmd(action: KeyAction, playing: bool) -> Option<KmCmd> {
         A::PlayPause => KmCmd::Control(Cmd::TogglePause),
         A::SeekBack => KmCmd::Control(Cmd::Seek(-1)),
         A::SeekForward => KmCmd::Control(Cmd::Seek(1)),
+        A::FrameBack => KmCmd::Control(Cmd::Frame(-1)),
+        A::FrameForward => KmCmd::Control(Cmd::Frame(1)),
         A::BackOneMinute => KmCmd::Control(Cmd::Skip(-1)),
         A::ForwardOneMinute => KmCmd::Control(Cmd::Skip(1)),
         A::PreviousVideo => KmCmd::Control(Cmd::Previous),

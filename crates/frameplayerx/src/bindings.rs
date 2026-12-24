@@ -27,6 +27,8 @@ pub enum ButtonAction {
     NextChapter,
     SeekBack,
     SeekForward,
+    FrameBack,
+    FrameForward,
     BackOneMinute,
     ForwardOneMinute,
     Mute,
@@ -43,7 +45,7 @@ pub enum ButtonAction {
 }
 
 impl ButtonAction {
-    pub const ALL: [ButtonAction; 24] = [
+    pub const ALL: [ButtonAction; 26] = [
         ButtonAction::Click,
         ButtonAction::PlayPause,
         ButtonAction::Back,
@@ -54,6 +56,8 @@ impl ButtonAction {
         ButtonAction::NextChapter,
         ButtonAction::SeekBack,
         ButtonAction::SeekForward,
+        ButtonAction::FrameBack,
+        ButtonAction::FrameForward,
         ButtonAction::BackOneMinute,
         ButtonAction::ForwardOneMinute,
         ButtonAction::Mute,
@@ -83,6 +87,8 @@ impl ButtonAction {
             ButtonAction::NextChapter => tr!("action-next-chapter"),
             ButtonAction::SeekBack => tr!("action-seek-back"),
             ButtonAction::SeekForward => tr!("action-seek-forward"),
+            ButtonAction::FrameBack => tr!("action-frame-back"),
+            ButtonAction::FrameForward => tr!("action-frame-forward"),
             ButtonAction::BackOneMinute => tr!("action-back-minute"),
             ButtonAction::ForwardOneMinute => tr!("action-forward-minute"),
             ButtonAction::Mute => tr!("action-mute"),
@@ -128,6 +134,7 @@ pub enum AxisAction {
     #[default]
     Nothing,
     Seek,
+    Frames,
     Volume,
     Tilt,
     Turn,
@@ -136,8 +143,9 @@ pub enum AxisAction {
 }
 
 impl AxisAction {
-    pub const ALL: [AxisAction; 7] = [
+    pub const ALL: [AxisAction; 8] = [
         AxisAction::Seek,
+        AxisAction::Frames,
         AxisAction::Volume,
         AxisAction::Tilt,
         AxisAction::Turn,
@@ -150,6 +158,7 @@ impl AxisAction {
         match self {
             AxisAction::Nothing => tr!("action-nothing"),
             AxisAction::Seek => tr!("action-seek"),
+            AxisAction::Frames => tr!("action-frames"),
             AxisAction::Volume => tr!("settings-volume"),
             AxisAction::Tilt => tr!("action-tilt"),
             AxisAction::Turn => tr!("action-turn"),
@@ -161,6 +170,7 @@ impl AxisAction {
     /// A shorter label, for the controller picture.
     pub fn short_label(self) -> &'static str {
         match self {
+            AxisAction::Frames => tr!("action-short-frames"),
             AxisAction::Tilt => tr!("action-short-tilt"),
             AxisAction::Turn => tr!("action-short-turn"),
             AxisAction::Height => tr!("settings-height"),
@@ -349,12 +359,31 @@ impl HandBindings {
 
 /// Both controllers. The default: the right hand runs playback, the left
 /// the picture, with play/pause and seeking under either thumb; the right
-/// grip makes X/Y chapters, A a bookmark and the thumbstick press subtitles,
-/// and the left grip makes D-pad left (the adjust panel) the next preset.
+/// grip makes X/Y chapters, A a bookmark, the thumbstick press subtitles and
+/// its left / right single frames, and the left grip makes D-pad left (the
+/// adjust panel) the next preset.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Bindings {
     pub left: HandBindings,
+    #[serde(serialize_with = "save_right")]
     pub right: HandBindings,
+    /// Saved since the right grip's left / right steps frames: Nothing there
+    /// was chosen, not the default.
+    steps_frames: bool,
+}
+
+/// Leaves out what a version from before frames could be stepped can't read,
+/// for which it would drop every setting. It is the default, so it reads
+/// back.
+fn save_right<S: serde::Serializer>(right: &HandBindings, s: S) -> Result<S::Ok, S::Error> {
+    use serde::ser::Error;
+    let mut v = serde_json::to_value(right).map_err(S::Error::custom)?;
+    if right.grip_x == AxisAction::Frames
+        && let Some(v) = v.as_object_mut()
+    {
+        v.remove("grip_x");
+    }
+    v.serialize(s)
 }
 
 impl<'de> Deserialize<'de> for Bindings {
@@ -372,10 +401,15 @@ impl<'de> Deserialize<'de> for Bindings {
             }
             serde_json::from_value(v).map_err(D::Error::custom)
         };
-        Ok(Bindings {
+        let mut b = Bindings {
             left: hand("left", &defaults.left)?,
             right: hand("right", &defaults.right)?,
-        })
+            steps_frames: true,
+        };
+        if saved.get("steps_frames").is_none() && b.right.grip_x == AxisAction::Nothing {
+            b.right.grip_x = AxisAction::Frames;
+        }
+        Ok(b)
     }
 }
 
@@ -428,7 +462,7 @@ impl Default for Bindings {
                 stick_click: B::Mute,
                 stick_x: X::Seek,
                 stick_y: X::Volume,
-                grip_x: X::Nothing,
+                grip_x: X::Frames,
                 grip_y: X::Height,
                 grip: GripButtons {
                     south: B::Bookmark,
@@ -438,6 +472,7 @@ impl Default for Bindings {
                     ..GripButtons::default()
                 },
             },
+            steps_frames: true,
         }
     }
 }
@@ -478,6 +513,25 @@ mod tests {
         assert_eq!(grip.west, ButtonAction::PreviousChapter);
         assert_eq!(partial.left, Bindings::default().left);
         assert!(json.contains("\"grip\":{"), "{json}");
+    }
+
+    #[test]
+    fn stepping_frames_takes_the_grip_direction_that_was_free() {
+        // Saved before frames could be stepped.
+        let before = r#"{"right":{"grip_x":"nothing"}}"#;
+        let b: Bindings = serde_json::from_str(before).unwrap();
+        assert_eq!(b.right.grip_x, AxisAction::Frames);
+        let before = r#"{"right":{"grip_x":"zoom"}}"#;
+        let b: Bindings = serde_json::from_str(before).unwrap();
+        assert_eq!(b.right.grip_x, AxisAction::Zoom);
+        // Set to Nothing since, it stays.
+        let mut b = Bindings::default();
+        b.right.grip_x = AxisAction::Nothing;
+        let json = serde_json::to_string(&b).unwrap();
+        assert_eq!(serde_json::from_str::<Bindings>(&json).unwrap(), b);
+        // An older version can read what is saved.
+        let json = serde_json::to_string(&Bindings::default()).unwrap();
+        assert!(!json.contains("\"frames\""), "{json}");
     }
 
     #[test]
