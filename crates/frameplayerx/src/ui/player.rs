@@ -2172,7 +2172,8 @@ pub(super) fn picture_tab(ui: &mut egui::Ui, s: &mut ViewSettings, tv: bool) {
             tr!("adjust-exposure"),
             None,
             &mut s.exposure,
-            -2.0..=2.0,
+            // The darkest HDR films need 5 or so to show in a lit room.
+            -2.0..=6.0,
             0.0,
             "",
             2,
