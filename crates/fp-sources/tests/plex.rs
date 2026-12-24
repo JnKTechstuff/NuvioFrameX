@@ -725,7 +725,18 @@ fn tv_collections_facets_and_reset_resume_use_plex_metadata() {
         let value = if let Some(metadata) = metadata {
             json!({"MediaContainer":{"totalSize":metadata.len(),"Metadata":metadata}})
         } else if r.path().starts_with("/library/sections/1/") && !r.path().ends_with("/all") {
+            if r.path().ends_with("/filters") {
+                let filters = ["genre", "hdr", "audioLanguage", "contentRating"];
+                let filters = filters.map(|f| json!({"filter": f}));
+                return resp(
+                    200,
+                    serde_json::to_vec(&json!({"MediaContainer":{"Directory":filters}})).unwrap(),
+                    &[("Content-Type", "application/json")],
+                );
+            }
             let (title, key) = match r.path().rsplit('/').next().unwrap() {
+                "audioLanguage" => ("Deutsch", "de-DE"),
+                "contentRating" => ("PG-13", "PG-13"),
                 "genre" => ("Drama", "42"),
                 "studio" => ("Studio", "Studio"),
                 "year" => ("2024", "2024"),
@@ -790,9 +801,28 @@ fn tv_collections_facets_and_reset_resume_use_plex_metadata() {
     let facets = source.facets(&query).unwrap();
     assert_eq!(facets.genres, ["Drama"]);
     assert_eq!(facets.years, [2024]);
+    assert_eq!(facets.audio_languages[0].code, "de");
+    assert!(
+        facets.subtitle_languages.is_empty(),
+        "not one of its filters"
+    );
     query.genres = facets.genres;
+    query.age_ratings = facets.age_ratings;
+    query.audio_languages = facets.audio_languages;
+    query.video_types = facets.video_types;
     source.items(&query).unwrap();
-    assert!(server.requests().iter().any(|r| r.url.contains("genre=42")));
+    let requests = server.requests();
+    let listing = &requests
+        .iter()
+        .find(|r| r.url.contains("genre=42"))
+        .unwrap();
+    for part in ["hdr=1", "contentRating=PG-13", "audioLanguage=de-DE"] {
+        assert!(
+            listing.url.contains(part),
+            "{part} missing: {}",
+            listing.url
+        );
+    }
     let video = source
         .details(&source.item("100").unwrap().to_entry())
         .unwrap();

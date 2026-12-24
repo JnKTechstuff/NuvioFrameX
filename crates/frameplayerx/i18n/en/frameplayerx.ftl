@@ -1037,8 +1037,14 @@ filter-find-genre = Find a genre
 # A filter section: by the decade a film came out.
 filter-released = Released
 filter-studios = Studios
-# The kind of video file: 3D, DVD, Blu-ray, ISO.
+# The kind of video file: 3D, HDR, DVD, Blu-ray, ISO.
 filter-video-type = Video type
+# A filter section: "PG-13", "TV-MA".
+filter-age-rating = Age rating
+filter-find-age-rating = Find an age rating
+# A filter section: languages videos have subtitles in.
+filter-subtitle-language = Subtitle language
+filter-find-language = Find a language
 jf-no-filters = This library has no genres, studios or tags to filter by.
 # Short: a chip and a fact, the video was watched.
 jf-watched = Watched
@@ -1076,6 +1082,10 @@ jf-version-automatic-tip = The best that fits the server's maximum height
 
 # Short: a chip showing a filter that is on.
 filter-on-genre = Genre · { $genre }
+# Short: a chip showing a filter that is on, as the next two are.
+filter-on-age-rating = Age rating · { $rating }
+filter-on-audio = Audio · { $language }
+filter-on-subtitles = Subtitles · { $language }
 # Short: a chip, films from that decade ($decade is 1990, 2000...).
 filter-decade = { $decade }s
 # Short: a chip, $width is HD, 4K, 6K or 8K.

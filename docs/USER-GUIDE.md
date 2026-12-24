@@ -415,12 +415,14 @@ show plain media folders* is on.
 
 Poster grids are searched, sorted (title, date added, release date, rating,
 length, last watched, shuffle) and filtered by the server: unwatched, in
-progress, favorites, and **Filters** for genres, decades, resolution, video
-type, studios and tags. Video type has 3D, and on Jellyfin also DVD, Blu-ray
+progress, favorites, and **Filters** for genres, decades, age rating,
+resolution, video type, audio language, subtitle language, studios and tags.
+Video type has 3D, on Emby also HDR, and on Jellyfin also DVD, Blu-ray
 and ISO, where 3D narrows the others: 3D and Blu-ray together are the 3D
-Blu-rays. Series open by season and episode, with the series' and the
-season's extras after the episodes, each episode opened on its own
-followed in [Up next](#up-next-and-playlists) by the next, with
+Blu-rays. Emby has the languages and HDR for films only, and an older server
+may not have every filter. Series open by season and episode, with the
+series' and the season's extras after the episodes, each episode opened on
+its own followed in [Up next](#up-next-and-playlists) by the next, with
 [Skip intro, Skip recap and Skip credits](#skipping-intros-recaps-and-credits)
 where the server marks them. A video's details have the story, its *Extras*
 (the trailers, featurettes, deleted scenes and the like the server keeps
@@ -460,7 +462,8 @@ while you watch.
   on the server's disks; *Continue watching* and recent additions; a search of
   the server, with a *People* row of the actors whose names match (tap one to
   see what they are in); sorted and shuffled grids with unwatched and in-progress
-  filters, and genre, studio, decade and resolution filters. Shows open by
+  filters, and genre, studio, decade, age rating and resolution filters, with
+  HDR, audio language and subtitle language for films. Shows open by
   season and episode, with the show's and the season's extras after the
   episodes, each episode opened on its own followed in
   [Up next](#up-next-and-playlists) by the next, with

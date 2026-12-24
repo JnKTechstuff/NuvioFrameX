@@ -4,7 +4,8 @@
 use super::{BACKDROP, LANDSCAPE, LISTING_LIMIT, PAGE_LIMIT, POSTER, PlexSource, container};
 use crate::catalog::{
     Catalog, CatalogCapabilities, CatalogFacets, CatalogFilter, CatalogHome, CatalogItem,
-    CatalogKind, CatalogPage, CatalogQuery, CatalogSort, CatalogVersion, CatalogWidth, ExtraKind,
+    CatalogKind, CatalogLanguage, CatalogPage, CatalogQuery, CatalogSort, CatalogVersion,
+    CatalogVideoType, CatalogWidth, ExtraKind,
 };
 use crate::error::{Error, Result};
 use crate::json::{array, boolean, num, text, uint};
@@ -22,6 +23,9 @@ const CONTINUE_WATCHING: &str = "/hubs/continueWatching/items";
 /// The id of the playlists library: Plex keeps playlists apart from its
 /// libraries, and its apps show them as one.
 const PLAYLISTS: &str = "playlists";
+
+const AUDIO_LANGUAGE: &str = "audioLanguage";
+const SUBTITLE_LANGUAGE: &str = "subtitleLanguage";
 
 impl PlexSource {
     pub(super) fn libraries(&self) -> Result<Vec<CatalogItem>> {
@@ -446,7 +450,10 @@ impl PlexSource {
             ));
         }
         if query.filter == CatalogFilter::Favorites
-            || !query.video_types.is_empty()
+            || query
+                .video_types
+                .iter()
+                .any(|t| *t != CatalogVideoType::Hdr)
             || !query.tags.is_empty()
         {
             return Err(Error::Unsupported(
@@ -546,6 +553,20 @@ impl PlexSource {
                 };
                 p.append_pair("resolution", named);
             }
+            if query.video_types.contains(&CatalogVideoType::Hdr) {
+                p.append_pair("hdr", "1");
+            }
+            if !query.age_ratings.is_empty() {
+                p.append_pair("contentRating", &query.age_ratings.join(","));
+            }
+            for (key, languages) in [
+                (AUDIO_LANGUAGE, &query.audio_languages),
+                (SUBTITLE_LANGUAGE, &query.subtitle_languages),
+            ] {
+                if !languages.is_empty() {
+                    p.append_pair(key, &CatalogLanguage::any_of(languages));
+                }
+            }
             if !query.years.is_empty() {
                 p.append_pair(
                     "year",
@@ -578,6 +599,24 @@ impl PlexSource {
             }
         }
         Ok(names)
+    }
+
+    /// Field `field` of what a library lists at `kind`: nothing when it has
+    /// no such list, as older servers don't.
+    fn choices(&self, section: &str, kind: &str, field: &str) -> Vec<String> {
+        match self.json(&format!(
+            "/library/sections/{}/{kind}",
+            encode_form_value(section)
+        )) {
+            Ok(v) => array(container(&v), "Directory")
+                .iter()
+                .filter_map(|d| text(d, field))
+                .collect(),
+            Err(e) => {
+                log::debug!("filters of {}: {e}", self.name);
+                Vec::new()
+            }
+        }
     }
 }
 
@@ -743,12 +782,32 @@ impl Catalog for PlexSource {
             .filter_map(|s| s.parse().ok())
             .collect();
         years.sort_unstable_by(|a, b| b.cmp(a));
+        // Which others a library has depends on its kind and the server.
+        let filters = self.choices(section, "filters", "filter");
+        let choices = |kind: &str| {
+            if filters.iter().any(|f| f == kind) {
+                self.choices(section, kind, "key")
+            } else {
+                Vec::new()
+            }
+        };
+        let mut age_ratings = choices("contentRating");
+        // Its word for those without one.
+        age_ratings.retain(|r| r != "None");
         Ok(CatalogFacets {
             genres,
             studios,
             years,
             tags: Vec::new(),
-            video_types: Vec::new(),
+            video_types: filters
+                .iter()
+                .any(|f| f == "hdr")
+                .then_some(CatalogVideoType::Hdr)
+                .into_iter()
+                .collect(),
+            age_ratings,
+            audio_languages: CatalogLanguage::of(choices(AUDIO_LANGUAGE)),
+            subtitle_languages: CatalogLanguage::of(choices(SUBTITLE_LANGUAGE)),
         })
     }
 
