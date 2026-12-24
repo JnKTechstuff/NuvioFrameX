@@ -1505,17 +1505,21 @@ tracks and restart from the current position, keeping the pause state.
 Selected Plex subtitles are burned into the picture. Plex keeps the tracks you
 pick for the video, so its other apps start with them too. Downloaded
 subtitles also work while Plex transcodes. Selecting one turns off any Plex
-subtitle and plays the downloaded file locally. Plex uses progressive
-H.264/AAC video; multipart originals require a server transcode. Its server
-must permit transcoding. HLS-only delivery is not supported.
+subtitle and plays the downloaded file locally. Multipart originals require a
+server transcode. The server must permit transcoding, and HLS-only delivery is
+not supported.
 
 The server does the work, so how far it can go depends on it: a server
 without a graphics card may not keep up with an 8K file, whatever the
 size asked. Jellyfin and Emby send H.264, or HEVC when their admin allowed
-it (Dashboard › Playback › Transcoding). The servers have limits of their
-own: Emby needs 36 Mbit/s for anything above 1080p, or the picture comes
-smaller, so it is asked for that much even when the file has less; Plex sends
-at most 20 Mbit/s whatever the size.
+it (Dashboard › Playback › Transcoding). Plex sends HEVC when its server can
+encode it, which takes Plex Media Server 1.41.3 or later, a Plex Pass, a
+graphics chip that encodes HEVC, and HEVC turned on in the server's
+Transcoder settings; else H.264, which is also asked for when a transcode to
+HEVC doesn't start. HEVC looks better at the same data rate, and keeps HDR.
+The servers have limits of their own: Emby needs 36 Mbit/s for anything above
+1080p, or the picture comes smaller, so it is asked for that much even when
+the file has less; Plex sends at most 20 Mbit/s whatever the size.
 
 ## Display
 

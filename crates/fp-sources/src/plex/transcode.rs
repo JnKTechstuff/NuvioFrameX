@@ -1,6 +1,6 @@
 //! Plex progressive encodes use the same streamed ByteSource and seek restarts.
 
-use super::{PlexSource, resource_url};
+use super::{Endpoint, PlexSource, resource_url};
 use crate::error::{Error, Result};
 use crate::json::{array, boolean, num, text, uint};
 use crate::transcode::{self, Streamed, TranscodeTarget};
@@ -9,7 +9,9 @@ use crate::watch::WatchSession;
 use fp_core::source::{ByteSource, Entry};
 use fp_core::sync::lock;
 use serde_json::Value;
+use std::io::{Cursor, Read};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 /// Relay passes on 2 Mbit/s, sound included.
 const RELAY_BITRATE: u64 = 1_800_000;
@@ -17,6 +19,11 @@ const RELAY_BITRATE: u64 = 1_800_000;
 /// What Plex is asked for above 1080p. It sends 20 Mbit/s at most, but less
 /// than half of that, or only 1080p, when asked for no more.
 const WIDE_BITRATE: u64 = 200_000_000;
+
+/// The video codecs a transcode may be in. A server that encodes HEVC (1.41.3
+/// or later, with a Plex Pass and the hardware) sends that, any other H.264.
+const HEVC_OR_H264: &str = "hevc,h264";
+const H264: &str = "h264";
 
 impl PlexSource {
     pub(super) fn targets(&self, video: &Entry) -> Result<Vec<TranscodeTarget>> {
@@ -103,56 +110,76 @@ impl PlexSource {
             log::warn!("{}: saving the tracks picked: {e}", self.name);
         }
         let endpoint = self.client()?;
-        let encoding = crate::watch::session_id();
-        if let Some(before) = lock(&self.encoding).replace(encoding.clone()) {
-            stop(&endpoint.client, &endpoint.base, &before);
-        }
-        let mut query = url::form_urlencoded::Serializer::new(String::new());
-        query.append_pair("path", &format!("/library/metadata/{}", location.id))
-            .append_pair("mediaIndex", &media_index.to_string()).append_pair("partIndex", "-1")
-            .append_pair("protocol", "http").append_pair("directPlay", "0").append_pair("directStream", "1")
-            .append_pair("offset", &if start.is_finite() { start.max(0.0) } else { 0.0 }.to_string())
-            .append_pair("videoResolution", &format!("{width}x{height}"))
-            .append_pair("videoBitrate", &(bitrate / 1000).to_string())
-            .append_pair("X-Plex-Client-Profile-Name", "Generic")
-            .append_pair("X-Plex-Client-Profile-Extra", "add-transcode-target(type=videoProfile&context=streaming&protocol=http&container=mkv&videoCodec=h264&audioCodec=aac&subtitleCodec=srt)")
-            .append_pair("session", &encoding)
-            .append_pair("X-Plex-Session-Identifier", watch.map_or(encoding.as_str(), |s| s.id.as_str()));
-        if let Some(watch) = watch {
-            if let Some(audio) = &watch.audio_stream {
-                query.append_pair("audioStreamID", audio);
-            }
-            if let Some(subtitle) = &watch.subtitle_stream {
-                query.append_pair("subtitleStreamID", subtitle);
-                query.append_pair("subtitles", if subtitle == "0" { "none" } else { "burn" });
-            }
-        }
-        let query = query.finish();
-        let decision = self
-            .json(&format!("/video/:/transcode/universal/decision?{query}"))
-            .and_then(|value| {
-                let decision = super::container(&value);
-                if num(decision, "generalDecisionCode").is_some_and(|n| n >= 2000.0) {
-                    return Err(Error::Unsupported(
-                        text(decision, "generalDecisionText")
-                            .unwrap_or_else(|| "Plex declined transcoding".into()),
-                    ));
-                }
-                Ok(())
-            });
-        let body = decision
-            .and_then(|_| {
-                resource_url(
-                    &endpoint.base,
-                    &format!("/video/:/transcode/universal/start.mkv?{query}"),
+        let request = |encoding: &str, codecs: &str| {
+            let mut query = url::form_urlencoded::Serializer::new(String::new());
+            query
+                .append_pair("path", &format!("/library/metadata/{}", location.id))
+                .append_pair("mediaIndex", &media_index.to_string())
+                .append_pair("partIndex", "-1")
+                .append_pair("protocol", "http")
+                .append_pair("directPlay", "0")
+                // Else an HEVC file could come as it is, not transcoded.
+                .append_pair("directStream", "0")
+                .append_pair(
+                    "offset",
+                    &if start.is_finite() {
+                        start.max(0.0)
+                    } else {
+                        0.0
+                    }
+                    .to_string(),
                 )
-            })
-            .and_then(|url| endpoint.client.get_stream(&url));
-        let body = match body {
-            Ok(body) => body,
-            Err(e) => {
-                stop(&endpoint.client, &endpoint.base, &encoding);
-                return Err(e);
+                .append_pair("videoResolution", &format!("{width}x{height}"))
+                .append_pair("videoBitrate", &(bitrate / 1000).to_string())
+                .append_pair("X-Plex-Client-Profile-Name", "Generic")
+                .append_pair(
+                    "X-Plex-Client-Profile-Extra",
+                    &format!(
+                        "add-transcode-target(type=videoProfile&context=streaming&protocol=http\
+                         &container=mkv&videoCodec={codecs}&audioCodec=aac&subtitleCodec=srt)"
+                    ),
+                )
+                .append_pair("session", encoding)
+                .append_pair(
+                    "X-Plex-Session-Identifier",
+                    watch.map_or(encoding, |s| s.id.as_str()),
+                );
+            if let Some(watch) = watch {
+                if let Some(audio) = &watch.audio_stream {
+                    query.append_pair("audioStreamID", audio);
+                }
+                if let Some(subtitle) = &watch.subtitle_stream {
+                    query.append_pair("subtitleStreamID", subtitle);
+                    query.append_pair("subtitles", if subtitle == "0" { "none" } else { "burn" });
+                }
+            }
+            query.finish()
+        };
+        let mut codecs = if self.hevc_fails.load(Ordering::Relaxed) {
+            H264
+        } else {
+            HEVC_OR_H264
+        };
+        let (encoding, body) = loop {
+            let encoding = crate::watch::session_id();
+            if let Some(before) = lock(&self.encoding).replace(encoding.clone()) {
+                stop(&endpoint.client, &endpoint.base, &before);
+            }
+            let (hevc, body) = self.start_encoding(&endpoint, &request(&encoding, codecs));
+            match body {
+                Ok(body) => break (encoding, body),
+                Err(e) => {
+                    stop(&endpoint.client, &endpoint.base, &encoding);
+                    if !hevc || codecs == H264 {
+                        return Err(e);
+                    }
+                    log::warn!(
+                        "{}: transcoding to HEVC failed ({e}); asking for H.264",
+                        self.name
+                    );
+                    self.hevc_fails.store(true, Ordering::Relaxed);
+                    codecs = H264;
+                }
             }
         };
         let active = self.encoding.clone();
@@ -171,6 +198,45 @@ impl PlexSource {
 }
 
 impl PlexSource {
+    /// Starts the encode `query` asks for: whether it is to HEVC, and its
+    /// stream once the first of it has come.
+    fn start_encoding(
+        &self,
+        endpoint: &Endpoint,
+        query: &str,
+    ) -> (bool, Result<Box<dyn Read + Send>>) {
+        let decision = match self.json(&format!("/video/:/transcode/universal/decision?{query}")) {
+            Ok(v) => v,
+            Err(e) => return (false, Err(e)),
+        };
+        let decision = super::container(&decision);
+        let hevc = array(decision, "Metadata")
+            .iter()
+            .flat_map(|item| array(item, "Media"))
+            .flat_map(|media| array(media, "Part"))
+            .flat_map(|part| array(part, "Stream"))
+            .any(|s| {
+                uint(s, "streamType") == Some(1) && text(s, "codec").as_deref() == Some("hevc")
+            });
+        if num(decision, "generalDecisionCode").is_some_and(|n| n >= 2000.0) {
+            let why = text(decision, "generalDecisionText")
+                .unwrap_or_else(|| "Plex declined transcoding".into());
+            return (hevc, Err(Error::Unsupported(why)));
+        }
+        let path = format!("/video/:/transcode/universal/start.mkv?{query}");
+        let body = resource_url(&endpoint.base, &path).and_then(|url| {
+            let mut body = endpoint.client.get_stream(&url)?;
+            let mut first = vec![0; 64 << 10];
+            let n = body.read(&mut first)?;
+            if n == 0 {
+                return Err(Error::parse("Plex transcode", "nothing came"));
+            }
+            first.truncate(n);
+            Ok(Box::new(Cursor::new(first).chain(body)) as Box<dyn Read + Send>)
+        });
+        (hevc, body)
+    }
+
     /// Saves the picked tracks as the server's own choice for the video. A
     /// transcode has the audio and burns in the subtitles saved there,
     /// whatever its address asks for; it only honours having no subtitles.
