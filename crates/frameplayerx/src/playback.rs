@@ -145,10 +145,13 @@ pub struct Playback {
     /// identifies. None once it has, and for another video track than the
     /// file's own, as the library keeps only that one's format.
     format_search: Option<SecondReader<DetectedFormat>>,
-    /// No colour is picked for this video's chroma key, so it starts with
-    /// the one found in it: none had its own key when opened, and none was
-    /// picked since.
+    /// No colour is known for this video's chroma key, so it starts with the
+    /// one found in it: neither it nor its server had one when opened, and
+    /// none was picked since.
     colour_open: bool,
+    /// How far apart the lenses that filmed it were, metres, if its server
+    /// says.
+    pub lens_spacing: Option<f32>,
     pub heatmap: Option<Heatmap>,
     pub markers: Vec<Marker>,
     pub(crate) trickplay: Option<crate::trickplay::Preview>,
@@ -1092,6 +1095,7 @@ fn open_request(
         backdrop,
         format_search,
         colour_open: find_colour || !settings_v.own_key(),
+        lens_spacing: told.lens_spacing,
         keyframes,
         settings_dirty: false,
         heatmap,

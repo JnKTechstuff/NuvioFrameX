@@ -1393,6 +1393,7 @@ impl App {
                 a.lights = self.background_lights;
             }
             video.format = p.format;
+            video.lens_spacing = p.lens_spacing;
             let height = if p.format.projection == Projection::Flat {
                 s.screen_height + self.floor_lift(anchor, &s)
             } else {

@@ -547,7 +547,9 @@ heights it [transcodes](#server-transcoding) to.
 - **How a video is shown:** a HereSphere API can say that a video's eyes are
   the other way round, that it has [its own mask](#videos-with-their-own-mask-_alpha),
   or that it was filmed against a green or blue screen, and the video starts
-  that way. What you save for a video goes before it.
+  that way. What you save for a video goes before it. It can also say how far
+  apart the camera's lenses were, which [Comfort focus](#comfort-focus) uses
+  to get distances and sizes right.
 - **Watch state:** a HereSphere API that asks for playback events gets the
   ones HereSphere itself sends (open, play, pause and close, with the
   position), from which the server counts plays and keeps resume points;
@@ -1145,7 +1147,9 @@ where the headset doesn't track them, it follows gently, over about a
 second for something nearer and half a second for something farther.
 Something that passes in front of what you look at leaves the picture as
 it is, unless it stays for about a second or your eyes go to it.
-It assumes the camera's lenses were 63 mm apart, the average eye spacing.
+It takes the camera's lenses to have been 63 mm apart, the average eye
+spacing, unless a [HereSphere API](#deovr-feeds-and-heresphere-apis) says how
+far apart they really were.
 Settings › Picture › **VR** turns it on for every video; turning it
 on or off for one video keeps that video's choice, and the button beside
 it goes back to the setting.

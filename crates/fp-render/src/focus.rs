@@ -4,9 +4,9 @@
 //! direction alone, so the video's disparity stays horizontal in the room
 //! whatever the head does. Roll or swing the head and the eyes' baseline no
 //! longer matches it: near detail gets vertical disparity and won't fuse.
-//! Comfort focus gives each camera a position, [`LENS_SPACING`] apart, and
-//! models its picture as a sphere of radius [`Focus::distance`] centred on
-//! it. Each eye's ray starts at that eye's real offset from its camera and
+//! Comfort focus gives each camera a position, as far apart as the video's
+//! server says ([`LENS_SPACING`] when nothing does), and models its picture
+//! as a sphere of radius [`Focus::distance`] centred on it. Each eye's ray starts at that eye's real offset from its camera and
 //! is intersected with the sphere, then the hit is looked up from the
 //! camera, which is geometrically right for any point at that radius. A
 //! level, forward-facing head with eyes at the lens spacing has zero
@@ -706,8 +706,8 @@ pub(crate) fn estimate_kappa(
     Ok(kappa_at(refined))
 }
 
-/// Lens spacing assumed for every video, metres: the average adult eye
-/// spacing, which stereo rigs are built to match.
+/// Lens spacing assumed for a video nothing is known of, metres: the average
+/// adult eye spacing, which stereo rigs are built to match.
 pub(crate) const LENS_SPACING: f32 = 0.063;
 /// The distance in focus before the first reading: the farthest, where the
 /// re-projection moves nothing, so the picture starts as filmed.
@@ -811,8 +811,13 @@ impl Lever {
 /// the point between them, for an `aim` in the play space, and the line
 /// through the eyes as the aim sees it (the video's frame, unit; zero
 /// where there is none). No lever with the head level, facing the video's
-/// front, and the eyes the lens spacing apart.
-pub(crate) fn redraw_lever(scene: &SceneParams, aim: Vec3, offsets: [Vec3; 2]) -> (Lever, Vec3) {
+/// front, and the eyes the lenses' `spacing` apart.
+pub(crate) fn redraw_lever(
+    scene: &SceneParams,
+    aim: Vec3,
+    offsets: [Vec3; 2],
+    spacing: f32,
+) -> (Lever, Vec3) {
     let room = scene.anchor_inv.transform_vector3(aim);
     let Some(d) = scene.correction.transform_vector3(room).try_normalize() else {
         return (Lever::default(), Vec3::ZERO);
@@ -824,7 +829,7 @@ pub(crate) fn redraw_lever(scene: &SceneParams, aim: Vec3, offsets: [Vec3; 2]) -
         .into_iter()
         .zip(offsets)
         .map(|(side, o)| {
-            let camera = Vec3::X * (side * 0.5 * LENS_SPACING);
+            let camera = Vec3::X * (side * 0.5 * spacing);
             let off = across(scene.correction.transform_vector3(o) - camera);
             match line {
                 Some(line) => Lever {
@@ -845,15 +850,15 @@ pub(crate) fn redraw_lever(scene: &SceneParams, aim: Vec3, offsets: [Vec3; 2]) -
 }
 
 /// How near a point is, 1/metres from between the cameras, that the
-/// cameras ([`LENS_SPACING`] apart) see `kappa` either side of lattice
+/// cameras (`spacing` metres apart) see `kappa` either side of lattice
 /// angle `along` ([`aim_angles`]): the left one at `along + kappa`, the
 /// right one at `along - kappa`, on the same row. In the triangle of the
 /// cameras and the point, the angle at the point is `2 kappa`, opposite the
 /// baseline, so the law of sines gives the sides: exact wherever the point
-/// is, where `0.5 * LENS_SPACING / tan(kappa)` holds only straight ahead
+/// is, where `0.5 * spacing / tan(kappa)` holds only straight ahead
 /// (off to the side the baseline is seen at a slant, and reads too far by
 /// 1/cos(along): 22% at 35°). 0 for a disparity at or below zero.
-pub(crate) fn nearness(along: f32, kappa: f32) -> f32 {
+pub(crate) fn nearness(along: f32, kappa: f32, spacing: f32) -> f32 {
     if !(kappa > 0.0 && along.is_finite()) {
         return 0.0;
     }
@@ -864,24 +869,25 @@ pub(crate) fn nearness(along: f32, kappa: f32) -> f32 {
         return 0.0;
     }
     // 1 / the point's range from the left camera.
-    let inv_left = (2.0 * kappa).sin() / (LENS_SPACING * sin_right);
+    let inv_left = (2.0 * kappa).sin() / (spacing * sin_right);
     // Its range from between the cameras, along the left camera's ray.
-    let b = LENS_SPACING * inv_left;
+    let b = spacing * inv_left;
     let m = 1.0 - b * left.cos() + 0.25 * b * b;
     inv_left / m.max(1e-12).sqrt()
 }
 
 /// The disparity per eye, radians, below which something seen at lattice
 /// angle `along` is farther than [`KAPPA_FAR`] means straight ahead: the
-/// baseline spans `cos(along)` of its angle there, to first order.
-pub(crate) fn far_kappa(along: f32) -> f32 {
-    KAPPA_FAR * along.cos()
+/// baseline spans `cos(along)` of its angle there, to first order, and as
+/// much more of it as lenses `spacing` apart are wider than usual.
+pub(crate) fn far_kappa(along: f32, spacing: f32) -> f32 {
+    KAPPA_FAR * along.cos() * (spacing / LENS_SPACING)
 }
 
 /// Per-eye vergence relief (radians) for something `nearness` (1/metres)
 /// away: [`correction_from_kappa`] of its disparity straight ahead, which is
-/// how far the eyes converge on it once the re-projection draws it at that
-/// distance from where they are.
+/// how far the eyes, [`LENS_SPACING`] apart as most are, converge on it once
+/// the re-projection draws it at that distance from where they are.
 pub(crate) fn relief_at(nearness: f32) -> f32 {
     correction_from_kappa((0.5 * LENS_SPACING * nearness).atan())
 }
@@ -889,13 +895,13 @@ pub(crate) fn relief_at(nearness: f32) -> f32 {
 /// How near (1/metres) what lies at the aim is: the middle patch's reading,
 /// else the median of the ring round it, or none when neither can be
 /// measured. `along` is the aim's lattice angle ([`aim_angles`]); each patch
-/// is triangulated at its own.
-pub(crate) fn aim_reading(scores: &[[f32; 2]], along: f32) -> Option<f32> {
+/// is triangulated at its own, by lenses `spacing` metres apart.
+pub(crate) fn aim_reading(scores: &[[f32; 2]], along: f32, spacing: f32) -> Option<f32> {
     let curves = scores.as_chunks::<CANDIDATES>().0;
     let read = |i: usize| {
         let at = along + ((i % GRID_W) as f32 - 1.0) * GRID_ALONG;
-        let kappa = estimate_kappa(curves.get(i)?, far_kappa(at)).ok()?;
-        Some(nearness(at, kappa))
+        let kappa = estimate_kappa(curves.get(i)?, far_kappa(at, spacing)).ok()?;
+        Some(nearness(at, kappa, spacing))
     };
     if let Some(n) = read(AIM_PATCH) {
         return Some(n);
@@ -927,6 +933,9 @@ pub(crate) struct Focus {
 /// Correction tracker across frames.
 #[derive(Default)]
 pub(crate) struct ComfortFocus {
+    /// How far apart the video's lenses were, metres, when that is known
+    /// ([`ComfortFocus::filmed_with`]).
+    lens_spacing: Option<f32>,
     /// Newest reading not yet folded in by [`ComfortFocus::step`]: how near
     /// what lay at its aim was, 1/metres (`None`: nothing to match there),
     /// and the lattice angle `along` there.
@@ -1000,15 +1009,31 @@ impl ComfortFocus {
     pub fn reset(&mut self) {
         *self = Self {
             eyes: self.eyes,
+            lens_spacing: self.lens_spacing,
             ..Self::default()
         };
+    }
+
+    /// How far apart the lenses that filmed the video were, metres (`None`:
+    /// nothing says), which is what they are taken to be from now on.
+    pub fn filmed_with(&mut self, spacing: Option<f32>) -> f32 {
+        if self.lens_spacing != spacing {
+            // Another video: distances read with the last one's are not its.
+            self.reset();
+            self.lens_spacing = spacing;
+        }
+        self.spacing()
+    }
+
+    fn spacing(&self) -> f32 {
+        self.lens_spacing.unwrap_or(LENS_SPACING)
     }
 
     /// Takes the read-back patch scores of a completed frame and the lattice
     /// angle `along` where they aimed ([`aim_angles`]), and tells whether
     /// they gave a distance.
     pub fn ingest(&mut self, scores: &[[f32; 2]], along: f32) -> bool {
-        let nearness = aim_reading(scores, along);
+        let nearness = aim_reading(scores, along, self.spacing());
         self.pending = Some((nearness, along));
         nearness.is_some()
     }
@@ -1624,12 +1649,12 @@ mod tests {
     /// The distance read for something `distance` metres straight ahead,
     /// filmed with a 65 mm baseline.
     fn read_as(distance: f32) -> f32 {
-        1.0 / nearness(0.0, kappa_for(distance))
+        1.0 / nearness(0.0, kappa_for(distance), LENS_SPACING)
     }
 
     /// The correction for what lies at the aim of `scores`.
     fn aim_correction(scores: &[[f32; 2]]) -> Option<f32> {
-        aim_reading(scores, 0.0).map(relief_at)
+        aim_reading(scores, 0.0, LENS_SPACING).map(relief_at)
     }
 
     const FRAME: Duration = Duration::from_millis(11);
@@ -1785,7 +1810,7 @@ mod tests {
                 let [l, l_tilt] = angles(p + half);
                 let [r, r_tilt] = angles(p - half);
                 assert!((l_tilt - r_tilt).abs() < 1e-5, "both on one row");
-                let n = nearness((l + r) / 2.0, (l - r) / 2.0);
+                let n = nearness((l + r) / 2.0, (l - r) / 2.0, LENS_SPACING);
                 assert!(
                     (n * d - 1.0).abs() < 1e-3,
                     "{d} m at {along}°, {tilt}° read as {} m",
@@ -1801,8 +1826,8 @@ mod tests {
                 "{d} m read as {got} m"
             );
         }
-        assert_eq!(nearness(0.0, 0.0), 0.0);
-        assert_eq!(nearness(0.0, -0.01), 0.0);
+        assert_eq!(nearness(0.0, 0.0, LENS_SPACING), 0.0);
+        assert_eq!(nearness(0.0, -0.01, LENS_SPACING), 0.0);
     }
 
     #[test]
@@ -2183,25 +2208,35 @@ mod tests {
         // The eyes of a head turned `by`, the lens spacing apart.
         let eyes = |by: Quat| [by * Vec3::NEG_X * half, by * Vec3::X * half];
         // Level and facing the front: where the cameras were.
-        let (none, line) = redraw_lever(&p, AHEAD, eyes(Quat::IDENTITY));
+        let (none, line) = redraw_lever(&p, AHEAD, eyes(Quat::IDENTITY), LENS_SPACING);
         assert!(none.length() < 1e-6, "{none:?}");
         assert!(line.abs_diff_eq(Vec3::X, 1e-6), "{line}");
         // Turned 50° to the right, looking that way: the pictures only move
         // towards or away from each other.
         let turn = Quat::from_rotation_y(-50f32.to_radians());
-        let (turned, line) = redraw_lever(&p, turn * AHEAD, eyes(turn));
+        let (turned, line) = redraw_lever(&p, turn * AHEAD, eyes(turn), LENS_SPACING);
         let want = half * (1.0 - 50f32.to_radians().cos());
         assert!((turned.side - want).abs() < 1e-5, "{turned:?} vs {want}");
         assert!(turned.up < 1e-6, "{turned:?}");
         assert!(line.abs_diff_eq(turn * Vec3::X, 1e-5), "{line}");
         // Lying on one side, looking ahead: as far off the line through
         // the eyes as along it.
-        let (lying, line) = redraw_lever(&p, AHEAD, eyes(Quat::from_rotation_z(FRAC_PI_2)));
+        let (lying, line) = redraw_lever(
+            &p,
+            AHEAD,
+            eyes(Quat::from_rotation_z(FRAC_PI_2)),
+            LENS_SPACING,
+        );
         assert!((lying.up - half).abs() < 1e-5, "{lying:?}");
         assert!((lying.side - half).abs() < 1e-5, "{lying:?}");
         assert!(line.abs_diff_eq(Vec3::Y, 1e-5), "{line}");
         // Wider eyes than the lenses, level: along it only.
-        let (wide, _) = redraw_lever(&p, AHEAD, [Vec3::NEG_X * 0.034, Vec3::X * 0.034]);
+        let (wide, _) = redraw_lever(
+            &p,
+            AHEAD,
+            [Vec3::NEG_X * 0.034, Vec3::X * 0.034],
+            LENS_SPACING,
+        );
         assert!(
             (wide.side - (0.034 - half)).abs() < 1e-6 && wide.up < 1e-6,
             "{wide:?}"
@@ -2210,7 +2245,7 @@ mod tests {
         // of it is off the line, where a wrong distance pulls the pictures
         // apart, as along it.
         let down = turn * Quat::from_rotation_x(-25f32.to_radians());
-        let (both, _) = redraw_lever(&p, down * AHEAD, eyes(turn));
+        let (both, _) = redraw_lever(&p, down * AHEAD, eyes(turn), LENS_SPACING);
         assert!((both.side - 0.0113).abs() < 0.0005, "{both:?}");
         assert!((both.up - 0.0102).abs() < 0.0005, "{both:?}");
     }

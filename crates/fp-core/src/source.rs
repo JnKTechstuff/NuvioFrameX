@@ -262,6 +262,8 @@ pub struct ServerView {
     pub chroma_key: bool,
     /// The backdrop's colour, sRGB 0..1, when the server gives a usable one.
     pub key_color: Option<[f32; 3]>,
+    /// How far apart the cameras' lenses were, metres.
+    pub lens_spacing: Option<f32>,
 }
 
 impl ServerView {

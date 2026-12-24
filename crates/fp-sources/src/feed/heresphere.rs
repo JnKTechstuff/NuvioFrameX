@@ -16,6 +16,11 @@ use serde_json::Value;
 /// black), or the backdrop is black.
 const GREY: f64 = 0.1;
 
+/// Lens spacings that can be meant, centimetres: from a pair of tiny cameras
+/// to one wide enough to make people look like dolls. A server that doesn't
+/// know sends 0.
+const LENS_SPACINGS: std::ops::RangeInclusive<f64> = 1.0..=20.0;
+
 /// How a HereSphere video's document says to show it, beyond its format.
 fn server_view(v: &Value) -> ServerView {
     let settings = |key| get(v, key).filter(|s| s.is_object());
@@ -45,6 +50,9 @@ fn server_view(v: &Value) -> ServerView {
         masked,
         chroma_key: key.is_some(),
         key_color,
+        lens_spacing: num(v, "cameraIPD")
+            .filter(|cm| LENS_SPACINGS.contains(cm))
+            .map(|cm| (cm / 100.0) as f32),
     }
 }
 
@@ -394,6 +402,13 @@ mod tests {
         for none in [json!({}), json!({"red1": 0.02, "cutoff1": 0.2})] {
             let view = key(none);
             assert!(view.chroma_key && view.key_color.is_none());
+        }
+
+        // Centimetres; anything else isn't one.
+        let spacing = |cm: Value| video(json!({"cameraIPD": cm})).view.lens_spacing;
+        assert_eq!(spacing(json!(6.5)), Some(0.065));
+        for none in [json!(0), json!(null), json!(65), json!(0.065), json!("")] {
+            assert_eq!(spacing(none), None);
         }
 
         // It goes with the video to the player.

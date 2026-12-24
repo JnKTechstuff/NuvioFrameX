@@ -2312,7 +2312,8 @@ impl Renderer {
             let at = to_world.map(|m| m.w_axis.truncate());
             let mid = (at[0] + at[1]) * 0.5;
             let offsets = at.map(|e| room(e - mid));
-            let (lever, line) = crate::focus::redraw_lever(&p, aim, offsets);
+            let spacing = self.comfort_focus.filmed_with(video.lens_spacing);
+            let (lever, line) = crate::focus::redraw_lever(&p, aim, offsets, spacing);
             self.comfort_focus
                 .follows_eyes(self.focus_aim.from() != crate::focus::AimFrom::Head);
             let focus = self.comfort_focus.step(now, lever);
@@ -2340,6 +2341,7 @@ impl Renderer {
             // The measurement reads the video as filmed, without it.
             params::set_comfort_focus(
                 &mut p,
+                spacing,
                 focus.relief,
                 focus.distance,
                 offsets,
