@@ -1257,6 +1257,9 @@ button-bumper = Bumper
 button-stick-press = Thumbstick press
 toast-sound-on = Sound on
 toast-muted = Muted
+# Another installed copy of the app was started while this one is open. That
+# one has quit again.
+toast-already-open = FramePlayerX is already open. To use the other copy, close this one first.
 toast-no-room = This headset can't show your room
 toast-room-mask = Room on: through the video's mask
 toast-room-off = Room off
@@ -1441,6 +1444,10 @@ quick-connect-authorized-toast = Quick Connect authorized!
 worker-thumbnails = Preparing thumbnails
 # Shown with a count: Reading videos 3/40.
 worker-reading = Reading videos
+# The whole page when an older copy of the app is started after a newer one
+# changed the library. The update settings are under it.
+outdated-title = Update FramePlayerX to use your library
+outdated-desc = A newer version was used on this headset, and this one can't open the library it saved. Nothing is lost: update here, or start the newer copy instead.
 crash-title = FramePlayerX stopped unexpectedly
 crash-desc = It crashed the last time it ran. A crash report tells its developers what went wrong so that they can fix it. Sending one is up to you: nothing is sent unless you choose Send report.
 crash-sending = Sending…

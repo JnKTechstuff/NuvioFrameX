@@ -371,6 +371,9 @@ pub struct App {
     /// and what it says, waiting for the library panel to show.
     start_check: Option<u64>,
     update_notice: Option<String>,
+    /// Another copy was started and quit again, as this one is open: to be
+    /// said once it can be read, not behind SteamVR's dashboard.
+    already_open: bool,
     /// Removable drives seen at the last check, and when that was.
     mounts: Vec<std::path::PathBuf>,
     mounts_checked: Instant,
@@ -494,9 +497,19 @@ fn floating_panel(px: [u32; 2], width_m: f32, ppp: f32) -> Panel {
 
 impl App {
     pub fn new(settings: Settings, library: Library) -> App {
+        App::build(settings, library, false)
+    }
+
+    /// Only the page asking to update FramePlayerX, for a library this
+    /// version can't use ([`fp_library::Error::TooNew`]).
+    pub fn outdated(settings: Settings) -> fp_library::Result<App> {
+        Ok(App::build(settings, Library::open_in_memory()?, true))
+    }
+
+    fn build(settings: Settings, library: Library, outdated: bool) -> App {
         crate::i18n::set_language(&settings.interface_language());
         crate::clock::set_24_hour(settings.clock_24_hour);
-        let services = Services::new(&settings, library);
+        let services = Services::new(&settings, library, outdated);
         let thumbs = ui::thumbs::Thumbs::new(services.opener.clone(), services.images.clone(), 3);
         let skip_thumbs =
             ui::thumbs::Thumbs::new(services.opener.clone(), services.images.clone(), 1);
@@ -533,7 +546,10 @@ impl App {
             quick_connect_request: 0,
             settings,
             services,
-            ui: UiState::default(),
+            ui: UiState {
+                outdated,
+                ..UiState::default()
+            },
             thumbs,
             skip_thumbs,
             panels,
@@ -608,6 +624,7 @@ impl App {
             update_check: 0,
             start_check: None,
             update_notice: None,
+            already_open: false,
             mounts: crate::drives::removable_mounts(),
             // In the past, so the first check (and mount) runs at once.
             mounts_checked: Instant::now()
@@ -623,6 +640,10 @@ impl App {
         };
         app.offsets = app.settings.panel_offsets;
         app.apply_ui_scale();
+        if outdated {
+            app.check_updates();
+            return app;
+        }
         app.refresh_subtitle_account();
         app.maintain_subtitle_downloads();
         app.check_last_run();
@@ -947,6 +968,11 @@ impl App {
             }
             self.last_status = Some(s);
         }
+    }
+
+    /// Another copy was started, and quit as this one is open.
+    pub fn another_copy_started(&mut self) {
+        self.already_open = true;
     }
 
     pub fn shutdown(mut self) {

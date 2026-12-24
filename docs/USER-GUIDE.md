@@ -16,8 +16,9 @@ or your network.
   [server transcoding](#server-transcoding)
 - [Display](#display): refresh rate, resolution, foveated rendering and
   anti-shimmer
-- [Controls](#controls), [keyboards and mice](#bluetooth-and-usb-devices),
-  [typing](#typing) and [watching lying down](#watching-lying-down)
+- [Controls](#controls), [moving the screen and panels](#moving-the-screen-and-panels),
+  [keyboards and mice](#bluetooth-and-usb-devices), [typing](#typing) and
+  [watching lying down](#watching-lying-down)
 - [Passthrough videos](#passthrough-videos)
 - [Haptics](#haptics)
 - [Remote control](#remote-control)
@@ -119,6 +120,14 @@ The **Stable** channel gets finished releases only; **Beta** also gets
 test versions before they are released. Switch off **Check for updates at
 start** to only check when you press **Check now**. Installing again with
 any of the ways above also updates it.
+
+**More than one copy.** Every copy on the headset, say one from Frame
+Control and one from the website, uses the same sources, settings, watch
+history and downloads. Starting an older one by mistake loses nothing. If
+it can't open a library that a newer version saved, it says so and offers
+the update. Only one copy runs at a time: start a second and the one already
+open stays, with a message that says so. Close it first to use the other.
+Versions before 0.25 don't do any of this.
 
 ## Uninstall
 
@@ -1599,10 +1608,9 @@ picture. Play/pause and seeking are under either thumb.
 | Grip + A | Bookmark where you are | As without the grip |
 | Grip + thumbstick press | Subtitles off, or back on: the ones you had, else those in your language | As without the grip |
 | Trigger | Click; on empty space, show or hide the controls | The same |
-| Grip on a panel, or on a flat screen with the controls showing, move | Move it round you and straight up or down | The same |
-| Grip on a flat screen's corner with the controls showing, move | Make the screen bigger or smaller | The same |
-| Hold grip + trigger, move | Swing the picture round you (a flat screen tilts to face you; a 180° or 360° picture turns); a panel you hold tilts the same way | The same |
-| Thumbstick, while holding the picture or a panel | Forward pushes it away, back brings it closer | The same |
+| Grip held, hand moved | [Moves the panel or flat screen you point at](#moving-the-screen-and-panels) | The same |
+| Grip and trigger held, hand moved | Swings it round you, tilted to face you; a 180° or 360° picture turns | The same |
+| Both grips together | [Recenter](#recentering) | |
 
 ### The control bar
 
@@ -1673,51 +1681,66 @@ clock** on in Settings › General.
 What a controller shortcut changes, such as the volume or a minute's skip,
 shows for a moment in a small message above where the control bar sits.
 
-### Recentering and moving things
+### Moving the screen and panels
 
-To recenter, hold the Steam button, as in any game (both grips together, or
-the left Menu button, do it too). The picture and the panels come to where
-you are looking; looking well up or down (lying back, say) counts, a glance
-a little up or down doesn't, so sitting up a flat screen comes back level.
-The browse panel (upright, a little below where you look) and a flat screen
-come back in front of you, wherever you had moved them (a 180° or 360°
-picture keeps its turn). A flat screen opens upright, the way the browse
-panel faces, at the height and distance set in Settings › Video position:
-which way you turn it lasts while you watch and isn't kept with the video.
-Only the control bar is tilted back towards you.
+Point at a panel or a flat screen, hold the grip, move your hand, and let go
+where you want it. Either hand works.
 
-Each piece moves on its own and takes what hangs off it along, and everything
-moves the same way: squeeze a grip on it and move your hand to move it round
-you and straight up or down, upright, with the spot you took under the
-pointer; pull the trigger as well to swing it round you instead, tilting to
-face you, and let the trigger go to move it straight again. What you move
-follows your hand smoothly, without its shake. Only a controller's grip moves
-things: a hand followed by hand tracking curls its fingers to point, so its
-grip is left alone. A flat screen takes a grip anywhere off the panels while
-the controls show (the trigger on it is a click, which shows or hides the
-controls); with them hidden, grip and trigger swing it, as Yaw and Pitch do.
-Point near one of its corners and a bracket shows there: grip it and the
-screen grows or shrinks with your hand, keeping its shape and its middle, as
-Width does. While you hold it, push the thumbstick forward to send the screen
-away or pull it back to bring it closer. The control bar and the adjust panel
-go with it. Hold grip on the control bar to move it about the screen: the
-adjust panel goes with it. Hold grip on the adjust panel to move it about the
-bar. During a 180° or 360° video, Yaw, Pitch and dragging turn only the
-picture; the control bar and adjust panel stay where they are. The browse
-panel (or the keyboard under it) moves the same way, with grip, and stays
-where you leave it. While you hold a panel, the thumbstick pushes it away or
-brings it closer too, keeping its size, so it looks smaller further away: the
-browse panel goes from 1 m to 3 m. To put them all back where they start,
-press **Put back** at the top of the adjust panel's Position tab, or of
-Settings › Video position, which needs no video open: a flat screen (at its
-starting height and distance too), the control bar, the adjust panel and the
-browse panel return, each at its usual distance (a 180° or 360° picture keeps
-its turn; the adjust panel's **Reset** puts the picture's own adjustments
-back).
+| To do this | Do this |
+|---|---|
+| Move it sideways, up or down | Hold the grip and move your hand |
+| Swing it round you, tilted to face you | Hold the grip and the trigger, and move your hand |
+| Push it away or bring it closer | While you hold it, push that hand's thumbstick forward or back |
+| Make a flat screen bigger or smaller | Point at one of its corners until a bracket shows there, hold the grip and move your hand |
+| Put everything back where it started | Press **Put back** on the adjust panel's **Position** tab, or in Settings › Video position |
 
-Drags, turns, tilts, zoom and a flat screen's height and distance count as
-adjustments: keep them for that video with **Save for this video** on the
-adjust panel, or press the left thumbstick to undo them.
+To move or resize a flat screen, show the controls first: pull the trigger on
+empty space. You can then hold the screen anywhere that isn't a panel. With
+the controls hidden, only the grip and trigger together move it.
+
+Some things move together:
+
+| What you hold | What moves |
+|---|---|
+| A flat screen | The screen. The control bar and adjust panel follow it sideways and when it tilts, but stay where they are when it goes straight up or down |
+| A 180° or 360° video | The picture turns round you, with the grip and trigger only. The panels stay where they are |
+| A [cinema](#cinema) | The whole cinema turns round you, with the grip and trigger only |
+| The control bar | The bar and the adjust panel |
+| The adjust panel, the browse panel or the performance overlay | Only that panel |
+| The keyboard | The panel you are typing in, and the keyboard with it |
+
+Hand tracking can't move things: use a controller, or a
+[mouse](#bluetooth-and-usb-devices).
+
+### Recentering
+
+Recentering brings the video and the panels to where you are looking. Do any
+of these:
+
+- Hold the Steam button, as in any game.
+- Squeeze both grips together.
+- Press Menu / View on the left controller.
+
+A flat screen and the browse panel come back straight in front of you, even
+if you had moved them. The control bar and adjust panel keep the place you
+gave them beside the screen, and a 180° or 360° picture keeps its turn.
+
+If you are looking well up or down, as when lying back, the picture comes to
+where you look. A small glance up or down doesn't count, so when you sit up
+the screen comes back level.
+
+### What stays where you put it
+
+| What you moved | How long it stays |
+|---|---|
+| A panel | For every video, until you move it again or press **Put back**. Recentering also brings back the browse panel |
+| A flat screen's size, height and distance | Until the video closes, or each time you play it if you press **Save for this video** on the adjust panel |
+| A 180° or 360° picture's turn, tilt and zoom | The same |
+| Which way a flat screen is turned or tilted | Until you recenter or the video closes |
+
+Videos you haven't saved a place for start as set in Settings › Video
+position. To undo what you did to the picture and leave the panels alone,
+press the left thumbstick.
 
 ### Watching lying down
 

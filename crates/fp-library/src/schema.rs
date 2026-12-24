@@ -5,10 +5,14 @@
 //! runs in its own transaction together with the version bump, so a crash
 //! leaves the database at a consistent version. Never edit a migration that
 //! has shipped; append a new one instead.
+//!
+//! Versions of FramePlayerX share the library, an older one started by
+//! mistake too, so a migration only adds: tables, indexes, and columns that
+//! can be left out of an insert. One that has to do more raises [`FORMAT`].
 
 use rusqlite::Connection;
 
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 /// Version 1: the initial schema.
 const V1: &str = r#"
@@ -178,6 +182,12 @@ pub(crate) const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8];
 /// Schema version this build writes.
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
+/// The first schema version whose builds can use the library as this build
+/// leaves it; its file is named for it. Raised to [`SCHEMA_VERSION`] by a
+/// migration that takes away or changes what earlier builds rely on: the
+/// library then moves to a file of its own, and they ask to be updated.
+pub(crate) const FORMAT: i64 = 8;
+
 /// Sets connection pragmas: WAL journal, foreign keys, busy timeout.
 pub(crate) fn configure(conn: &Connection) -> Result<()> {
     // `journal_mode` returns a row; in-memory databases answer "memory".
@@ -195,14 +205,10 @@ pub(crate) fn version(conn: &Connection) -> Result<i64> {
     Ok(conn.query_row("PRAGMA user_version", [], |r| r.get(0))?)
 }
 
-/// Brings the database up to `migrations.len()`, refusing databases written
-/// by a newer build.
+/// Brings the database up to `migrations.len()`. One a newer build has
+/// added to stays as it is.
 pub(crate) fn migrate(conn: &mut Connection, migrations: &[&str]) -> Result<()> {
-    let supported = migrations.len() as i64;
     let found = version(conn)?;
-    if found > supported {
-        return Err(Error::SchemaTooNew { found, supported });
-    }
     for (index, sql) in migrations.iter().enumerate().skip(found as usize) {
         let tx = conn.transaction()?;
         tx.execute_batch(sql)?;
@@ -315,15 +321,31 @@ mod tests {
         assert!(!table_names(&conn).iter().any(|t| t == "extra"));
     }
 
+    /// Whether builds from before `sql` can go on using the library.
+    fn only_adds(sql: &str) -> bool {
+        let bare: Vec<&str> = sql
+            .lines()
+            .filter(|l| !l.trim().starts_with("--"))
+            .collect();
+        bare.join(" ")
+            .split(';')
+            .map(|s| s.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|s| !s.is_empty())
+            .all(|s| {
+                let column = s.starts_with("ALTER TABLE") && s.contains(" ADD COLUMN ");
+                s.starts_with("CREATE TABLE ")
+                    || s.starts_with("CREATE INDEX ")
+                    || column && (!s.contains("NOT NULL") || s.contains(" DEFAULT "))
+            })
+    }
+
     #[test]
-    fn newer_database_is_refused() {
-        let mut conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("PRAGMA user_version = 999").unwrap();
-        match migrate(&mut conn, MIGRATIONS) {
-            Err(Error::SchemaTooNew { found, supported }) => {
-                assert_eq!((found, supported), (999, SCHEMA_VERSION));
-            }
-            other => panic!("unexpected {other:?}"),
+    fn migrations_since_the_format_only_add() {
+        for sql in &MIGRATIONS[FORMAT as usize..] {
+            assert!(only_adds(sql), "raise FORMAT, or only add: {sql}");
         }
+        assert!(only_adds(V6) && only_adds(V7));
+        assert!(!only_adds(V8), "it drops a column");
+        assert!(!only_adds("ALTER TABLE media ADD COLUMN x TEXT NOT NULL;"));
     }
 }

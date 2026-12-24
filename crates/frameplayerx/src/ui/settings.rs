@@ -1356,6 +1356,30 @@ fn remote(ui: &mut egui::Ui, v: &mut View) {
     });
 }
 
+/// The whole panel while the library is in a newer version's format.
+pub(super) fn outdated(ui: &mut egui::Ui, v: &mut View) {
+    egui::ScrollArea::vertical()
+        .id_salt("outdated")
+        .auto_shrink([false, false])
+        .show_list(ui, |ui| {
+            ui.add_space(18.0);
+            ui.label(
+                RichText::new(tr!("outdated-title"))
+                    .font(theme::font(Weight::Bold, 32.0))
+                    .color(theme::TEXT),
+            );
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new(tr!("outdated-desc"))
+                    .font(theme::font(Weight::Regular, 18.0))
+                    .color(theme::TEXT_2),
+            );
+            ui.add_space(10.0);
+            updates(ui, v);
+            ui.add_space(24.0);
+        });
+}
+
 fn updates(ui: &mut egui::Ui, v: &mut View) {
     use super::UpdateStatus as U;
     use fp_updater::Channel;

@@ -13,6 +13,7 @@
 //! - [`language`]: language tags of subtitle and audio tracks.
 //! - [`dirs`]: where FramePlayerX keeps config, data and cache.
 //! - [`sync`]: locking that survives a panicking thread.
+//! - [`unread`]: reading what a newer version saved without losing the rest.
 //! - [`volume`]: microSD cards and USB drives, known by their filesystem's ID.
 
 pub mod dirs;
@@ -25,6 +26,7 @@ pub mod playback;
 pub mod shuffle;
 pub mod source;
 pub mod sync;
+pub mod unread;
 pub mod view;
 pub mod volume;
 

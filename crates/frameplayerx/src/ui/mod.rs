@@ -1137,6 +1137,9 @@ pub struct UiState {
     pub subtitle_style_open: bool,
     pub subtitle_search: Option<subtitle_search::Search>,
     pub subtitle_account: subtitle_search::Account,
+    /// This version can't use the library a newer one keeps: there is only
+    /// the page asking to update.
+    pub outdated: bool,
     /// The last run crashed: asks whether to send a report.
     pub crash: Option<crash::CrashPrompt>,
     /// The first start after an upgrade: what changed since the version
@@ -1269,6 +1272,7 @@ impl Default for UiState {
             subtitle_style_open: false,
             subtitle_search: None,
             subtitle_account: Default::default(),
+            outdated: false,
             crash: None,
             whats_new: None,
             diagnostics: None,
@@ -1368,6 +1372,12 @@ impl UiState {
 
     pub fn toast(&mut self, text: impl Into<String>) {
         self.toast = Some((text.into(), std::time::Instant::now()));
+    }
+
+    /// A toast with more to read: it stays 5 seconds longer.
+    pub fn long_toast(&mut self, text: impl Into<String>) {
+        let from = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        self.toast = Some((text.into(), from));
     }
 
     /// A new request number (see [`UiState::seq`]).

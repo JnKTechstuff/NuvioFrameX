@@ -869,6 +869,11 @@ impl Sim {
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
+            // The message the open copy shows when another was started.
+            Some("already-open") => {
+                self.app.another_copy_started();
+                self.run_frames(2)?;
+            }
             // The page offered after a crash, its report made from this
             // run's log as if it had ended in a crash; `crash-report shown`
             // opens the report.

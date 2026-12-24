@@ -42,6 +42,7 @@ mod playback;
 mod preview;
 mod prober;
 mod queue;
+mod running;
 mod seektest;
 mod services;
 mod settings;
@@ -211,8 +212,14 @@ fn location(arg: &str) -> String {
 }
 
 fn make_app(settings: Settings) -> Result<App, Error> {
-    let library = fp_library::Library::open_default()?;
-    Ok(App::new(settings, library))
+    match fp_library::Library::open_default() {
+        Ok(library) => Ok(App::new(settings, library)),
+        Err(e @ fp_library::Error::TooNew { .. }) => {
+            log::warn!("{e}");
+            Ok(App::outdated(settings)?)
+        }
+        Err(e) => Err(e.into()),
+    }
 }
 
 fn main() {
@@ -223,9 +230,28 @@ fn main() {
             std::process::exit(2);
         }
     };
+    let headless = args.preview.is_some()
+        || args.bench.is_some()
+        || args.seek_test.is_some()
+        || args.info.is_some();
+    // Before the log, which would take the open copy's log from it.
+    let running = if headless {
+        None
+    } else {
+        match running::start(&fp_core::dirs::data_dir()) {
+            running::Start::Run(r) => Some(r),
+            running::Start::AlreadyOpen => {
+                eprintln!("FramePlayerX is already open");
+                return;
+            }
+        }
+    };
     logger::init(args.verbose);
     fp_media::init_logging();
     log::info!("FramePlayerX {} starting", env!("CARGO_PKG_VERSION"));
+    if let Some(w) = running.as_ref().and_then(|r| r.warning.as_ref()) {
+        log::warn!("{w}");
+    }
     if args.bench.is_some() || args.seek_test.is_some() {
         allow_hevc_10bit_headless();
     }
@@ -258,7 +284,7 @@ fn main() {
     }
     let r = match &args.preview {
         Some(dir) => preview::run(&args, dir),
-        None => run_xr(&args),
+        None => run_xr(&args, running),
     };
     if let Err(e) = r {
         log::error!("{e}");
@@ -433,7 +459,7 @@ fn exit_watchdog(limit: Duration) {
 /// Set for the copy [`run_xr`] starts when it restarts.
 const RESTARTED: &str = "FRAMEPLAYERX_RESTARTED";
 
-fn run_xr(args: &Args) -> Result<(), Error> {
+fn run_xr(args: &Args, mut running: Option<running::Running>) -> Result<(), Error> {
     // After a restart SteamVR may still be closing the previous session:
     // keep trying for a while instead of quitting.
     let attempts = if std::env::var_os(RESTARTED).is_some() {
@@ -540,6 +566,12 @@ fn run_xr(args: &Args) -> Result<(), Error> {
     let mut copied: std::collections::HashMap<u64, (fp_render::PanelId, u64)> =
         std::collections::HashMap::new();
     loop {
+        if let Some(r) = &mut running
+            && r.another_started()
+        {
+            log::info!("another copy was started and quit again");
+            app.another_copy_started();
+        }
         match session.poll()? {
             SessionEvent::Exit => break,
             SessionEvent::None => {
@@ -762,6 +794,8 @@ fn run_xr(args: &Args) -> Result<(), Error> {
     }
     renderer.wait_idle();
     app.shutdown();
+    // All is saved: another copy may start.
+    drop(running);
     drop(renderer);
     drop(session);
     drop(gpu);

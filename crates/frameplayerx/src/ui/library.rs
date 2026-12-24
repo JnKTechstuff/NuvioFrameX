@@ -49,6 +49,10 @@ pub fn browser(ctx: &egui::Context, v: &mut View) {
                 r.top() - 8.0,
                 egui::Stroke::new(1.0_f32, theme::STROKE),
             );
+            if v.state.outdated {
+                super::settings::outdated(ui, v);
+                return;
+            }
             if v.state.crash.is_some() {
                 super::crash::prompt(ui, v);
                 return;
@@ -230,6 +234,9 @@ fn nav(ui: &mut egui::Ui, v: &mut View) {
         ];
         if !v.settings.watch_history {
             tabs.retain(|&(s, ..)| s != Screen::History);
+        }
+        if v.state.outdated {
+            tabs.clear();
         }
         // At a large interface size the labels would run into the buttons
         // on the right: the tabs then show their icons alone.

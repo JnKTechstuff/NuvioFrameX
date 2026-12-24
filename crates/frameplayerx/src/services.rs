@@ -649,11 +649,16 @@ impl Services {
         }
     }
 
-    pub fn new(settings: &Settings, library: Library) -> Services {
+    /// `outdated`: a newer version keeps the real library in a format this
+    /// one can't use, and `library` stands in for it. No source is loaded and
+    /// nothing started then: beside an empty library, every download would
+    /// look like a leftover.
+    pub fn new(settings: &Settings, library: Library, outdated: bool) -> Services {
         let device_identifier = device_id(&fp_core::dirs::config_dir().join("device-id"));
         fp_sources::mediabrowser::set_device_id(device_identifier.clone());
         let opener = Arc::new(Opener::new());
         let source_configs = match fp_sources::load_configs(&Settings::sources_path()) {
+            _ if outdated => Vec::new(),
             Ok(c) => c,
             Err(e) => {
                 if Settings::sources_path().exists() {
@@ -671,7 +676,6 @@ impl Services {
             opener.clone(),
             crate::downloads::root_location(None),
         ));
-        crate::offline_plays::start(library.clone(), opener.clone());
         let mut s = Services {
             device_identifier,
             source_save_retry: None,
@@ -696,6 +700,11 @@ impl Services {
             watch: crate::watch::Reports::start(),
             downloads,
         };
+        if outdated {
+            return s;
+        }
+        s.downloads.clear_leftovers();
+        crate::offline_plays::start(s.library.clone(), s.opener.clone());
         s.set_haptics(settings);
         s.start_worker(settings);
         s.apply_remote(&settings.remote);

@@ -6,9 +6,8 @@ use std::path::PathBuf;
 
 use fp_core::format::{DetectedFormat, Evidence};
 use fp_core::view::Keyframes;
-use fp_core::{Projection, StereoLayout, VideoFormat, ViewSettings};
+use fp_core::{Projection, StereoLayout, VideoFormat, ViewSettings, unread};
 use rusqlite::Row;
-use rusqlite::types::Type;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -396,19 +395,26 @@ pub(crate) const MEDIA_COLUMNS: &str = "m.id, m.location, m.source_id, m.title, 
     (SELECT json_group_array(t.name ORDER BY t.name COLLATE NOCASE)
        FROM media_tags mt JOIN tags t ON t.id = mt.tag_id WHERE mt.media_id = m.id)";
 
-fn json_col<T: DeserializeOwned>(row: &Row<'_>, idx: usize) -> rusqlite::Result<T> {
+/// As much of `text` as this version can read. A newer one may have saved
+/// it, and a video with an error for a row would take its whole list along.
+fn from_json<T: DeserializeOwned>(text: &str) -> Option<T> {
+    serde_json::from_str(text).ok().or_else(|| {
+        let saved = serde_json::from_str(text).ok()?;
+        Some(unread::read(&saved)?.0)
+    })
+}
+
+pub(crate) fn json_col<T: DeserializeOwned + Default>(
+    row: &Row<'_>,
+    idx: usize,
+) -> rusqlite::Result<T> {
     let text: String = row.get(idx)?;
-    serde_json::from_str(&text)
-        .map_err(|e| rusqlite::Error::FromSqlConversionFailure(idx, Type::Text, Box::new(e)))
+    Ok(from_json(&text).unwrap_or_default())
 }
 
 fn json_opt<T: DeserializeOwned>(row: &Row<'_>, idx: usize) -> rusqlite::Result<Option<T>> {
-    match row.get::<_, Option<String>>(idx)? {
-        None => Ok(None),
-        Some(text) => serde_json::from_str(&text)
-            .map(Some)
-            .map_err(|e| rusqlite::Error::FromSqlConversionFailure(idx, Type::Text, Box::new(e))),
-    }
+    let text = row.get::<_, Option<String>>(idx)?;
+    Ok(text.as_deref().and_then(from_json))
 }
 
 /// The format the viewer chose. One saved before masks existed (no
@@ -422,8 +428,9 @@ fn user_format_col(
     let Some(text) = row.get::<_, Option<String>>(idx)? else {
         return Ok(None);
     };
-    let mut f: VideoFormat = serde_json::from_str(&text)
-        .map_err(|e| rusqlite::Error::FromSqlConversionFailure(idx, Type::Text, Box::new(e)))?;
+    let Some(mut f) = from_json::<VideoFormat>(&text) else {
+        return Ok(None);
+    };
     if !text.contains("alpha_packed") {
         f.alpha_packed = fp_core::format::detect_from_name(&file_name_of(location))
             .is_some_and(|d| d.alpha_packed);
