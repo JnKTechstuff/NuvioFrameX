@@ -1342,7 +1342,9 @@ fn seek_bar(
 ) -> Option<SeekHover> {
     let duration = pb.player.duration().max(0.001);
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 36.0), Sense::click_and_drag());
-    let active = resp.hovered() || resp.dragged();
+    // The held thumbstick is moving along it.
+    let by_stick = state.scrub.is_some() && !resp.dragged();
+    let active = resp.hovered() || resp.dragged() || by_stick;
     let t = ui.ctx().animate_bool_with_time(resp.id, active, 0.12);
     let painter = ui.painter();
     let h = 8.0 + t * 4.0;
@@ -1412,6 +1414,8 @@ fn seek_bar(
     let to_time = |x: f32| ((x - track.left()) / track.width()).clamp(0.0, 1.0) as f64 * duration;
     let shown = if resp.dragged() {
         resp.interact_pointer_pos().map(|p| p.x)
+    } else if by_stick {
+        Some(to_x(frac))
     } else {
         held
     };

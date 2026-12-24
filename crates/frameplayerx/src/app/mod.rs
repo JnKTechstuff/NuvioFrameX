@@ -321,6 +321,8 @@ pub struct App {
     cinema: frame::Cinema,
     reanchor: bool,
     ui_visible: bool,
+    /// The held thumbstick is moving along the seek bar.
+    stick_scrub: Option<StickScrub>,
     show_browser: bool,
     last_activity: Instant,
     /// Each hand's ray direction when it last counted as moving.
@@ -383,6 +385,15 @@ pub struct App {
     downloads_seen: u64,
     quit: bool,
     restart: bool,
+}
+
+/// A held thumbstick moving along the seek bar.
+struct StickScrub {
+    /// The video's `open_seq`.
+    open: u64,
+    /// Whether the controls, and the library over them, showed before.
+    controls: bool,
+    browser: bool,
 }
 
 /// A panel held by a grip: which panel and hand, and where the hand pointed
@@ -572,6 +583,7 @@ impl App {
             cinema: frame::Cinema::default(),
             reanchor: true,
             ui_visible: true,
+            stick_scrub: None,
             show_browser: true,
             last_activity: Instant::now(),
             activity_aim: [None; 2],

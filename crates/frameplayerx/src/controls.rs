@@ -4,7 +4,7 @@
 //!
 //! | Input | Right hand | Left hand |
 //! |---|---|---|
-//! | Thumbstick left / right | Seek back / forward (repeats while held) | the same |
+//! | Thumbstick left / right | Seek back / forward (held, moves along the seek bar until let go) | the same |
 //! | Thumbstick up / down | Volume | Tilt the picture |
 //! | Thumbstick press | Mute | Reset the picture |
 //! | A / D-pad down | Play / pause | Play / pause |
@@ -39,6 +39,11 @@ pub enum Cmd {
     Menu,
     /// -1 back, +1 forward, by the seek step.
     Seek(i32),
+    /// A held thumbstick moves along the seek bar: how far it is pushed,
+    /// 0 to 1, back when negative.
+    Scrub(f32),
+    /// It was let go: play from there.
+    ScrubEnd,
     /// -1 the frame before, +1 the next.
     Frame(i32),
     /// -1 back, +1 forward, by a minute.
@@ -125,6 +130,12 @@ pub(crate) const GRIP: f32 = 0.7;
 const TRIGGER: f32 = 0.7;
 const STICK: f32 = 0.75;
 const STICK_RELEASE: f32 = 0.35;
+/// A thumbstick that seeks skips when let go within this long, and held
+/// longer moves along the seek bar.
+const SCRUB_DELAY: f32 = 0.4;
+/// How long that thumbstick can be in the middle, on its way to the other
+/// side, before it counts as let go.
+const SCRUB_TURN: f32 = 0.15;
 /// Stick deflection before a continuous action (tilt, volume...) starts.
 const STICK_HOLD: f32 = 0.5;
 pub(crate) const REPEAT_DELAY: f32 = 0.5;
@@ -257,6 +268,9 @@ pub struct Controls {
     prev: [Hand; 2],
     /// Per hand and axis: the direction held (seeking or paging) and for how long.
     held: [[(i32, f32); 4]; 2],
+    /// The hand and axis moving along the seek bar, and for how long they
+    /// have been in the middle.
+    scrub: Option<(usize, Axis, f32)>,
     drag: Option<Drag>,
 }
 
@@ -387,6 +401,25 @@ impl Controls {
             }
 
             let s = hand.stick;
+            // Moving along the seek bar, the thumbstick does nothing else
+            // until let go, wherever the ray now points.
+            if let Some((_, axis, middle)) = self.scrub.filter(|(hand, ..)| *hand == i) {
+                self.held[i] = Default::default();
+                let v = match axis {
+                    Axis::StickX | Axis::GripX => s.x,
+                    Axis::StickY | Axis::GripY => s.y,
+                };
+                let push = ((v.abs() - STICK_RELEASE) / (1.0 - STICK_RELEASE)).clamp(0.0, 1.0);
+                let middle = if push > 0.0 { 0.0 } else { middle + ctx.dt };
+                let on = playing && middle < SCRUB_TURN;
+                self.scrub = on.then_some((i, axis, middle));
+                out.push(if on {
+                    Cmd::Scrub(push.copysign(v))
+                } else {
+                    Cmd::ScrubEnd
+                });
+                continue;
+            }
             // A hand holding something pushes it back or pulls it in, and its
             // thumbstick does nothing else meanwhile.
             let dragging = self.drag.is_some_and(|d| d.hand == i);
@@ -427,11 +460,7 @@ impl Controls {
             for (axis, v, cross) in [(ax, s.x, s.y), (ay, s.y, s.x)] {
                 match map.axis(axis) {
                     AxisAction::Nothing => {}
-                    AxisAction::Seek => {
-                        if let Some(dir) = self.step(i, axis, v, ctx.dt, true) {
-                            out.push(Cmd::Seek(dir));
-                        }
-                    }
+                    AxisAction::Seek => out.extend(self.seek(i, axis, v, ctx.dt)),
                     AxisAction::Frames => {
                         if let Some(dir) = self.step(i, axis, v, ctx.dt, true) {
                             out.push(Cmd::Frame(dir));
@@ -473,6 +502,22 @@ impl Controls {
         }
         self.prev = *hands;
         out
+    }
+
+    /// A thumbstick that seeks, on `axis` of hand `i`: let go soon it skips,
+    /// held it begins to move along the seek bar.
+    fn seek(&mut self, i: usize, axis: Axis, v: f32, dt: f32) -> Option<Cmd> {
+        let (was, _) = self.held[i][axis.index()];
+        self.step(i, axis, v, dt, false);
+        let (dir, secs) = self.held[i][axis.index()];
+        if dir != was {
+            return (was != 0).then_some(Cmd::Seek(was));
+        }
+        if dir == 0 || secs < SCRUB_DELAY || self.scrub.is_some() {
+            return None;
+        }
+        self.scrub = Some((i, axis, 0.0));
+        Some(Cmd::Scrub(0.0))
     }
 
     /// Edge-triggered stick direction on `axis` of hand `i`: a push fires
@@ -677,29 +722,48 @@ mod tests {
     }
 
     #[test]
-    fn either_stick_seeks_and_repeats_while_held() {
+    fn either_stick_seeks_when_tapped_and_moves_along_the_bar_when_held() {
+        let over = Context {
+            over_ui: true,
+            ..ctx(true)
+        };
         for hand in [LEFT, RIGHT] {
             let mut c = Controls::default();
             let mut h = hands();
-            h[hand].stick = Vec2::new(0.9, 0.0);
-            let mut seeks = 0;
-            // 1.5 s held at 10 Hz: the first press, then repeats from 0.5 s every 0.35 s.
-            for _ in 0..15 {
-                seeks += run(&mut c, &h, ctx(true))
-                    .iter()
-                    .filter(|c| **c == Cmd::Seek(1))
-                    .count();
-            }
-            assert_eq!(seeks, 1 + 3, "hand {hand}");
-            h[hand].stick = Vec2::ZERO;
-            run(&mut c, &h, ctx(true));
-            h[hand].stick = Vec2::new(-0.9, 0.0);
-            let over = Context {
-                over_ui: true,
-                ..ctx(true)
+            let mut at = |c: &mut Controls, x: f32, cx: Context, frames: usize| {
+                h[hand].stick = Vec2::new(x, 0.0);
+                (0..frames).flat_map(|_| run(c, &h, cx)).collect::<Vec<_>>()
             };
-            assert_eq!(run(&mut c, &h, over), vec![Cmd::Page(-1)]);
+            // Tapped, 0.3 s at 10 Hz: it skips as it is let go.
+            assert_eq!(at(&mut c, 0.9, ctx(true), 3), vec![]);
+            assert_eq!(at(&mut c, 0.0, ctx(true), 1), vec![Cmd::Seek(1)]);
+            assert_eq!(at(&mut c, 0.0, ctx(true), 5), vec![]);
+            // Held: along the bar, faster the further it is pushed, even
+            // with the ray now on the controls.
+            assert_eq!(at(&mut c, 1.0, ctx(true), 5), vec![Cmd::Scrub(0.0)]);
+            assert_eq!(at(&mut c, 1.0, over, 1), vec![Cmd::Scrub(1.0)]);
+            let half = at(&mut c, 0.5, ctx(true), 1);
+            assert!(
+                matches!(half[..], [Cmd::Scrub(v)] if v > 0.1 && v < 0.5),
+                "{half:?}"
+            );
+            // Through the middle to the other side, then let go.
+            assert_eq!(at(&mut c, 0.0, ctx(true), 1), vec![Cmd::Scrub(0.0)]);
+            assert_eq!(at(&mut c, -1.0, ctx(true), 1), vec![Cmd::Scrub(-1.0)]);
+            assert_eq!(
+                at(&mut c, 0.0, ctx(true), 4),
+                vec![Cmd::Scrub(0.0), Cmd::ScrubEnd]
+            );
+            assert_eq!(at(&mut c, -0.9, over, 1), vec![Cmd::Page(-1)]);
         }
+        // The video closed under it.
+        let mut c = Controls::default();
+        let mut h = hands();
+        h[RIGHT].stick = Vec2::new(1.0, 0.0);
+        for _ in 0..6 {
+            run(&mut c, &h, ctx(true));
+        }
+        assert_eq!(run(&mut c, &h, ctx(false)), vec![Cmd::ScrubEnd]);
     }
 
     #[test]

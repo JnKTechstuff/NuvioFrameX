@@ -678,7 +678,7 @@ fn playback(ui: &mut egui::Ui, v: &mut View) {
         let mut step = s.seek_step as f32;
         if r.slider(
             tr!("settings-seek-step"),
-            Some(tr!("settings-seek-step-desc")),
+            Some(tr!("settings-seek-step-hold-desc")),
             &mut step,
             5.0..=60.0,
             10.0,

@@ -1176,7 +1176,7 @@ pub struct UiState {
     /// the episode Up next would play.
     pub skip: Option<(crate::skips::Offer, Option<player::NextUp>)>,
     pub toast: Option<(String, std::time::Instant)>,
-    /// Hide the seek-preview while scrubbing has not moved.
+    /// Where on the seek bar a drag, or the held thumbstick, is.
     pub scrub: Option<f64>,
     /// The volume before muting from the control bar.
     pub unmute_volume: Option<f32>,

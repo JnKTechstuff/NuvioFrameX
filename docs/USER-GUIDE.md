@@ -1576,7 +1576,7 @@ picture. Play/pause and seeking are under either thumb.
 
 | Control | Right hand | Left hand |
 |---|---|---|
-| Thumbstick left / right | Seek back / forward 10 s (adjustable; hold to repeat). Pointing at a list: previous / next page. Pointing at a slider: one fine step | The same |
+| Thumbstick left / right | Seek back / forward 10 s (adjustable); held, moves [along the seek bar](#the-control-bar). Pointing at a list: previous / next page. Pointing at a slider: one fine step | The same |
 | Thumbstick up / down | Volume (or scroll a menu you point at) | Tilt the picture (or scroll a menu you point at) |
 | Thumbstick press | Mute | Reset the picture |
 | A / D-pad down | Play / pause | Play / pause |
@@ -1646,6 +1646,12 @@ take a moment; a video the server transcodes has none. **Settings â€º Playback â
 Seek bar previews** turns the pictures off. Press the video's length after the
 seek bar to show how much is left instead, and again for the length;
 FramePlayerX keeps your choice.
+
+Holding the thumbstick left or right moves along the seek bar without
+pointing at it, with the same time and picture: faster the further you push
+it, and back again if you push it the other way. The video plays on
+meanwhile, and jumps there when you let go. If the controls were hidden, they
+show only until then.
 
 Above the bar's left end are the time of day, when the video ends at the speed
 playing (unless it loops) and how full the headset's battery is: amber once it
