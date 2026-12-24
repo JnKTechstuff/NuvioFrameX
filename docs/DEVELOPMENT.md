@@ -152,22 +152,22 @@ it into P010 planes in a compute pass.
 The player's hardware-decoded frames aren't copied at all on the Frame:
 the decoder lends each frame its buffer, exported as a DMA-BUF
 (`VideoFrame::shared`), and the renderer imports each buffer once and
-reads it where it is (`fp-render/src/shared.rs`), NV12 by the eye passes
-and Q10C by the conversion. A frame holds its buffer until the GPU is done
-with it, then the decoder has it back. When the driver would be left with
-fewer buffers than it needs, or an import fails, frames are copied out as
-before. So are 8-bit HDR frames, whose scenes are measured in the planes
-the renderer uploads.
+reads it where it is (`fp-render/src/shared.rs`), NV12 and Q10C by the eye
+passes. A frame holds its buffer until the GPU is done with it, then the
+decoder has it back. When the driver would be left with fewer buffers than
+it needs, or an import fails, frames are copied out as before. So are 8-bit
+HDR frames, whose scenes are measured in the planes the renderer uploads.
 
-An SDR 10-bit frame read in place isn't converted either: the eye passes
+A 10-bit frame read in place isn't converted either: the eye passes
 sample its Q10C planes through TP10 descriptors (`fp-render/src/tp10_eyes.rs`,
-`shaders/planes_tp10.wgsl`), which saves the conversion pass, 5.7 ms for an
-8K frame. A descriptor reads at most 2^24 samples, so each plane is read in
+`shaders/planes_tp10.wgsl`), which saves the conversion pass, about 6 ms for
+an 8K frame. A descriptor reads at most 2^24 samples, so each plane is read in
 overlapping bands of rows, and a sample comes from the band whose middle is
 nearest, where its bilinear neighbours are too. TP10 descriptors exist only
 as bytes, so this pipeline takes all its descriptors from descriptor
-buffers, the scene's parameters included. HDR 10-bit frames are still
-converted, as their scenes are measured in the converted planes.
+buffers, the scene's parameters included. An HDR frame's brightness is
+counted through the same descriptors (`shaders/peak_tp10.wgsl`). A frame the
+decoder had to copy out, and Dolby Vision's below, are still converted.
 
 Dolby Vision pictures with no HDR10 or SDR base (IPT-PQ-c2: profile 5, and
 profile 20, the 3D films of streaming services) are turned into BT.2020 PQ
@@ -891,7 +891,7 @@ Steam can't pass environment variables to an app, so the launcher reads
 | `FRAMEPLAYERX_V4L2` | | `0` turns off the native V4L2 decoder |
 | `FRAMEPLAYERX_V4L2_DEVICE` | | The V4L2 device to decode with, instead of the one found |
 | `FRAMEPLAYERX_ZERO_COPY` | | `0` copies hardware-decoded frames out of the decoder's buffers instead of reading them there, as before; for comparing the two |
-| `FRAMEPLAYERX_TP10_EYES` | | `0` converts SDR 10-bit frames read in place into P010 planes instead of sampling them in the eye passes, as before; for comparing the two |
+| `FRAMEPLAYERX_TP10_EYES` | | `0` converts 10-bit frames read in place into P010 planes instead of sampling them in the eye passes, as before; for comparing the two |
 
 ### Steam Frame notes
 

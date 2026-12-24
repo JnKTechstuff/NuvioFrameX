@@ -515,6 +515,12 @@ pub struct Renderer {
     /// default peak.
     peak: Option<PeakPass>,
     hdr_peak: PeakDetector,
+    /// The frame last measured for it in the decoder's buffer
+    /// ([`fp_media::VideoFrame::id`]).
+    peak_measured: Option<u64>,
+    /// The size and layout of the last frame, by which another video is told
+    /// ([`Renderer::note_scene`]).
+    scene_of: Option<(u32, u32, fp_media::PixelLayout)>,
     /// Measures stereo disparity at the gaze point for comfort focus.
     focus: Option<FocusPass>,
     focus_aim: AimFilter,
@@ -544,7 +550,7 @@ pub struct Renderer {
     /// The decoder buffer set of the last shared frame, whose imports stay
     /// while frames come copied now and then.
     shared_set: Option<u64>,
-    /// What the frame shown last is, when it is an NV12 one read in the
+    /// What the frame shown last is, when the eye passes read it in the
     /// decoder's buffer: such frames have no image set to ask.
     shared_desc: Option<params::FrameDesc>,
     current: usize,
@@ -762,6 +768,8 @@ impl Renderer {
                     .inspect_err(|e| log::warn!("HDR scenes aren't measured: {e}"))
                     .ok(),
                 hdr_peak: PeakDetector::default(),
+                peak_measured: None,
+                scene_of: None,
                 focus: FocusPass::new(&gpu, SLOTS)
                     .inspect_err(|e| log::warn!("comfort focus isn't measured: {e}"))
                     .ok(),
@@ -836,6 +844,12 @@ impl Renderer {
                 r.q10c.is_some(),
                 video_rate,
             );
+            if r.tp10_eyes.is_some()
+                && let Some(peak) = r.peak.as_mut()
+                && let Err(e) = peak.measure_in_place(&r.gpu)
+            {
+                log::warn!("10-bit HDR read in place is converted, to be measured: {e}");
+            }
             if !foveatable {
                 log::info!("eye passes can't be foveated: no fragment shading rate attachments");
             }
@@ -1349,6 +1363,7 @@ impl Renderer {
             self.forget_scene();
             return Ok(());
         };
+        self.note_scene(f);
         if let Some(p) = f.shared().copied() {
             let r = self.set_shared_video(f, &p);
             if let Err(e) = &r {
@@ -1392,15 +1407,6 @@ impl Renderer {
                 Ok(recreated) => {
                     if recreated {
                         self.video_gen[target] += 1;
-                        // Another size or layout: most likely another video.
-                        self.hdr_peak.reset();
-                        if let Some(p) = self.peak.as_mut() {
-                            p.discard();
-                        }
-                        self.comfort_focus.reset();
-                        if let Some(f) = self.focus.as_mut() {
-                            f.discard();
-                        }
                     }
                     self.video_cur = target;
                     if let (Some(p), Some(v)) = (self.peak.as_mut(), self.videos[target].as_ref()) {
@@ -1432,8 +1438,9 @@ impl Renderer {
         slot.has_video = true;
     }
 
-    /// Shows a frame in the decoder's buffer `p`: NV12 sampled there by
-    /// the eye passes, Q10C converted from there into an image set.
+    /// Shows a frame in the decoder's buffer `p`: NV12 and Q10C sampled
+    /// there by the eye passes, or Q10C converted from there into an image
+    /// set where they can't.
     fn set_shared_video(&mut self, f: &Arc<VideoFrame>, p: &fp_media::SharedPicture) -> Result<()> {
         let slot = &mut self.slots[self.current];
         self.imports.sweep(Some(p.set), &mut slot.garbage_imports);
@@ -1461,12 +1468,13 @@ impl Renderer {
                 self.shared_desc = Some(desc);
                 Ok(())
             }
-            // HDR scenes are measured in converted planes, so HDR converts,
-            // as Dolby Vision does to turn into HDR.
+            // Dolby Vision converts to turn into HDR, and HDR does where its
+            // scenes can only be measured in converted planes.
             fp_media::PixelLayout::Q10c
                 if self.tp10_eyes.is_some()
-                    && f.color.transfer == fp_media::info::Transfer::Sdr
-                    && f.dovi.is_none() =>
+                    && f.dovi.is_none()
+                    && (f.color.transfer == fp_media::info::Transfer::Sdr
+                        || self.peak.as_ref().is_none_or(PeakPass::measures_in_place)) =>
             {
                 self.sample_shared_q10c(f, p)
             }
@@ -1503,7 +1511,8 @@ impl Renderer {
         };
         let slot = &mut self.slots[self.current];
         let gpu = &self.gpu;
-        self.imports
+        let picture = self
+            .imports
             .tp10(gpu, slot.cmd, p, || conv.sample(gpu, geometry, p.fd))?;
         let desc = params::FrameDesc {
             width: f.width,
@@ -1511,6 +1520,13 @@ impl Renderer {
             layout: f.layout,
             color: f.color,
         };
+        // The frame is bound again each time it is shown, and measured once.
+        if self.peak_measured != Some(f.id)
+            && let Some(peak) = self.peak.as_mut()
+        {
+            peak.record_in_place(gpu, slot.cmd, self.current, &desc, picture);
+            self.peak_measured = Some(f.id);
+        }
         slot.tp10_bound = Some((p.buffer, desc));
         slot.shared_bound = None;
         slot.video_bound = None;
@@ -1546,15 +1562,6 @@ impl Renderer {
             self.video_gen[target] += 1;
             self.imports
                 .sweep_target((target, self.video_gen[target]), &mut slot.garbage_imports);
-            // Another size: most likely another video.
-            self.hdr_peak.reset();
-            if let Some(peak) = self.peak.as_mut() {
-                peak.discard();
-            }
-            self.comfort_focus.reset();
-            if let Some(f) = self.focus.as_mut() {
-                f.discard();
-            }
         }
         let Some(set) = self.videos[target].as_mut() else {
             return Ok(());
@@ -1620,17 +1627,36 @@ impl Renderer {
             .then(|| (desc.color.transfer, self.hdr_peak.peak_nits()))
     }
 
-    /// Starts the HDR peak afresh, ignoring measurements still on their way.
+    /// Forgets what was measured of the last video, ignoring measurements
+    /// still on their way.
     fn forget_scene(&mut self) {
-        self.hdr_peak.reset();
         self.glow.reset();
         self.crop.reset();
+        self.scene_of = None;
+        self.forget_measured();
+    }
+
+    fn forget_measured(&mut self) {
+        self.hdr_peak.reset();
+        self.peak_measured = None;
         if let Some(p) = self.peak.as_mut() {
             p.discard();
         }
         self.comfort_focus.reset();
         if let Some(f) = self.focus.as_mut() {
             f.discard();
+        }
+    }
+
+    /// Starts the HDR peak and comfort focus afresh with a frame of another
+    /// size or layout: most likely another video. How a frame is read says
+    /// nothing of that, as the decoder lends most of a video's buffers and
+    /// copies a picture out whenever it runs short.
+    fn note_scene(&mut self, f: &VideoFrame) {
+        let of = Some((f.width, f.height, f.layout));
+        if self.scene_of != of {
+            self.forget_measured();
+            self.scene_of = of;
         }
     }
 
@@ -3116,7 +3142,7 @@ impl Renderer {
     }
 }
 
-/// The pipeline that samples 10-bit frames in the decoder's buffers, where
+/// The pipelines that sample 10-bit frames in the decoder's buffers, where
 /// the GPU converts Q10C (`has_q10c`) and reads those buffers in place.
 /// `FRAMEPLAYERX_TP10_EYES=0` converts them as before, for comparisons.
 fn tp10_eyes(
