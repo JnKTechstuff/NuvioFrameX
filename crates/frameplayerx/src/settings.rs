@@ -204,6 +204,8 @@ pub struct Settings {
     pub auto_hide_secs: f32,
     /// Pointing along the seek bar shows the server's picture of that moment.
     pub seek_previews: bool,
+    /// Intros the server marks are skipped without a press.
+    pub skip_intros: bool,
     /// Point with the head; holding the dot on a control presses it.
     pub hands_free: bool,
     pub hands_free_hold_secs: f32,
@@ -442,6 +444,7 @@ impl Default for Settings {
             fisheye_start: FISHEYE_START,
             auto_hide_secs: 4.0,
             seek_previews: true,
+            skip_intros: false,
             hands_free: false,
             hands_free_hold_secs: DEFAULT_HANDS_FREE_HOLD_SECS,
             seek_step: 10.0,

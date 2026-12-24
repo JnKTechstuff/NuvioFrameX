@@ -1498,6 +1498,11 @@ pub fn room_for(environment: BackgroundEnvironment) -> Option<fp_render::CinemaR
     room.is_available().then_some(room)
 }
 
+/// What the server marks in the video.
+fn segments(request: &OpenRequest) -> &[fp_core::source::Segment] {
+    request.entry.as_ref().map_or(&[], |e| &e.segments)
+}
+
 impl Playback {
     pub fn active_managed_subtitle(&self) -> Option<&fp_library::UserSubtitle> {
         let file = self.subtitle_files.get(self.active_subtitle_file?)?;
@@ -1986,16 +1991,33 @@ impl Playback {
     /// the last credits when `next` (another video follows), counting down
     /// with `autoplay`.
     pub fn skip_offer(&mut self, next: bool, autoplay: bool) -> Option<crate::skips::Offer> {
-        let segments = self
-            .request
-            .entry
-            .as_ref()
-            .map_or(&[][..], |e| e.segments.as_slice());
         let (t, duration) = (self.player.position(), self.player.duration());
+        let segments = segments(&self.request);
         if segments.is_empty() || duration <= 0.0 {
             return None;
         }
         self.skips.offer(segments, t, duration, next, autoplay)
+    }
+
+    /// With `automatic`, goes past the intro the video got to; whether it
+    /// did. Called without it too, to know how far the video has been.
+    pub fn skip_intro(&mut self, automatic: bool) -> bool {
+        let (t, duration) = (self.player.position(), self.player.duration());
+        let to = self
+            .skips
+            .past_intro(segments(&self.request), t, duration)
+            .filter(|_| {
+                automatic
+                    && self.player.can_seek()
+                    && matches!(
+                        self.player.state(),
+                        PlayerState::Playing | PlayerState::Buffering
+                    )
+            });
+        if let Some(to) = to {
+            self.player.seek(to, true);
+        }
+        to.is_some()
     }
 
     /// Puts a flat screen the way the browse panel is turned, `yaw`

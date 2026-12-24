@@ -544,11 +544,10 @@ impl App {
         }
         // Up next plays on with Autoplay; Loop video keeps to the one
         // playing.
-        if self
-            .playback
-            .as_ref()
-            .is_some_and(|p| p.player.state() == PlayerState::Ended)
+        if let Some(p) = &mut self.playback
+            && p.player.state() == PlayerState::Ended
         {
+            p.skips.ended();
             if self.settings.loop_video {
                 self.play_again();
             } else if let Some(i) = self
@@ -592,6 +591,12 @@ impl App {
     /// What the server's intro, recap and credits markers offer at this
     /// moment; the series' next episode plays once its countdown runs out.
     fn update_skip(&mut self) {
+        let automatic = self.settings.skip_intros;
+        if let Some(p) = &mut self.playback
+            && p.skip_intro(automatic)
+        {
+            self.ui.toast(tr!("toast-intro-skipped"));
+        }
         let next = self.up_next_after_credits();
         let autoplay = self.settings.autoplay;
         let offer = self

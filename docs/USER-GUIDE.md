@@ -1694,6 +1694,11 @@ pressing it jumps to their end. The server finds them: Jellyfin (10.10 or
 later) with a plugin such as Intro Skipper, Plex with Plex Pass. Only
 Jellyfin marks recaps.
 
+**Skip intros automatically** in Settings › Playback skips an intro as soon
+as the video gets to it, with nothing to press. Go back into it and it
+plays, with **Skip intro** there again. Recaps and credits keep their
+buttons.
+
 In the last credits of an episode followed in
 [Up next](#up-next-and-playlists) by the series' next episode, a card shows
 that episode and the server's picture of it instead, with **Play now** and

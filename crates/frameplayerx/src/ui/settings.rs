@@ -696,6 +696,11 @@ fn playback(ui: &mut egui::Ui, v: &mut View) {
             Some(tr!("settings-seek-previews-live-desc")),
             &mut s.seek_previews,
         );
+        r.switch(
+            tr!("settings-skip-intros"),
+            Some(tr!("settings-skip-intros-desc")),
+            &mut s.skip_intros,
+        );
     });
     heading(ui, tr!("settings-default-format"));
     note(ui, tr!("settings-default-format-desc"));

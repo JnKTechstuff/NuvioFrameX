@@ -129,6 +129,8 @@ settings-auto-hide = Hide controls after
 settings-auto-hide-desc = While playing, without moving the pointer.
 settings-seek-previews = Seek bar previews
 settings-seek-previews-live-desc = Pointing along the seek bar shows a picture of that moment: the server's own where Jellyfin, Emby, Plex or a DeoVR feed has made them, else one FramePlayerX takes from the video.
+settings-skip-intros = Skip intros automatically
+settings-skip-intros-desc = Where Jellyfin, Emby or Plex marks a video's intro. Go back into it to watch it.
 settings-default-format = Default format
 settings-default-format-desc = For videos whose file, name and shape say nothing about their format. 16:9, 4:3 and scope movies start flat on their own.
 settings-fisheye-presets = Fisheye presets
@@ -1212,6 +1214,8 @@ toast-room-off = Room off
 toast-hands-free-on = Hands-free navigation on
 # Said when its key in the library's top bar turns it off.
 toast-hands-free-off = Hands-free navigation off
+# Said when Skip intros automatically skips one.
+toast-intro-skipped = Intro skipped
 toast-room-on = Room on
 toast-room-on-flat = Room on: shows with flat videos
 toast-view-reset = View reset
