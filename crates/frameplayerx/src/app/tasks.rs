@@ -1132,10 +1132,29 @@ impl App {
             return;
         }
         self.ui.freeing_decoder = true;
+        self.decoder_freed_at = Some(Instant::now());
         self.repaint_all();
         self.jobs.spawn("free-decoder", || {
             Job::DecoderFreed(fp_media::free_steam_browser_decoder().map_err(|e| e.to_string()))
         });
+    }
+
+    /// With Free decoder automatically on, does so as soon as the button
+    /// shows, unless the helpers were ended moments ago: then it stays, to
+    /// be pressed.
+    pub(super) fn free_decoder_unasked(&mut self) {
+        let lately = self
+            .decoder_freed_at
+            .is_some_and(|at| at.elapsed() < FREE_DECODER_REST);
+        if self.settings.free_decoder
+            && self
+                .playback
+                .as_mut()
+                .is_some_and(Playback::take_free_offer)
+            && !lately
+        {
+            self.free_decoder();
+        }
     }
 
     fn decoder_freed(&mut self, result: Result<usize, String>) {

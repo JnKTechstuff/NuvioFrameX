@@ -140,6 +140,8 @@ pub const AUTOMATIC: &str = "automatic";
 pub struct Settings {
     /// Use the V4L2 hardware decoder when available.
     pub hardware_decoding: bool,
+    /// Do what Free decoder does when it would show, without a press.
+    pub free_decoder: bool,
     /// ALSA device ("default" routes to PipeWire on SteamOS), for a play
     /// without an [`Settings::audio_output`]. It could be typed up to 0.24.
     pub audio_device: String,
@@ -419,6 +421,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             hardware_decoding: true,
+            free_decoder: false,
             audio_device: "default".into(),
             audio_output: None,
             volume: 1.0,

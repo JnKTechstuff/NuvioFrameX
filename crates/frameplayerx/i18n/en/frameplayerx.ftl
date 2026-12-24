@@ -97,6 +97,9 @@ settings-image-cache-desc = Pictures from your servers are kept on the headset u
 settings-diagnostics = Diagnostics
 settings-hardware-decoding = Hardware video decoding
 settings-hardware-decoding-desc = Recommended: smooth 8K. Turn off only to rule out a decoder problem.
+# A switch: does what the button Free decoder (decoder-pill-free) does.
+settings-free-decoder = Free decoder automatically
+settings-free-decoder-desc = When Steam's browser keeps a video from playing in hardware, restart that helper without a press. Steam redraws its window.
 settings-perf-overlay = Performance overlay
 settings-perf-panel-desc = Why a video might stutter: frames drawn and shown, the decoder, the buffer and network, CPU, GPU and memory. Squeeze a grip on it to move it.
 

@@ -577,6 +577,7 @@ impl App {
         } else {
             self.ui.skipping_damaged = false;
         }
+        self.free_decoder_unasked();
         if self.ui.skipping_damaged != was_skipping {
             self.panels[TOAST].request_repaint();
         }

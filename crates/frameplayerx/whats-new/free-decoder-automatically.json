@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "When Steam gets in the way of a video playing smoothly, FramePlayerX can sort it out by itself instead of showing the Free decoder button: turn on Free decoder automatically in Settings, under General.",
+  "de": "Wenn Steam verhindert, dass ein Video flüssig läuft, kann FramePlayerX das selbst beheben, statt „Decoder freigeben“ anzuzeigen: Schalten Sie in den Einstellungen unter „Allgemein“ „Decoder automatisch freigeben“ ein.",
+  "es": "Cuando Steam impide que un vídeo se vea fluido, FramePlayerX puede resolverlo solo en lugar de mostrar el botón Liberar decodificador: activa Liberar el decodificador automáticamente en Ajustes, en General.",
+  "fr": "Quand Steam empêche une vidéo d’être fluide, FramePlayerX peut régler cela tout seul au lieu d’afficher le bouton Libérer le décodeur : activez Libérer le décodeur automatiquement dans les Paramètres, sous Général.",
+  "pl": "Gdy Steam przeszkadza w płynnym odtwarzaniu filmu, FramePlayerX może sam to naprawić, zamiast pokazywać przycisk Zwolnij dekoder: włącz Zwalniaj dekoder automatycznie w Ustawieniach, w sekcji Ogólne.",
+  "ja": "Steam のせいで映像がなめらかに再生できないとき、「デコーダーを解放」ボタンを出す代わりに FramePlayerX が自動で対処できるようになりました。設定の「一般」で「デコーダーを自動で解放」をオンにしてください。",
+  "zh-CN": "当 Steam 影响视频流畅播放时，FramePlayerX 现在可以自动处理，而不是显示“释放解码器”按钮：在“设置”的“常规”中开启“自动释放解码器”。",
+  "zh-TW": "當 Steam 影響影片流暢播放時，FramePlayerX 現在可以自動處理，不必再按「釋放解碼器」按鈕：在「設定」的「一般」中開啟「自動釋放解碼器」。"
+}

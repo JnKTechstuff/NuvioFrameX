@@ -715,12 +715,12 @@ impl Sim {
                 if let Some(p) = &mut self.app.playback {
                     let v = p.player.info().video_stream().cloned();
                     if let Some(mut v) = v {
-                        if failed {
+                        if failed || browser {
                             v.codec = "hevc".into();
                             v.bit_depth = 8;
                             v.pixel_format = "yuv420p".into();
                         } else {
-                            v.codec = if browser { "hevc" } else { "vp9" }.into();
+                            v.codec = "vp9".into();
                             v.bit_depth = 10;
                             v.pixel_format = "yuv420p10le".into();
                         }

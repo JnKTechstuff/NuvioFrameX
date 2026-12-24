@@ -163,6 +163,9 @@ pub struct Playback {
     /// This open already tried freeing the hardware decoder: don't offer it
     /// a second time if decoding still went to software.
     pub after_free_decoder: bool,
+    /// Free decoder showed, and was weighed up once for freeing it
+    /// automatically (see [`Self::take_free_offer`]).
+    free_offer_taken: bool,
     /// Last decoding check: when, and the player's stall and frame counts.
     decode_check: (Instant, u64, u64, u64),
     /// Damaged stretches jumped over so far, and the seconds of video they
@@ -1021,6 +1024,7 @@ fn open_request(
         last_save: Instant::now(),
         notice,
         after_free_decoder: false,
+        free_offer_taken: false,
         decode_check: (Instant::now(), 0, 0, 0),
         damaged_jumps: 0,
         damaged_skipped: 0.0,
@@ -1948,6 +1952,12 @@ impl Playback {
         );
         self.notice = Some(notice);
         true
+    }
+
+    /// Whether Free decoder shows, the first time this is asked while it does.
+    pub fn take_free_offer(&mut self) -> bool {
+        let offered = self.notice.as_ref().is_some_and(|n| n.free_decoder);
+        offered && !std::mem::replace(&mut self.free_offer_taken, true)
     }
 
     /// Stops offering Free decoder on this open (freeing failed, or the
@@ -3211,6 +3221,17 @@ mod tests {
         assert_eq!(pb.player.duration(), 300.0);
         assert!(pb.player.can_seek());
         assert_eq!(pb.targets.len(), 2);
+    }
+
+    #[test]
+    fn free_decoder_is_offered_to_do_unasked_once() {
+        let mut pb = open_from(Arc::new(Unplayable::default()), Quality::Automatic, None)
+            .unwrap()
+            .playback;
+        assert!(!pb.take_free_offer(), "another notice");
+        pb.notice = Some(Notice::free_decoder("Free decoder", ""));
+        assert!(pb.take_free_offer());
+        assert!(!pb.take_free_offer());
     }
 
     #[test]

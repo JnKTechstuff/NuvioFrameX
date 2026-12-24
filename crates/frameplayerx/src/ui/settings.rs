@@ -448,6 +448,11 @@ fn general(ui: &mut egui::Ui, v: &mut View) {
             &mut s.hardware_decoding,
         );
         r.switch(
+            tr!("settings-free-decoder"),
+            Some(tr!("settings-free-decoder-desc")),
+            &mut s.free_decoder,
+        );
+        r.switch(
             tr!("settings-perf-overlay"),
             Some(tr!("settings-perf-panel-desc")),
             &mut s.perf_overlay,

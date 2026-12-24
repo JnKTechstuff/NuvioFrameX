@@ -1354,8 +1354,11 @@ Steam's browser holds a session after Steam starts, or while a video sits
 paused or hidden in Steam's menus. When ending that browser helper makes room
 for the video, **Free decoder** shows on the control bar: select it to restart
 the helper and reopen the video in hardware from where it was (Steam redraws
-its window). If something else still keeps the decoder busy, restart the
-headset and open the video again.
+its window). **Free decoder automatically** in Settings › General does this
+without a press, at most once in six minutes, as Steam's browser stops
+using the GPU when its helper ends too often; in between, the button shows.
+If something else still keeps the decoder busy, restart the headset and
+open the video again.
 
 "Decoder refused it" means the decoder tried and refused the file;
 frameplayerx.log says why. A video whose pictures the hardware decoder
