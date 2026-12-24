@@ -34,6 +34,7 @@ mod libraries;
 mod logger;
 mod loop_part;
 mod mouse;
+mod offline_plays;
 mod perf;
 mod pin;
 mod playback;

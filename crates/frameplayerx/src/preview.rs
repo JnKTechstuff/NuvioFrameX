@@ -1167,11 +1167,10 @@ impl Sim {
                 let name = fp_sources::urlutil::last_segment(&location);
                 self.app.apply(crate::ui::Action::Download {
                     req: crate::playback::OpenRequest {
-                        entry: Some(fp_sources::file_entry(
+                        entry: Some(fp_core::source::Entry::new(
                             name.clone(),
                             location.clone(),
-                            None,
-                            None,
+                            fp_core::source::EntryKind::Video,
                         )),
                         location,
                         source_id: Some(source),

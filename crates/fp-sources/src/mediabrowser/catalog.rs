@@ -509,9 +509,7 @@ pub(crate) fn parse_item(v: &Value, base: &str) -> Option<MbItem> {
             .filter(|n| *n >= 0.0)
             .map(|n| n as u32),
         added: text(v, "DateCreated").and_then(|d| parse_iso8601(&d)),
-        last_played: user
-            .and_then(|u| text(u, "LastPlayedDate"))
-            .and_then(|d| parse_iso8601(&d)),
+        last_played: user.and_then(last_played),
         poster,
         landscape,
         backdrop,
@@ -525,6 +523,11 @@ pub(crate) fn parse_item(v: &Value, base: &str) -> Option<MbItem> {
         extra_of: None,
         id,
     })
+}
+
+/// When an item was last played, by its `UserData`, Unix seconds.
+pub(super) fn last_played(user: &Value) -> Option<i64> {
+    text(user, "LastPlayedDate").and_then(|d| parse_iso8601(&d))
 }
 
 /// An `ExtraType`'s kind. Emby calls featurettes and shorts clips.

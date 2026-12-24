@@ -671,6 +671,7 @@ impl Services {
             opener.clone(),
             crate::downloads::root_location(None),
         ));
+        crate::offline_plays::start(library.clone(), opener.clone());
         let mut s = Services {
             device_identifier,
             source_save_retry: None,

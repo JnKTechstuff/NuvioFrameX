@@ -139,8 +139,7 @@ CREATE TABLE user_subtitles (
 
 /// Version 6: videos downloaded to the headset or a card, one folder each.
 /// `folder` is a path or a `volume:` location; `subtitles` and `scripts`
-/// name the side files in it. `played_offline`: the last play's position
-/// never reached the server.
+/// name the side files in it.
 const V6: &str = "
 CREATE TABLE downloads (
     media_id       INTEGER PRIMARY KEY REFERENCES media(id) ON DELETE CASCADE,
@@ -164,9 +163,17 @@ CREATE INDEX downloads_added ON downloads(added_at);";
 /// looked at.
 const V7: &str = "ALTER TABLE media ADD COLUMN known_by TEXT;";
 
+/// Version 8: `played_offline`, that the last play's position never reached
+/// the server, stays with the video once its download is removed.
+const V8: &str = "
+ALTER TABLE media ADD COLUMN played_offline INTEGER NOT NULL DEFAULT 0;
+UPDATE media SET played_offline = 1
+ WHERE id IN (SELECT media_id FROM downloads WHERE played_offline);
+ALTER TABLE downloads DROP COLUMN played_offline;";
+
 /// All migrations, oldest first. The schema version equals the number of
 /// migrations applied.
-pub(crate) const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7];
+pub(crate) const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8];
 
 /// Schema version this build writes.
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -267,6 +274,34 @@ mod tests {
             })
             .unwrap();
         assert_eq!((title.as_str(), note.as_str()), ("a", "none"));
+    }
+
+    #[test]
+    fn plays_no_server_heard_of_stay_noted() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn, &MIGRATIONS[..7]).unwrap();
+        for id in [1, 2] {
+            conn.execute(
+                "INSERT INTO media (id, location, source_id, title, detected_format,
+                                    detected_evidence, projection_kind, stereo, added_at)
+                 VALUES (?1, ?1, 's', '', '{}', 'default', 'flat', 'mono', 0)",
+                [id],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO downloads (media_id, folder, file, played_offline, added_at)
+                 VALUES (?1, ?1, '', ?1 = 2, 0)",
+                [id],
+            )
+            .unwrap();
+        }
+        migrate(&mut conn, MIGRATIONS).unwrap();
+        let noted: i64 = conn
+            .query_row("SELECT id FROM media WHERE played_offline", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(noted, 2);
     }
 
     #[test]

@@ -1312,8 +1312,8 @@ impl Library {
     pub fn remove_from_history(&self, id: MediaId) -> Result<()> {
         self.in_tx(|c| {
             let n = c.execute(
-                "UPDATE media SET last_played = NULL, resume_position = 0, play_count = 0
-                 WHERE id = ?1",
+                "UPDATE media SET last_played = NULL, resume_position = 0, play_count = 0,
+                     played_offline = 0 WHERE id = ?1",
                 [id.0],
             )?;
             affected(n, id)?;
@@ -1344,7 +1344,8 @@ impl Library {
         self.in_tx(|c| {
             c.execute("DELETE FROM history", [])?;
             c.execute(
-                "UPDATE media SET last_played = NULL, resume_position = 0, play_count = 0",
+                "UPDATE media SET last_played = NULL, resume_position = 0, play_count = 0,
+                     played_offline = 0",
                 [],
             )?;
             Ok(())

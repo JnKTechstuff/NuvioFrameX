@@ -554,6 +554,7 @@ pub(crate) fn apply_item_details(
                 .filter(|t| *t > 0.0)
                 .map_or(0.0, ticks_to_seconds),
         );
+        entry.last_played = catalog::last_played(user);
     }
 
     let media_sources = array(v, "MediaSources");

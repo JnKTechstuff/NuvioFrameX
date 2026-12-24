@@ -585,7 +585,9 @@ fn open_request(
     };
 
     // Watched offline last time, the headset's resume point is the newer.
-    let played_offline = download.as_ref().is_some_and(|(_, d)| d.played_offline);
+    let played_offline = record
+        .as_ref()
+        .is_some_and(|r| library.played_offline(r.id).unwrap_or(false));
     let start_at = req
         .start_at
         .or_else(|| {
@@ -2298,18 +2300,28 @@ impl Playback {
         self.trickplay = None;
         self.save_progress(library, true);
         self.save_key(library, true);
-        let heard = self.watch.as_ref().is_some_and(Watch::heard);
-        if let Some(w) = self.watch.take() {
-            // Near the end, the server counts it as watched.
-            w.stop(self.player.position());
-        }
-        // A download watched while its server heard nothing: its resume
-        // point is the headset's next time.
+        // Until its server takes where a download was left, the headset's
+        // resume point is the newer one, and [`crate::offline_plays`] tells
+        // it. Without a session the headset kept none.
+        let note = |library: &Library, id, offline| {
+            if let Err(e) = library.set_played_offline(id, offline) {
+                log::warn!("noting where the download was watched: {e}");
+            }
+        };
         if self.downloaded
+            && self.session.is_some()
             && let Some(id) = self.record_id
-            && let Err(e) = library.set_played_offline(id, !heard)
         {
-            log::warn!("noting where the download was watched: {e}");
+            note(library, id, true);
+        }
+        if let Some(w) = self.watch.take() {
+            let (library, id) = (library.clone(), self.record_id);
+            // Near the end, the server counts it as watched.
+            w.stop(self.player.position(), move |heard| {
+                if let Some(id) = id.filter(|_| heard) {
+                    note(&library, id, false);
+                }
+            });
         }
         let player = self.player;
         let closing = std::thread::Builder::new()
@@ -3302,7 +3314,8 @@ mod tests {
         reports.flush(Duration::from_secs(5));
         pb.close(&library);
         assert!(wait_closed(Duration::from_secs(5)));
-        let offline = library.download(id).unwrap().unwrap().played_offline;
+        reports.flush(Duration::from_secs(5));
+        let offline = library.played_offline(id).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         offline
     }

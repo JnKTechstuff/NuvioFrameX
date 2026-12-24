@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "Where you left a downloaded video while its server was out of reach is sent to the server once it can be reached again.",
+  "de": "Wo Sie ein heruntergeladenes Video verlassen haben, während sein Server nicht erreichbar war, wird dem Server mitgeteilt, sobald er wieder erreichbar ist.",
+  "es": "El punto en el que dejaste un vídeo descargado mientras su servidor no estaba disponible se envía al servidor en cuanto vuelve a estarlo.",
+  "fr": "L'endroit où vous avez laissé une vidéo téléchargée pendant que son serveur était injoignable lui est envoyé dès qu'il est de nouveau joignable.",
+  "pl": "Miejsce, w którym przerwano pobrany film, gdy jego serwer był nieosiągalny, jest wysyłane na serwer, gdy tylko znów jest on dostępny.",
+  "ja": "サーバーに接続できない間に見たダウンロード済みの映像の再生位置が、再び接続できたときにサーバーへ送られます。",
+  "zh-CN": "服务器无法连接时观看已下载的视频，停下的位置会在服务器恢复连接后发送给它。",
+  "zh-TW": "伺服器無法連線時觀看已下載的影片，停下的位置會在伺服器恢復連線後傳送給它。"
+}

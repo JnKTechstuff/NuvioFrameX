@@ -619,7 +619,8 @@ on.
 **Reports to servers** that keep watch state go out in the background and
 in order. Quitting waits a few seconds for the last ones; one the server
 doesn't take (it is offline, or the sign-in expired) is noted in
-frameplayerx.log and not sent again.
+frameplayerx.log and not sent again, except for
+[where you left a download](#downloading-a-video).
 
 ## Browsing and history
 
@@ -754,8 +755,12 @@ The video's subtitle files and haptic scripts come with it; subtitles you
 found on OpenSubtitles are on the headset already. A download is still the
 same video: wherever you open it, it plays from the download, and keeps its
 history, resume point, adjustments and playlists. Watched while its server
-is out of reach, it starts where you left off on the headset the next time
-you play it with the server there, and the server hears from that point.
+is out of reach, it starts where you left off on the headset the next time,
+and a server that keeps watch state is told where that is once it can be
+reached: FramePlayerX tries every minute while it is open, and keeps what it
+has to tell when you remove the download. Watched on another device since, the
+server's place stays. With the watch history off or paused, the headset keeps
+no place to tell.
 
 Downloads come one at a time, in the order you asked for them, each over
 several connections at once, while FramePlayerX is open. They wait while a

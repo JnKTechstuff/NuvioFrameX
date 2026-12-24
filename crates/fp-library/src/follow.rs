@@ -194,6 +194,8 @@ fn absorb(conn: &Connection, old: MediaId, new: MediaId, same_file: bool) -> Res
              AND playlist_id NOT IN (SELECT playlist_id FROM playlist_items WHERE media_id = ?2)",
         "INSERT OR IGNORE INTO media_tags (media_id, tag_id)
              SELECT ?2, tag_id FROM media_tags WHERE media_id = ?1",
+        "UPDATE media SET played_offline = 1
+             WHERE id = ?2 AND EXISTS (SELECT 1 FROM media WHERE id = ?1 AND played_offline)",
     ] {
         conn.execute(sql, [old.0, new.0])?;
     }
@@ -524,6 +526,7 @@ mod tests {
         lib.set_keyframes(old.id, &keyframes).unwrap();
         let session = lib.start_playback(old.id).unwrap();
         lib.update_playback(session, 30.0, true).unwrap();
+        lib.set_played_offline(old.id, true).unwrap();
         lib.set_user_format(new.id, Some(tb)).unwrap();
         lib.set_rating(new.id, 5).unwrap();
         lib.add_tag(new.id, "ships").unwrap();
@@ -542,6 +545,7 @@ mod tests {
         assert_eq!(after.resume_position, 12.0, "played later");
         assert_eq!(after.tags, ["ships", "space"]);
         assert_eq!(after.keyframes, keyframes);
+        assert!(lib.played_offline(new.id).unwrap(), "still to tell");
         assert_eq!(lib.history(9).unwrap().len(), 2);
         for list in [both, one] {
             assert_eq!(lib.playlist_items(list).unwrap().len(), 1);
