@@ -198,6 +198,10 @@ pub struct Entry {
     /// A source-provided seek preview sheet. It may be a short-lived signed URL.
     #[serde(skip)]
     pub trickplay_url: Option<String>,
+    /// A short clip of the video for its card. It may be a short-lived signed
+    /// URL as well.
+    #[serde(skip)]
+    pub preview_url: Option<String>,
     /// Format the source declares (DeoVR feeds, DLNA metadata).
     #[serde(default)]
     pub format: Option<crate::format::VideoFormat>,
@@ -353,6 +357,7 @@ impl Entry {
             duration: None,
             thumbnail_url: None,
             trickplay_url: None,
+            preview_url: None,
             format: None,
             view: ServerView::default(),
             scripts: Vec::new(),

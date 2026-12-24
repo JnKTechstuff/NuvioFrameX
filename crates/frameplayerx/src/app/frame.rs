@@ -1180,8 +1180,11 @@ impl App {
         let mut actions = Vec::new();
         let mut hover = None;
         let picture_shown = self.seek_preview_shown();
-        if self.thumbs.poll(&self.panels[MAIN].ctx) {
-            self.panels[MAIN].request_repaint();
+        let library = &mut self.panels[MAIN];
+        let pictures = self.thumbs.poll(&library.ctx);
+        let clip = self.thumbs.clips.poll(&library.ctx, library.visible);
+        if pictures || clip {
+            library.request_repaint();
         }
         if self.skip_thumbs.poll(&self.panels[SKIP].ctx) {
             self.panels[SKIP].request_repaint();

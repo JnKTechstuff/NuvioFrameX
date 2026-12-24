@@ -543,7 +543,8 @@ heights it [transcodes](#server-transcoding) to.
   one. A HereSphere API that hands out sign-in tokens gets the login once,
   as HereSphere sends it, and the token from then on.
 - **Browsing:** the server's scene groups, searched, sorted and filtered
-  (below).
+  (below). When the server has a short clip of a scene, it plays on the
+  scene's card, without sound, once you point at it for a moment.
 - **How a video is shown:** a HereSphere API can say that a video's eyes are
   the other way round, that it has [its own mask](#videos-with-their-own-mask-_alpha),
   or that it was filmed against a green or blue screen, and the video starts

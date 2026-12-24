@@ -119,6 +119,7 @@ pub fn parse_deovr_scene(v: &Value, base: &str) -> SceneInfo {
         duration: num(v, "videoLength").filter(|d| *d > 0.0),
         thumbnail_url: url_field(v, "thumbnailUrl", base),
         trickplay_url: timeline_preview(v, base),
+        preview_url: url_field(v, "videoPreview", base),
         format: deovr_format(v),
         view: ServerView::default(),
         sources,
@@ -162,6 +163,7 @@ pub fn parse_deovr_root(v: &Value, base: &str) -> Vec<SceneGroup> {
                     e.duration = num(s, "videoLength").filter(|d| *d > 0.0);
                     e.thumbnail_url = url_field(s, "thumbnailUrl", base);
                     e.trickplay_url = timeline_preview(s, base);
+                    e.preview_url = url_field(s, "videoPreview", base);
                     e.format = detect_from_name(&e.name);
                     Some(e)
                 })

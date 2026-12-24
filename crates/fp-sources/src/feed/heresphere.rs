@@ -125,6 +125,7 @@ pub fn parse_heresphere_video(v: &Value, base: &str) -> SceneInfo {
             .map(|ms| ms / 1000.0),
         thumbnail_url: url_field(v, "thumbnailImage", base),
         trickplay_url: None,
+        preview_url: url_field(v, "thumbnailVideo", base),
         format: heresphere_format(v),
         view: server_view(v),
         sources,

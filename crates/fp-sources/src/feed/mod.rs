@@ -19,7 +19,7 @@ mod deovr;
 mod heresphere;
 mod scene;
 
-pub use scene::{FeedLibrary, FeedScene, MediaSource, SceneGroup, SceneInfo};
+pub use scene::{FeedLibrary, FeedScene, MediaSource, PreviewClip, SceneGroup, SceneInfo};
 
 use crate::config::{Credentials, FeedConfig, SourceKind};
 use crate::error::{Error, Result};
@@ -33,7 +33,7 @@ use crate::urlutil::{
 };
 use crate::watch::{WatchEvent, WatchKind, WatchSession};
 use crate::{Source, dir_entry};
-use fp_core::format::StereoLayout;
+use fp_core::format::{StereoLayout, detect_from_name};
 use fp_core::source::{
     ByteSource, Entry, EntryKind, SubtitleFile, is_script_name, is_subtitle_name, is_video_name,
 };
@@ -167,6 +167,9 @@ pub trait SceneFeed: Send + Sync {
     /// One scene's details; `with_media` also asks for its media sources,
     /// which is slower on some servers.
     fn scene(&self, url: &str, with_media: bool) -> Result<SceneInfo>;
+
+    /// The short clip the server keeps of a scene, `None` when it keeps none.
+    fn preview_clip(&self, url: &str) -> Result<Option<PreviewClip>>;
 
     /// Titles, dates and tags of every scene at once, from servers that
     /// answer a scan (`<url>/scan`); `None` from those that don't.
@@ -711,9 +714,12 @@ impl SceneFeed for FeedSource {
         let info = match document {
             Some(v) => {
                 let mut info = self.parse_scene(&v, &resolved);
-                if self.protocol == Protocol::DeoVr && info.trickplay_url.is_none() {
-                    info.trickplay_url =
-                        self.listed_entry(url).and_then(|entry| entry.trickplay_url);
+                if self.protocol == Protocol::DeoVr
+                    && (info.trickplay_url.is_none() || info.preview_url.is_none())
+                    && let Some(listed) = self.listed_entry(url)
+                {
+                    info.trickplay_url = info.trickplay_url.or(listed.trickplay_url);
+                    info.preview_url = info.preview_url.or(listed.preview_url);
                 }
                 info
             }
@@ -726,7 +732,8 @@ impl SceneFeed for FeedSource {
                         .unwrap_or_default(),
                     duration: entry.as_ref().and_then(|entry| entry.duration),
                     thumbnail_url: entry.as_ref().and_then(|entry| entry.thumbnail_url.clone()),
-                    trickplay_url: entry.and_then(|entry| entry.trickplay_url),
+                    trickplay_url: entry.as_ref().and_then(|entry| entry.trickplay_url.clone()),
+                    preview_url: entry.and_then(|entry| entry.preview_url),
                     sources: vec![MediaSource {
                         url: resolved.clone(),
                         ..Default::default()
@@ -743,6 +750,19 @@ impl SceneFeed for FeedSource {
             .chosen_version(url)
             .filter(|id| info.files().iter().any(|f| f.version_id() == id));
         Ok(info)
+    }
+
+    fn preview_clip(&self, url: &str) -> Result<Option<PreviewClip>> {
+        // Its address is read anew each time, as it may expire.
+        let info = self.scene(url, false)?;
+        let Some(clip) = info.preview_url else {
+            return Ok(None);
+        };
+        Ok(Some(PreviewClip {
+            name: last_segment(&clip),
+            media: Arc::new(self.client.open(&clip)?),
+            format: info.format.or_else(|| detect_from_name(&info.title)),
+        }))
     }
 
     fn set_favorite(&self, url: &str, favorite: bool) -> Result<()> {
@@ -1179,6 +1199,7 @@ fn find_group(groups: Vec<SceneGroup>, name: &str, location: &str) -> Result<Vec
 mod tests {
     use super::*;
     use crate::test_server;
+    use fp_core::format::{Projection, VideoFormat};
     use serde_json::json;
 
     #[test]
@@ -1265,6 +1286,82 @@ mod tests {
             b"external image bytes"
         );
         assert!(cdn.requests()[0].header("Authorization").is_none());
+    }
+
+    #[test]
+    fn preview_clips_come_from_the_scene_or_else_the_listing() {
+        let password = std::process::id().to_string();
+        let answer = |v: Value| {
+            test_server::resp(200, v.to_string(), &[("Content-Type", "application/json")])
+        };
+        let clip = |bytes: &[u8]| test_server::resp(200, bytes, &[("Content-Type", "video/mp4")]);
+        let cdn = test_server::TestServer::start(move |_| clip(b"elsewhere"));
+        let elsewhere = cdn.url("/2.mp4");
+        let server = test_server::TestServer::start(move |r| match r.path() {
+            "/deovr" => answer(json!({"scenes": [{"name": "All", "list": [
+                {"title": "One", "video_url": "/deovr/1"},
+                {"title": "Two", "video_url": "/deovr/2", "videoPreview": elsewhere},
+                {"title": "Three", "video_url": "/deovr/3"}
+            ]}]})),
+            "/deovr/1" => answer(json!({"title": "One", "screenType": "dome",
+                "stereoMode": "sbs", "videoPreview": "/clips/1.mp4?key=1"})),
+            "/deovr/2" => answer(json!({"title": "Two_360_TB"})),
+            "/deovr/3" => answer(json!({"title": "Three", "videoPreview": ""})),
+            "/heresphere/1" => answer(json!({"title": "One", "projection": "equirectangular",
+                "stereo": "sbs", "thumbnailVideo": "/clips/1.mp4?key=1"})),
+            "/clips/1.mp4" => clip(b"a clip"),
+            _ => test_server::resp(404, Vec::new(), &[]),
+        });
+        let config = |path: &str| FeedConfig {
+            id: "feed".into(),
+            name: "Scenes".into(),
+            url: server.url(path),
+            credentials: Some(Credentials::new("test", password.clone())),
+            insecure_tls: false,
+            parallel_downloads: false,
+            max_height: None,
+        };
+        let bytes = |c: &PreviewClip| {
+            let mut b = vec![0; c.media.size().unwrap() as usize];
+            c.media.read_at(0, &mut b).unwrap();
+            b
+        };
+        let half_dome = VideoFormat::new(Projection::EQUIRECT_180, StereoLayout::SideBySide);
+
+        let deovr = FeedSource::deovr(&config("/deovr")).unwrap();
+        deovr.library().unwrap();
+        let one = deovr
+            .preview_clip(&server.url("/deovr/1"))
+            .unwrap()
+            .unwrap();
+        assert_eq!((one.name.as_str(), one.format), ("1.mp4", Some(half_dome)));
+        assert_eq!(bytes(&one), b"a clip");
+        let two = deovr
+            .preview_clip(&server.url("/deovr/2"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(two.format.unwrap().stereo, StereoLayout::TopBottom);
+        assert_eq!(bytes(&two), b"elsewhere");
+        assert!(
+            cdn.requests()
+                .iter()
+                .all(|r| r.header("Authorization").is_none()),
+            "the login stays with its own server"
+        );
+        assert!(
+            deovr
+                .preview_clip(&server.url("/deovr/3"))
+                .unwrap()
+                .is_none()
+        );
+
+        let heresphere = FeedSource::heresphere(&config("/heresphere")).unwrap();
+        let one = heresphere
+            .preview_clip(&server.url("/heresphere/1"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(one.format, Some(half_dome));
+        assert_eq!(bytes(&one), b"a clip");
     }
 
     #[test]

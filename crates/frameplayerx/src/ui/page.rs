@@ -3,8 +3,9 @@
 
 use super::icons;
 use super::theme::{self, Weight};
-use super::thumbs::{Thumbs, paint_cover_rounded};
+use super::thumbs::{Thumbs, paint_cover_rounded, paint_cover_tinted};
 use super::widgets::{self, ListArea, Tip};
+use crate::card_clip::SceneRef;
 use egui::{Align, Align2, Color32, Layout, RichText, Sense, Vec2};
 
 /// Picture of a landscape card.
@@ -1028,6 +1029,8 @@ pub struct Card<'a> {
     /// Size of the picture.
     pub size: Vec2,
     pub thumb: Option<&'a str>,
+    /// The scene whose clip plays over the picture while pointed at.
+    pub clip: Option<SceneRef<'a>>,
     /// Icon shown while there is no picture, and its colour.
     pub placeholder: &'static str,
     pub tint: Color32,
@@ -1061,6 +1064,7 @@ impl Default for Card<'_> {
         Card {
             size: LANDSCAPE,
             thumb: None,
+            clip: None,
             placeholder: icons::FILM_STRIP,
             tint: theme::TEXT_3,
             title: "",
@@ -1129,6 +1133,25 @@ fn picture_marks(painter: &egui::Painter, c: &Card, img: egui::Rect, scale: f32,
     }
 }
 
+/// The card's clip over its picture `img`, when it is `pointed` at and has
+/// one: how far it covers the picture, 0 to 1.
+fn picture_clip(
+    ui: &egui::Ui,
+    thumbs: &mut Thumbs,
+    c: &Card,
+    img: egui::Rect,
+    radius: u8,
+    pointed: bool,
+) -> f32 {
+    let scene = c.clip.filter(|_| pointed);
+    let Some((tex, covers)) = scene.and_then(|s| thumbs.clips.show(ui.ctx(), s)) else {
+        return 0.0;
+    };
+    let tint = Color32::WHITE.gamma_multiply(covers);
+    paint_cover_tinted(ui.painter(), img, &tex, radius, tint);
+    covers
+}
+
 /// A picture card: lifts when pointed at; see [`Card`].
 pub fn card(ui: &mut egui::Ui, thumbs: &mut Thumbs, c: &Card) -> CardResponse {
     let (rect, resp) = ui.allocate_exact_size(c.size + Vec2::new(0.0, CARD_TEXT), Sense::click());
@@ -1149,6 +1172,7 @@ pub fn card(ui: &mut egui::Ui, thumbs: &mut Thumbs, c: &Card) -> CardResponse {
     );
     widgets::shadow(ui.painter(), img, 12, t);
     picture_tinted(ui, thumbs, c.thumb, img, 12, c.placeholder, c.tint);
+    let clip = picture_clip(ui, thumbs, c, img, 12, pointed);
     let painter = ui.painter();
     if let Some(b) = c.badge {
         widgets::badge(
@@ -1168,7 +1192,9 @@ pub fn card(ui: &mut egui::Ui, thumbs: &mut Thumbs, c: &Card) -> CardResponse {
             egui::Stroke::new(2.5_f32, Color32::from_white_alpha((t * 230.0) as u8)),
             egui::StrokeKind::Outside,
         );
-        if c.play {
+        // Out of the way of a clip.
+        let t = t * (1.0 - clip);
+        if c.play && t > 0.01 {
             painter.circle_filled(
                 img.center(),
                 28.0,
@@ -1320,9 +1346,8 @@ pub fn card_row(ui: &mut egui::Ui, thumbs: &mut Thumbs, c: &Card) -> CardRespons
     if !ui.is_rect_visible(rect) {
         return CardResponse::default();
     }
-    let t = ui
-        .ctx()
-        .animate_bool_with_time(resp.id, ui.rect_contains_pointer(rect), 0.12);
+    let pointed = ui.rect_contains_pointer(rect);
+    let t = ui.ctx().animate_bool_with_time(resp.id, pointed, 0.12);
     ui.painter().rect_filled(
         rect,
         egui::CornerRadius::same(14),
@@ -1340,6 +1365,7 @@ pub fn card_row(ui: &mut egui::Ui, thumbs: &mut Thumbs, c: &Card) -> CardRespons
     );
     let pic = egui::Rect::from_center_size(slot.center(), size);
     picture_tinted(ui, thumbs, c.thumb, pic, 10, c.placeholder, c.tint);
+    picture_clip(ui, thumbs, c, pic, 10, pointed);
     // The corner button sits at the row's end, so the mark keeps its corner.
     picture_marks(ui.painter(), c, pic, ROW_MARKS, true);
     let painter = ui.painter();

@@ -4,9 +4,10 @@
 use crate::error::{Error, Result};
 use crate::transcode::TranscodeTarget;
 use fp_core::format::{VideoFormat, detect_from_name};
-use fp_core::source::{Entry, EntryKind, ServerView, SubtitleFile};
+use fp_core::source::{ByteSource, Entry, EntryKind, ServerView, SubtitleFile};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use std::sync::Arc;
 
 /// One encoding of a scene.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -79,6 +80,9 @@ pub struct SceneInfo {
     pub thumbnail_url: Option<String>,
     /// DeoVR's seek preview sheet, when published by the feed.
     pub trickplay_url: Option<String>,
+    /// A short clip of the scene, for its card (DeoVR's `videoPreview`,
+    /// HereSphere's `thumbnailVideo`).
+    pub preview_url: Option<String>,
     /// Projection and stereo layout the feed declares.
     pub format: Option<VideoFormat>,
     /// How else the server says to show it.
@@ -229,6 +233,15 @@ impl SceneInfo {
         let rating = self.rating.filter(|_| self.write_rating);
         entry.rating = rating.map(|r| r.clamp(0.0, 5.0) as u8);
     }
+}
+
+/// The short clip a server keeps of a scene, opened.
+pub struct PreviewClip {
+    pub name: String,
+    pub media: Arc<dyn ByteSource>,
+    /// The scene's own format, which the clip may or may not be in: servers
+    /// make them of the whole frame or of one eye.
+    pub format: Option<VideoFormat>,
 }
 
 /// A group of scenes in a feed's root.
