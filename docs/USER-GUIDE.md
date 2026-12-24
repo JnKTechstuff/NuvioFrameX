@@ -457,7 +457,8 @@ while you watch.
   played on from the video you open; with **Browse by
   folder** on, a **Folders** library too, with the folders exactly as they are
   on the server's disks; *Continue watching* and recent additions; a search of
-  the server; sorted and shuffled grids with unwatched and in-progress
+  the server, with a *People* row of the actors whose names match (tap one to
+  see what they are in); sorted and shuffled grids with unwatched and in-progress
   filters, and genre, studio, decade and resolution filters. Shows open by
   season and episode, with the show's and the season's extras after the
   episodes, each episode opened on its own followed in
@@ -465,7 +466,7 @@ while you watch.
   [Skip intro and Skip credits](#skipping-intros-recaps-and-credits) where
   Plex marks them; details include artwork, chapters, the versions
   available and the extras (trailers, featurettes, deleted scenes and the
-  like). Plex's server favorites, people and tag browsing aren't offered;
+  like). Plex's server favorites and tag browsing aren't offered;
   playlists, Up next, history and format adjustments work as with any other
   source.
 - **Watch state:** on the server, for the Plex account you linked. It

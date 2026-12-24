@@ -247,6 +247,21 @@ impl PlexSource {
         })
     }
 
+    /// An actor a search found.
+    fn person(&self, v: &Value) -> Option<CatalogItem> {
+        let id = text(v, "id")?;
+        // Plex sends an icon of its own for someone without a picture.
+        let thumb = text(v, "thumb").filter(|t| !t.starts_with("/:/resources/"));
+        Some(CatalogItem {
+            name: text(v, "tag")?,
+            kind: CatalogKind::Person,
+            location: self.location("person", &id, None),
+            poster: thumb.and_then(|t| self.portrait(&t, POSTER)),
+            id,
+            ..Default::default()
+        })
+    }
+
     pub(super) fn choose_media<'a>(
         &self,
         item: &'a Value,
@@ -431,7 +446,6 @@ impl PlexSource {
             ));
         }
         if query.filter == CatalogFilter::Favorites
-            || query.person.is_some()
             || !query.video_types.is_empty()
             || !query.tags.is_empty()
         {
@@ -475,7 +489,10 @@ impl PlexSource {
                 "sort",
                 &format!("{key}:{}", if query.descending { "desc" } else { "asc" }),
             );
-            if let Some(kind) = query.types.first().and_then(|k| type_number(*k)) {
+            if let Some(person) = &query.person {
+                // Films, shows and episodes together, which one type isn't.
+                p.append_pair("actor", person);
+            } else if let Some(kind) = query.types.first().and_then(|k| type_number(*k)) {
                 p.append_pair("type", kind);
             }
             if !query.search.trim().is_empty() {
@@ -570,7 +587,6 @@ impl Catalog for PlexSource {
             favorites: false,
             // It calls 5K and 6K videos 4k.
             widths: &[1280, 3840, 7680],
-            people: false,
             tags: false,
         }
     }
@@ -615,8 +631,20 @@ impl Catalog for PlexSource {
             limit.clamp(1, PAGE_LIMIT)
         ))?;
         let mut groups: Vec<(&'static str, Vec<CatalogItem>)> = Vec::new();
+        let mut people: Vec<CatalogItem> = Vec::new();
         for hub in array(container(&v), "Hub") {
             let typ = text(hub, "type").unwrap_or_default();
+            if typ == "actor" {
+                // Someone is found once in each library they are in.
+                for person in array(hub, "Directory") {
+                    if let Some(person) = self.person(person)
+                        && people.iter().all(|p| p.id != person.id)
+                    {
+                        people.push(person);
+                    }
+                }
+                continue;
+            }
             let title = match typ.as_str() {
                 "movie" => "Movies",
                 "show" => "Shows",
@@ -636,6 +664,9 @@ impl Catalog for PlexSource {
             } else {
                 groups.push((title, found));
             }
+        }
+        if !people.is_empty() {
+            groups.push(("People", people));
         }
         Ok(groups)
     }
