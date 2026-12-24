@@ -848,7 +848,8 @@ at its end, and ⏭ plays the next. **Loop** on the Up next page plays the
 first video again after the last, and ⏮ and ⏭ step round the list past
 either end. The repeat key beside Up next on the control bar loops the
 video playing instead: it starts again from the beginning each time it
-ends, before anything in Up next. All three stay on, from video to video
+ends, before anything in Up next (to repeat only part of it, see
+[Chapters and bookmarks](#chapters-and-bookmarks)). All three stay on, from video to video
 and after a restart, until you turn them off.
 
 **Playlists**, a tab beside Watch history, holds your playlists: make one
@@ -1693,6 +1694,14 @@ controller, adds one where you are), each with a button to go there;
 grip + X and grip + Y step through them. Your bookmarks also have a button
 to remove them. Pressing Bookmark within a second of one you already have
 adds no other: it says "Already bookmarked here".
+
+To repeat part of a video, open the **Chapters** tab and press **Start
+here** and **End here**, under **Loop a part**, as those moments play: the
+video goes back to the start each time it reaches the end, and a line under
+the seek bar shows the part. With only one of them marked, the part begins
+at the video's beginning or lasts to its end. Press either again to move
+it. Seek past the part to watch on from there, back into it to repeat it
+again, and press ✕ to stop. The part is forgotten when the video closes.
 
 ### Skipping intros, recaps and credits
 

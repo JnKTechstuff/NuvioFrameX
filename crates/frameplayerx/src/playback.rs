@@ -190,6 +190,7 @@ pub struct Playback {
     pub source_tracks: Vec<fp_sources::PlaybackTrack>,
     /// Skip intro, Skip credits and Up next as it plays.
     pub skips: crate::skips::Skips,
+    pub part: crate::loop_part::LoopPart,
 }
 
 /// The size, each way, the backdrop's picture is scaled to fit: plenty of
@@ -1038,6 +1039,7 @@ fn open_request(
         transcoding,
         source_tracks,
         skips: Default::default(),
+        part: Default::default(),
     };
     playback.apply_timing();
     Ok(Opened {
@@ -2028,6 +2030,25 @@ impl Playback {
             self.player.seek(to, true);
         }
         to.is_some()
+    }
+
+    /// Goes back to the start of the part that repeats once its end is
+    /// reached.
+    pub fn repeat_part(&mut self) {
+        let state = self.player.state();
+        if matches!(state, PlayerState::Paused | PlayerState::Failed) {
+            return;
+        }
+        let (t, seeks) = (self.player.position(), self.player.seeks());
+        if let Some(start) = self.part.again(t, seeks, state == PlayerState::Ended) {
+            self.player.seek(start, true);
+            self.player.play();
+        }
+    }
+
+    /// Whether a part of it repeats now, so it doesn't get to its end.
+    pub fn repeats_part(&self) -> bool {
+        self.part.repeats(self.player.seeks())
     }
 
     /// Puts a flat screen the way the browse panel is turned, `yaw`

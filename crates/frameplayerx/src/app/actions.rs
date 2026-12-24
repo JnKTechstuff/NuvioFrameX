@@ -166,6 +166,16 @@ impl App {
             Action::ClearKeyframes => self.edit_view(|p, _| p.keyframes = Default::default()),
             Action::AddBookmark => self.add_bookmark(),
             Action::RemoveBookmark(i) => self.remove_bookmark(i),
+            Action::LoopPart(mark) => {
+                if let Some(p) = &mut self.playback {
+                    let t = p.player.position();
+                    match mark {
+                        ui::PartMark::Start => p.part.mark_start(t),
+                        ui::PartMark::End => p.part.mark_end(t, p.player.seeks()),
+                        ui::PartMark::Clear => p.part.clear(),
+                    }
+                }
+            }
             Action::SelectVideo(i) => self.play_video_track(i),
             Action::SelectAudio(i) => {
                 if let Some(p) = &mut self.playback {
@@ -403,11 +413,11 @@ impl App {
     }
 
     /// What the last credits offer: the series' next episode, when it is
-    /// next in Up next, unless Loop video keeps to this one.
+    /// next in Up next, unless this one, or part of it, repeats.
     pub(super) fn up_next_after_credits(&self) -> Option<usize> {
-        self.queue
-            .next_episode()
-            .filter(|_| !self.settings.loop_video)
+        let repeats =
+            self.settings.loop_video || self.playback.as_ref().is_some_and(Playback::repeats_part);
+        self.queue.next_episode().filter(|_| !repeats)
     }
 
     /// The open video's player.

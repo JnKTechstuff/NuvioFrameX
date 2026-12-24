@@ -542,6 +542,9 @@ impl App {
                 self.panels[CLOCK].request_repaint();
             }
         }
+        if let Some(p) = &mut self.playback {
+            p.repeat_part();
+        }
         // Up next plays on with Autoplay; Loop video keeps to the one
         // playing.
         if let Some(p) = &mut self.playback

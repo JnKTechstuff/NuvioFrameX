@@ -597,6 +597,16 @@ adjust-edge-softness = Edge softness
 adjust-spill = Spill removal
 adjust-spill-desc = Takes the background's tint off hair and edges.
 adjust-no-chapters = No chapters or bookmarks. Bookmark, on the control bar, marks where you are.
+# Part of the video repeats, between a start and an end the viewer marks.
+adjust-loop-part = Loop a part
+adjust-loop-part-desc = Repeats the video between a start and an end you mark.
+# $start and $end are times in the video, such as 1:05 and 2:10.
+adjust-loop-part-range = Repeats { $start } to { $end }
+# Short: a button. The part that repeats starts at the moment playing.
+adjust-loop-part-start = Start here
+# Short: a button. The part that repeats ends at the moment playing.
+adjust-loop-part-end = End here
+adjust-loop-part-stop = Stop repeating
 adjust-chapters-heading = Chapters and bookmarks
 # A tooltip: plays from this chapter.
 adjust-chapter-go = Go

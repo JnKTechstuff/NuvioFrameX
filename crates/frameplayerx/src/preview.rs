@@ -911,6 +911,17 @@ impl Sim {
                 self.app.repaint_all();
                 self.run_frames(2)?;
             }
+            // Marks the part that repeats: `loop-part start|end|clear`.
+            Some("loop-part") => {
+                let mark = match parts.get(1).copied() {
+                    Some("start") => crate::ui::PartMark::Start,
+                    Some("end") => crate::ui::PartMark::End,
+                    _ => crate::ui::PartMark::Clear,
+                };
+                self.app.apply(crate::ui::Action::LoopPart(mark));
+                self.app.repaint_all();
+                self.run_frames(2)?;
+            }
             // Turns chroma key on for the open video (the Passthrough tab).
             Some("chroma") => {
                 if let Some(p) = &mut self.app.playback {

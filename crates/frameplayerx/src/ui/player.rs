@@ -2,7 +2,7 @@
 
 use super::theme::Weight;
 use super::widgets::{Kind, ListArea, Tip};
-use super::{Action, View, depth, fmt_time, icons, premium, theme, widgets};
+use super::{Action, PartMark, View, depth, fmt_time, icons, premium, theme, widgets};
 use crate::playback::{MAX_DELAY_MS, Quality, Timing, TrackKind};
 use crate::settings::SCREEN_HEIGHT_MAX;
 use crate::subtitles::Pick;
@@ -713,7 +713,7 @@ pub fn clock_panel(ctx: &egui::Context, v: &mut View) {
         pb.player.duration(),
         position,
         pb.player.speed(),
-        v.settings.loop_video,
+        v.settings.loop_video || pb.repeats_part(),
     ) {
         Some(left) => tr!(
             "player-clock-end",
@@ -1396,6 +1396,15 @@ fn seek_bar(
     for m in &pb.markers {
         let x = to_x((m.time / duration).clamp(0.0, 1.0) as f32);
         painter.circle_filled(egui::pos2(x, track.center().y), 3.0, theme::WARN);
+    }
+    // The part that repeats, under the track.
+    if let Some((start, end)) = pb.part.range(duration) {
+        let x = |t: f64| to_x((t / duration).clamp(0.0, 1.0) as f32);
+        let part = egui::Rect::from_min_max(
+            egui::pos2(x(start), track.bottom() + 4.0),
+            egui::pos2(x(end).max(x(start) + 3.0), track.bottom() + 7.0),
+        );
+        painter.rect_filled(part, egui::CornerRadius::same(1), theme::ACCENT_HOVER);
     }
     let knob = egui::pos2(to_x(frac), track.center().y);
     widgets::knob(painter, knob, 8.0 + t * 4.0);
@@ -2880,9 +2889,44 @@ fn colour_picker(
     });
 }
 
-/// Chapters tab: the video's chapters and bookmarks to go to, and how
-/// playback is going.
+/// The row that marks a part of the video to repeat.
+fn loop_part_row(r: &mut widgets::Rows, pb: &crate::playback::Playback, actions: &mut Vec<Action>) {
+    let part = pb.part.range(pb.player.duration());
+    let desc = match part {
+        Some((start, end)) => tr!(
+            "adjust-loop-part-range",
+            start = fmt_time(start),
+            end = fmt_time(end)
+        ),
+        None => tr!("adjust-loop-part-desc").to_string(),
+    };
+    r.row(tr!("adjust-loop-part"), Some(&desc), |ui| {
+        // Laid out right to left.
+        for (label, mark) in [
+            (tr!("adjust-loop-part-end"), PartMark::End),
+            (tr!("adjust-loop-part-start"), PartMark::Start),
+        ] {
+            if widgets::button_sized(ui, None, label, Kind::Secondary, 44.0).clicked() {
+                actions.push(Action::LoopPart(mark));
+            }
+        }
+        if part.is_some()
+            && widgets::icon_button(ui, icons::X, 40.0, false)
+                .tip(tr!("adjust-loop-part-stop"))
+                .clicked()
+        {
+            actions.push(Action::LoopPart(PartMark::Clear));
+        }
+    });
+}
+
+/// Chapters tab: a part of the video to repeat, its chapters and bookmarks
+/// to go to, and how playback is going.
 fn chapters_tab(ui: &mut egui::Ui, pb: &crate::playback::Playback, actions: &mut Vec<Action>) {
+    if pb.player.can_seek() {
+        widgets::rows(ui, |r| loop_part_row(r, pb, actions));
+        ui.add_space(6.0);
+    }
     if pb.markers.is_empty() {
         ui.label(RichText::new(tr!("adjust-no-chapters")).color(theme::TEXT_2));
     } else {

@@ -301,6 +301,8 @@ pub enum Action {
     AddBookmark,
     /// Removes the viewer's bookmark at this index in the playback's markers.
     RemoveBookmark(usize),
+    /// Marks the part of the video that repeats, where it plays now.
+    LoopPart(PartMark),
     /// Plays this video stream of the file from where it is, and keeps it as
     /// this video's pick.
     SelectVideo(usize),
@@ -547,6 +549,15 @@ pub enum FormatFilter {
     Vr180,
     Vr360,
     Fisheye,
+}
+
+/// See [`Action::LoopPart`].
+#[derive(Clone, Copy, Debug)]
+pub enum PartMark {
+    Start,
+    End,
+    /// Nothing repeats any more.
+    Clear,
 }
 
 /// The key an SFTP server showed in place of the one trusted for it.
