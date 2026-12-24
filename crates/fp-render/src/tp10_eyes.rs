@@ -7,26 +7,21 @@
 //! buffer with a device address beside it.
 
 use crate::gpu::Gpu;
+use crate::mem::AddressedBuffer;
 use crate::params::SceneParams;
 use crate::pipeline::{self, Depth, PipelineDesc, ShadingRate};
-use crate::q10c::{self, MAX_CHROMA_BANDS, MAX_LUMA_BANDS, Sampled};
+use crate::q10c::Sampled;
 use crate::{Error, Result, VkContext};
 use ash::vk;
 
 /// Binding of the first luma band; the chroma bands follow the luma ones.
 const LUMA: u32 = 2;
-const CHROMA: u32 = LUMA + MAX_LUMA_BANDS as u32;
 const BINDINGS: u32 = crate::renderer::SKY_BINDING + 1;
 
 /// One frame slot's descriptors and parameters, mapped for the CPU.
 struct SlotBuffers {
-    descriptors: vk::Buffer,
-    descriptor_memory: vk::DeviceMemory,
-    descriptor_address: vk::DeviceAddress,
-    descriptor_bytes: *mut u8,
-    params: vk::Buffer,
-    params_memory: vk::DeviceMemory,
-    params_bytes: *mut u8,
+    descriptors: AddressedBuffer,
+    params: AddressedBuffer,
 }
 
 pub(crate) struct Tp10Eyes {
@@ -50,10 +45,6 @@ pub(crate) struct Tp10Eyes {
     sampled_size: usize,
     slots: Vec<SlotBuffers>,
 }
-
-// SAFETY: the mapped pointers are written only by the thread driving the
-// renderer, into memory these buffers own.
-unsafe impl Send for Tp10Eyes {}
 
 impl Tp10Eyes {
     /// The pipeline and `slots` frame slots' buffers, drawing into
@@ -235,91 +226,51 @@ impl Tp10Eyes {
         dbp: &vk::PhysicalDeviceDescriptorBufferPropertiesEXT,
         sampler: vk::Sampler,
     ) -> Result<SlotBuffers> {
-        let d = &gpu.device;
-        let mut s = SlotBuffers {
-            descriptors: vk::Buffer::null(),
-            descriptor_memory: vk::DeviceMemory::null(),
-            descriptor_address: 0,
-            descriptor_bytes: std::ptr::null_mut(),
-            params: vk::Buffer::null(),
-            params_memory: vk::DeviceMemory::null(),
-            params_bytes: std::ptr::null_mut(),
-        };
-        let made = (|| -> Result<()> {
-            let params_size = size_of::<SceneParams>() as u64;
-            // SAFETY: buffers in host-visible memory with device addresses,
-            // owned by the slot and mapped for its life.
-            unsafe {
-                for (buffer, memory, bytes, size, usage) in [
-                    (
-                        &mut s.descriptors,
-                        &mut s.descriptor_memory,
-                        &mut s.descriptor_bytes,
-                        self.set_size,
-                        vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT
-                            | vk::BufferUsageFlags::SAMPLER_DESCRIPTOR_BUFFER_EXT,
-                    ),
-                    (
-                        &mut s.params,
-                        &mut s.params_memory,
-                        &mut s.params_bytes,
-                        params_size,
-                        vk::BufferUsageFlags::UNIFORM_BUFFER,
-                    ),
-                ] {
-                    *buffer = d
-                        .create_buffer(
-                            &vk::BufferCreateInfo::default()
-                                .size(size)
-                                .usage(usage | vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS),
-                            None,
-                        )
-                        .ctx("TP10 eye buffer")?;
-                    let req = d.get_buffer_memory_requirements(*buffer);
-                    *memory = q10c::allocate(gpu, req.size, req.memory_type_bits, true)?;
-                    d.bind_buffer_memory(*buffer, *memory, 0)
-                        .ctx("bind TP10 eye buffer")?;
-                    *bytes = d
-                        .map_memory(*memory, 0, size, vk::MemoryMapFlags::empty())
-                        .ctx("map TP10 eye buffer")? as *mut u8;
+        let params_size = size_of::<SceneParams>() as u64;
+        let mut descriptors = AddressedBuffer::new(
+            gpu,
+            self.set_size,
+            vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT
+                | vk::BufferUsageFlags::SAMPLER_DESCRIPTOR_BUFFER_EXT,
+        )?;
+        let params =
+            match AddressedBuffer::new(gpu, params_size, vk::BufferUsageFlags::UNIFORM_BUFFER) {
+                Ok(b) => b,
+                Err(e) => {
+                    descriptors.destroy(gpu);
+                    return Err(e);
                 }
-                let address = |buffer| {
-                    d.get_buffer_device_address(
-                        &vk::BufferDeviceAddressInfo::default().buffer(buffer),
-                    )
-                };
-                s.descriptor_address = address(s.descriptors);
-                let set =
-                    std::slice::from_raw_parts_mut(s.descriptor_bytes, self.set_size as usize);
-                let ubo = vk::DescriptorAddressInfoEXT::default()
-                    .address(address(s.params))
-                    .range(params_size);
-                let at = self.offsets[0];
-                self.db.get_descriptor(
-                    &vk::DescriptorGetInfoEXT::default()
-                        .ty(vk::DescriptorType::UNIFORM_BUFFER)
-                        .data(vk::DescriptorDataEXT {
-                            p_uniform_buffer: &ubo,
-                        }),
-                    &mut set[at..at + dbp.uniform_buffer_descriptor_size],
-                );
-                let at = self.offsets[1];
-                self.db.get_descriptor(
-                    &vk::DescriptorGetInfoEXT::default()
-                        .ty(vk::DescriptorType::SAMPLER)
-                        .data(vk::DescriptorDataEXT {
-                            p_sampler: &sampler,
-                        }),
-                    &mut set[at..at + dbp.sampler_descriptor_size],
-                );
-            }
-            Ok(())
-        })();
-        if let Err(e) = made {
-            Self::free_slot(gpu, &mut s);
-            return Err(e);
+            };
+        let ubo = vk::DescriptorAddressInfoEXT::default()
+            .address(params.address)
+            .range(params_size);
+        let set = descriptors.bytes();
+        // SAFETY: the buffer and the sampler are valid, and each destination
+        // has its descriptor's size.
+        unsafe {
+            let at = self.offsets[0];
+            self.db.get_descriptor(
+                &vk::DescriptorGetInfoEXT::default()
+                    .ty(vk::DescriptorType::UNIFORM_BUFFER)
+                    .data(vk::DescriptorDataEXT {
+                        p_uniform_buffer: &ubo,
+                    }),
+                &mut set[at..at + dbp.uniform_buffer_descriptor_size],
+            );
+            let at = self.offsets[1];
+            self.db.get_descriptor(
+                &vk::DescriptorGetInfoEXT::default()
+                    .ty(vk::DescriptorType::SAMPLER)
+                    .data(vk::DescriptorDataEXT {
+                        p_sampler: &sampler,
+                    }),
+                &mut set[at..at + dbp.sampler_descriptor_size],
+            );
         }
-        Ok(s)
+        Ok(SlotBuffers {
+            descriptors,
+            params,
+        })
     }
 
     /// Writes slot `slot`'s parameters, `picture`'s bands, the styled
@@ -333,32 +284,12 @@ impl Tp10Eyes {
         subtitles: vk::ImageView,
         sky: vk::ImageView,
     ) {
-        let Some(s) = self.slots.get(slot) else {
+        let Some(s) = self.slots.get_mut(slot) else {
             return;
         };
-        let bytes = bytemuck::bytes_of(params);
-        // SAFETY: both mappings cover their buffers, which no submitted
-        // frame reads any more.
-        let (set, out) = unsafe {
-            (
-                std::slice::from_raw_parts_mut(s.descriptor_bytes, self.set_size as usize),
-                std::slice::from_raw_parts_mut(s.params_bytes, bytes.len()),
-            )
-        };
-        out.copy_from_slice(bytes);
-        for (first, count, bands) in [
-            (LUMA, MAX_LUMA_BANDS, &picture.luma),
-            (CHROMA, MAX_CHROMA_BANDS, &picture.chroma),
-        ] {
-            for i in 0..count {
-                // Bands past the picture's are never read; any valid one fills them.
-                let Some(band) = bands.get(i).or(bands.first()) else {
-                    continue;
-                };
-                let at = self.offsets[first as usize + i];
-                set[at..at + self.sampled_size].copy_from_slice(bytemuck::cast_slice(band));
-            }
-        }
+        s.params.bytes().copy_from_slice(bytemuck::bytes_of(params));
+        let set = s.descriptors.bytes();
+        picture.write_bands(set, &self.offsets[LUMA as usize..]);
         for (view, binding) in [
             (subtitles, crate::renderer::SUBTITLES_BINDING),
             (sky, crate::renderer::SKY_BINDING),
@@ -422,7 +353,7 @@ impl Tp10Eyes {
             return;
         };
         let binding = [vk::DescriptorBufferBindingInfoEXT::default()
-            .address(s.descriptor_address)
+            .address(s.descriptors.address)
             .usage(
                 vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT
                     | vk::BufferUsageFlags::SAMPLER_DESCRIPTOR_BUFFER_EXT,
@@ -444,20 +375,10 @@ impl Tp10Eyes {
         }
     }
 
-    fn free_slot(gpu: &Gpu, s: &mut SlotBuffers) {
-        // SAFETY: not in use; freeing memory unmaps it; nulls are ignored.
-        unsafe {
-            let d = &gpu.device;
-            d.destroy_buffer(std::mem::take(&mut s.descriptors), None);
-            d.destroy_buffer(std::mem::take(&mut s.params), None);
-            d.free_memory(std::mem::take(&mut s.descriptor_memory), None);
-            d.free_memory(std::mem::take(&mut s.params_memory), None);
-        }
-    }
-
     pub fn destroy(&mut self, gpu: &Gpu) {
         for mut s in self.slots.drain(..) {
-            Self::free_slot(gpu, &mut s);
+            s.descriptors.destroy(gpu);
+            s.params.destroy(gpu);
         }
         // SAFETY: not in use (the device is idle); nulls are ignored.
         unsafe {

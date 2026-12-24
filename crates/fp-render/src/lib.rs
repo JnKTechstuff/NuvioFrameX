@@ -83,6 +83,7 @@ pub(crate) const QUAD_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/qua
 pub(crate) const EGUI_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/egui.spv"));
 pub(crate) const Q10C_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/q10c.spv"));
 pub(crate) const PEAK_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/peak.spv"));
+pub(crate) const PEAK_TP10_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/peak_tp10.spv"));
 pub(crate) const FOCUS_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/focus.spv"));
 pub(crate) const SKY_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sky.spv"));
 pub(crate) const DOVI_PLANES_SPV: &[u8] =

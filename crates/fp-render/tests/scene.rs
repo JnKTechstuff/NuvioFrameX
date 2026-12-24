@@ -1552,6 +1552,41 @@ fn hdr_is_tone_mapped_to_the_scenes_measured_peak() {
 }
 
 #[test]
+fn new_images_for_a_frame_dont_lose_the_scenes_peak() {
+    use fp_render::hdr::{self, DEFAULT_PEAK, nits_from_pq};
+    let Some((mut r, mut e)) = setup() else {
+        return;
+    };
+    let p = params(
+        Projection::EQUIRECT_360,
+        StereoLayout::Mono,
+        ViewSettings::default(),
+    );
+    let top = level(hdr::pq_from_nits(300.0));
+    let scene = |w, h| {
+        pq_frame(w, h, false, move |_, v| {
+            [if v < 0.1 { top } else { 0.3 }; 3]
+        })
+    };
+    let measured = |r: &Renderer| (r.hdr_peak() / nits_from_pq(top) - 1.0).abs() < 0.06;
+    // The second frame needs an image set of its own, as a frame copied out
+    // of the decoder does amid others read in its buffers: the first one's
+    // measurement still counts.
+    for _ in 0..3 {
+        render(&mut r, &mut e, Some(&scene(256, 128)), &p, &[]);
+    }
+    assert!(measured(&r), "measured {} nits", r.hdr_peak());
+    // Another size: another video, measured afresh.
+    render(&mut r, &mut e, Some(&scene(128, 64)), &p, &[]);
+    assert_eq!(r.hdr_peak(), DEFAULT_PEAK);
+    for _ in 0..2 {
+        render(&mut r, &mut e, Some(&scene(128, 64)), &p, &[]);
+    }
+    assert!(measured(&r), "measured {} nits", r.hdr_peak());
+    e.destroy(&r);
+}
+
+#[test]
 fn saturated_bt2020_colours_are_compressed_into_the_screens_gamut() {
     use fp_render::hdr::{bt2020_to_709, gamut_compress, nits_from_pq, tone_map};
     let Some((mut r, mut e)) = setup() else {
