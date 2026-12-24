@@ -34,7 +34,7 @@ mod schema;
 mod user_subtitles;
 mod worker;
 
-pub use downloads::{Download, DownloadCount, DownloadState};
+pub use downloads::{Download, DownloadCount, DownloadState, OfflinePlay};
 pub use error::{Error, Result};
 pub use follow::Earlier;
 pub use image::RgbaImage;

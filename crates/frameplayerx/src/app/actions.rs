@@ -179,6 +179,15 @@ impl App {
             Action::SelectVideo(i) => self.play_video_track(i),
             Action::SelectAudio(i) => {
                 if let Some(p) = &mut self.playback {
+                    if p.file_tracks.is_some() {
+                        if p.audio_playing() == Some(i) {
+                            return;
+                        }
+                        p.picked.audio = Some(i);
+                        p.save_tracks(&self.services.library);
+                        self.reopen();
+                        return;
+                    }
                     p.player.select_audio(i);
                     p.picked.audio = Some(i);
                     p.request.source_audio = p

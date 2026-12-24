@@ -415,12 +415,14 @@ show plain media folders* is on.
 
 Poster grids are searched, sorted (title, date added, release date, rating,
 length, last watched, shuffle) and filtered by the server: unwatched, in
-progress, favorites, and **Filters** for genres, decades, resolution, video
-type, studios and tags. Video type has 3D, and on Jellyfin also DVD, Blu-ray
+progress, favorites, and **Filters** for genres, decades, age rating,
+resolution, video type, audio language, subtitle language, studios and tags.
+Video type has 3D, on Emby also HDR, and on Jellyfin also DVD, Blu-ray
 and ISO, where 3D narrows the others: 3D and Blu-ray together are the 3D
-Blu-rays. Series open by season and episode, with the series' and the
-season's extras after the episodes, each episode opened on its own
-followed in [Up next](#up-next-and-playlists) by the next, with
+Blu-rays. Emby has the languages and HDR for films only, and an older server
+may not have every filter. Series open by season and episode, with the
+series' and the season's extras after the episodes, each episode opened on
+its own followed in [Up next](#up-next-and-playlists) by the next, with
 [Skip intro, Skip recap and Skip credits](#skipping-intros-recaps-and-credits)
 where the server marks them. A video's details have the story, its *Extras*
 (the trailers, featurettes, deleted scenes and the like the server keeps
@@ -460,7 +462,8 @@ while you watch.
   on the server's disks; *Continue watching* and recent additions; a search of
   the server, with a *People* row of the actors whose names match (tap one to
   see what they are in); sorted and shuffled grids with unwatched and in-progress
-  filters, and genre, studio, decade and resolution filters. Shows open by
+  filters, and genre, studio, decade, age rating and resolution filters, with
+  HDR, audio language and subtitle language for films. Shows open by
   season and episode, with the show's and the season's extras after the
   episodes, each episode opened on its own followed in
   [Up next](#up-next-and-playlists) by the next, with
@@ -619,7 +622,8 @@ on.
 **Reports to servers** that keep watch state go out in the background and
 in order. Quitting waits a few seconds for the last ones; one the server
 doesn't take (it is offline, or the sign-in expired) is noted in
-frameplayerx.log and not sent again.
+frameplayerx.log and not sent again, except for
+[where you left a download](#downloading-a-video).
 
 ## Browsing and history
 
@@ -754,8 +758,12 @@ The video's subtitle files and haptic scripts come with it; subtitles you
 found on OpenSubtitles are on the headset already. A download is still the
 same video: wherever you open it, it plays from the download, and keeps its
 history, resume point, adjustments and playlists. Watched while its server
-is out of reach, it starts where you left off on the headset the next time
-you play it with the server there, and the server hears from that point.
+is out of reach, it starts where you left off on the headset the next time,
+and a server that keeps watch state is told where that is once it can be
+reached: FramePlayerX tries every minute while it is open, and keeps what it
+has to tell when you remove the download. Watched on another device since, the
+server's place stays. With the watch history off or paused, the headset keeps
+no place to tell.
 
 Downloads come one at a time, in the order you asked for them, each over
 several connections at once, while FramePlayerX is open. They wait while a
@@ -1461,11 +1469,16 @@ press it for the Quality list beside the audio tracks and subtitles:
 - **Automatic** (the default): the file as it is. When the file can't play
   here (a format FramePlayerX has no decoder for, or a picture the hardware
   decoder has no room for), it asks the server to transcode it to the
-  tallest height offered and says so on the control bar. It never changes
-  the quality while a video plays.
+  tallest height offered, at a data rate that suits it, and says so on the
+  control bar. It never changes the quality while a video plays.
 - **Original**: the file as it is, whatever happens.
 - A height (**2160p**, **1440p**, …): the server transcodes the file to at
-  most that height, the width in proportion, from where you were.
+  most that height, the width in proportion, from where you were. Jellyfin,
+  Emby and Plex have most heights at several data rates, such as **1080p** at
+  *20 Mbit/s* or at *8 Mbit/s*, as the lists in their own apps do: a higher
+  one looks better, a lower one suits a slower network. Only rates below the
+  file's own are listed. The heights those lists lack, such as 2880p for a VR
+  video, are there at one data rate.
 
 The file always comes first: the server only transcodes when you pick a
 height, or under Automatic when the file can't play.
@@ -1478,27 +1491,35 @@ Emby, Plex, DeoVR feeds and HereSphere APIs take it.
 
 Skipping while the server transcodes asks it to start again from there, which
 takes a few seconds. A feed's height marked "can't skip" is transcoded only
-from the start. Jellyfin, Emby and Plex send one audio track: the one you
-picked for the video, else (on Jellyfin and Emby) the one in your **Audio
-language**, else the server's choice. Feeds always choose it themselves.
-Jellyfin, Emby and feeds send none of the file's own subtitles; subtitle files
-still show.
+from the start. Feeds choose the audio track themselves and send none of the
+file's own subtitles; subtitle files still show.
+
+While Jellyfin or Emby transcodes, the lists still have all of the file's
+audio tracks and subtitles, and start with the same ones as when the file
+plays. The server sends one of each, so picking another asks it to start
+again from there. The subtitles come as they are in the file, so their style,
+place and timing can be changed as usual.
 
 While Plex transcodes, the audio and subtitle lists select the original server
 tracks and restart from the current position, keeping the pause state.
 Selected Plex subtitles are burned into the picture. Plex keeps the tracks you
 pick for the video, so its other apps start with them too. Downloaded
 subtitles also work while Plex transcodes. Selecting one turns off any Plex
-subtitle and plays the downloaded file locally. Plex uses progressive
-H.264/AAC video; multipart originals require a server transcode. Its server
-must permit transcoding. HLS-only delivery is not supported.
+subtitle and plays the downloaded file locally. Multipart originals require a
+server transcode. The server must permit transcoding, and HLS-only delivery is
+not supported.
 
 The server does the work, so how far it can go depends on it: a server
 without a graphics card may not keep up with an 8K file, whatever the
 size asked. Jellyfin and Emby send H.264, or HEVC when their admin allowed
-it (Dashboard › Playback › Transcoding), and pick their own limits:
-Jellyfin transcodes to at most 3840 pixels wide, so an 8K 180° video's
-2880p and 2160p both come as 3840×1920.
+it (Dashboard › Playback › Transcoding). Plex sends HEVC when its server can
+encode it, which takes Plex Media Server 1.41.3 or later, a Plex Pass, a
+graphics chip that encodes HEVC, and HEVC turned on in the server's
+Transcoder settings; else H.264, which is also asked for when a transcode to
+HEVC doesn't start. HEVC looks better at the same data rate, and keeps HDR.
+The servers have limits of their own: Emby needs 36 Mbit/s for anything above
+1080p, or the picture comes smaller, so it is asked for that much even when
+the file has less; Plex sends at most 20 Mbit/s whatever the size.
 
 ## Display
 

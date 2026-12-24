@@ -61,8 +61,8 @@ mod xml;
 pub use cache::{CacheOptions, CacheStats};
 pub use catalog::{
     Catalog, CatalogCapabilities, CatalogFacets, CatalogFilter, CatalogHome, CatalogItem,
-    CatalogKind, CatalogPage, CatalogQuery, CatalogSort, CatalogVersion, CatalogVideoType,
-    CatalogWidth, ExtraKind,
+    CatalogKind, CatalogLanguage, CatalogPage, CatalogQuery, CatalogSort, CatalogVersion,
+    CatalogVideoType, CatalogWidth, ExtraKind,
 };
 pub use config::{
     CardRef, Credentials, DlnaConfig, FeedConfig, HttpConfig, LibraryConfig, LocalConfig,

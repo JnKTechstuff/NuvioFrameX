@@ -485,10 +485,20 @@ impl App {
         if let Some(p) = &mut self.playback {
             p.active_subtitle_file = None;
             p.player.clear_external_subtitles();
+            save_pick(p, &self.services.library, pick);
+            if let (Some(t), Some(i)) = (&p.file_tracks, pick.stream()) {
+                // Hidden subtitles are in the server's stream still.
+                let own = p.player.info().subtitle_streams().next().map(|s| s.index);
+                match own.filter(|_| t.subtitles == Some(i)) {
+                    Some(own) if p.player.subtitle_stream() == Some(own) => {}
+                    Some(own) => p.player.select_subtitle(Some(own)),
+                    None => self.reopen(),
+                }
+                return;
+            }
             if p.player.subtitle_stream() != pick.stream() {
                 p.player.select_subtitle(pick.stream());
             }
-            save_pick(p, &self.services.library, pick);
         }
     }
 

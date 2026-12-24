@@ -3,6 +3,7 @@
 
 use crate::error::{Error, Result};
 use fp_core::format::VideoFormat;
+use fp_core::language::Tag;
 use fp_core::source::{Entry, EntryKind};
 use std::collections::HashSet;
 
@@ -342,6 +343,46 @@ pub enum CatalogVideoType {
     BluRay,
     /// A disc image.
     Iso,
+    Hdr,
+}
+
+/// A language a listing's videos have audio or subtitles in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CatalogLanguage {
+    /// ISO 639-1.
+    pub code: &'static str,
+    /// The server's own words for it, which can be several: "en" and "eng".
+    pub tags: Vec<String>,
+}
+
+impl CatalogLanguage {
+    /// The languages a server's `tags` say. One the app has no name for is
+    /// left out, as is "undetermined".
+    pub(crate) fn of(tags: impl IntoIterator<Item = String>) -> Vec<CatalogLanguage> {
+        let mut all: Vec<CatalogLanguage> = Vec::new();
+        for tag in tags {
+            let Some(code) = Tag::parse(&tag).code else {
+                continue;
+            };
+            match all.iter_mut().find(|l| l.code == code) {
+                Some(l) => l.tags.push(tag),
+                None => all.push(CatalogLanguage {
+                    code,
+                    tags: vec![tag],
+                }),
+            }
+        }
+        all
+    }
+
+    /// The words of any of `languages`, as servers take them.
+    pub(crate) fn any_of(languages: &[CatalogLanguage]) -> String {
+        let tags: Vec<&str> = languages
+            .iter()
+            .flat_map(|l| l.tags.iter().map(String::as_str))
+            .collect();
+        tags.join(",")
+    }
 }
 
 /// A server-side listing: search, sort, filter and paging.
@@ -374,8 +415,14 @@ pub struct CatalogQuery {
     pub studios: Vec<String>,
     /// Only videos this wide.
     pub width: Option<CatalogWidth>,
-    /// Only videos of these types: any of the disc ones, and 3D.
+    /// Only videos of these types: any of the disc ones, and 3D and HDR.
     pub video_types: Vec<CatalogVideoType>,
+    /// Only items with one of these age ratings ("PG-13").
+    pub age_ratings: Vec<String>,
+    /// Only videos with audio in one of these.
+    pub audio_languages: Vec<CatalogLanguage>,
+    /// Only videos with subtitles in one of these.
+    pub subtitle_languages: Vec<CatalogLanguage>,
     /// Only items this person is in, by id (one: Jellyfin and Emby separate
     /// several differently).
     pub person: Option<String>,
@@ -405,6 +452,9 @@ impl Default for CatalogQuery {
             studios: Vec::new(),
             width: None,
             video_types: Vec::new(),
+            age_ratings: Vec::new(),
+            audio_languages: Vec::new(),
+            subtitle_languages: Vec::new(),
             person: None,
             ids: Vec::new(),
             playlist: false,
@@ -479,8 +529,8 @@ impl CatalogQuery {
     }
 }
 
-/// What a listing can be filtered by: the genres, years, studios and tags
-/// its items have, and their types.
+/// What a listing can be filtered by: the genres, years, studios, tags, age
+/// ratings and languages its items have, and their types.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CatalogFacets {
     pub genres: Vec<String>,
@@ -489,8 +539,11 @@ pub struct CatalogFacets {
     pub studios: Vec<String>,
     pub tags: Vec<String>,
     /// The types of video the server can tell apart, whether the listing
-    /// has any or not.
+    /// has any or not (but HDR on Emby).
     pub video_types: Vec<CatalogVideoType>,
+    pub age_ratings: Vec<String>,
+    pub audio_languages: Vec<CatalogLanguage>,
+    pub subtitle_languages: Vec<CatalogLanguage>,
 }
 
 /// One page of a listing.

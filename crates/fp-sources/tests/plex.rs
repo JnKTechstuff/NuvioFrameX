@@ -725,7 +725,18 @@ fn tv_collections_facets_and_reset_resume_use_plex_metadata() {
         let value = if let Some(metadata) = metadata {
             json!({"MediaContainer":{"totalSize":metadata.len(),"Metadata":metadata}})
         } else if r.path().starts_with("/library/sections/1/") && !r.path().ends_with("/all") {
+            if r.path().ends_with("/filters") {
+                let filters = ["genre", "hdr", "audioLanguage", "contentRating"];
+                let filters = filters.map(|f| json!({"filter": f}));
+                return resp(
+                    200,
+                    serde_json::to_vec(&json!({"MediaContainer":{"Directory":filters}})).unwrap(),
+                    &[("Content-Type", "application/json")],
+                );
+            }
             let (title, key) = match r.path().rsplit('/').next().unwrap() {
+                "audioLanguage" => ("Deutsch", "de-DE"),
+                "contentRating" => ("PG-13", "PG-13"),
                 "genre" => ("Drama", "42"),
                 "studio" => ("Studio", "Studio"),
                 "year" => ("2024", "2024"),
@@ -790,9 +801,28 @@ fn tv_collections_facets_and_reset_resume_use_plex_metadata() {
     let facets = source.facets(&query).unwrap();
     assert_eq!(facets.genres, ["Drama"]);
     assert_eq!(facets.years, [2024]);
+    assert_eq!(facets.audio_languages[0].code, "de");
+    assert!(
+        facets.subtitle_languages.is_empty(),
+        "not one of its filters"
+    );
     query.genres = facets.genres;
+    query.age_ratings = facets.age_ratings;
+    query.audio_languages = facets.audio_languages;
+    query.video_types = facets.video_types;
     source.items(&query).unwrap();
-    assert!(server.requests().iter().any(|r| r.url.contains("genre=42")));
+    let requests = server.requests();
+    let listing = &requests
+        .iter()
+        .find(|r| r.url.contains("genre=42"))
+        .unwrap();
+    for part in ["hdr=1", "contentRating=PG-13", "audioLanguage=de-DE"] {
+        assert!(
+            listing.url.contains(part),
+            "{part} missing: {}",
+            listing.url
+        );
+    }
     let video = source
         .details(&source.item("100").unwrap().to_entry())
         .unwrap();
@@ -1061,12 +1091,54 @@ fn progressive_encoding_uses_seconds_kilobits_and_stops_on_drop() {
     assert_eq!(p["offset"], "12.5");
     assert_eq!(p["X-Plex-Session-Identifier"], session.id);
     assert!(p["videoBitrate"].parse::<u64>().unwrap() < 100000);
+    assert!(p["X-Plex-Client-Profile-Extra"].contains("&container=mkv&videoCodec=hevc,h264&"));
+    assert_eq!(p["directStream"], "0", "HEVC files are transcoded too");
     drop(stream);
     let deadline = Instant::now() + Duration::from_secs(2);
     while server.count(|r| r.path().ends_with("/stop")) == 0 && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(server.count(|r| r.path().ends_with("/stop")) > 0);
+}
+
+/// A server that means to send HEVC and can't is asked for H.264, and from
+/// then on for nothing else.
+#[test]
+fn an_hevc_transcode_that_does_not_start_is_asked_for_in_h264() {
+    for status in [200, 400] {
+        let server = TestServer::start(move |r| {
+            let hevc = r.url.contains("videoCodec%3Dhevc%2Ch264");
+            match r.path() {
+                "/video/:/transcode/universal/decision" => json_reply(&json!({"MediaContainer":{
+                    "generalDecisionCode":1001,
+                    "Metadata":[{"Media":[{"Part":[{"Stream":[
+                        {"streamType":1,"codec":if hevc {"hevc"} else {"h264"}}]}]}]}]}})),
+                "/video/:/transcode/universal/start.mkv" if hevc => resp(status, Vec::new(), &[]),
+                _ => reply(r),
+            }
+        });
+        let source = PlexSource::new(&config(&server)).unwrap();
+        let video = source
+            .details(&source.item("100").unwrap().to_entry())
+            .unwrap();
+        let session = source.watch_session(&video).unwrap();
+        let target = source.transcode_targets(&video).remove(0).id;
+        let started = |hevc: bool| {
+            server.count(|r| {
+                r.path().ends_with("start.mkv")
+                    && r.url.contains("videoCodec%3Dhevc%2Ch264") == hevc
+            })
+        };
+        for time in 1..=2 {
+            let stream = source
+                .open_transcode_session(&video.location, &target, 0.0, &session)
+                .unwrap();
+            let mut buf = [0; 8];
+            assert_eq!(stream.read_at(0, &mut buf).unwrap(), 8);
+            assert_eq!(&buf, b"streamed");
+            assert_eq!((started(true), started(false)), (1, time));
+        }
+    }
 }
 
 /// Plex 1.43 plays the tracks saved for the video, not those in the

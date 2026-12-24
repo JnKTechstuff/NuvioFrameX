@@ -2,6 +2,7 @@
 //! subtitles and markers, plus progress bookkeeping in the library.
 
 use crate::audio_track;
+use crate::file_tracks::FileTracks;
 use crate::services::{OpenError, Opener};
 use crate::settings::Settings;
 use crate::subtitles::{self, Pick};
@@ -81,7 +82,7 @@ pub enum Timing {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Quality {
     /// The file; when it can't play here, the server transcodes it to the
-    /// tallest height it offers.
+    /// tallest height it offers, at the data rate that suits it.
     #[default]
     Automatic,
     /// The file, whatever happens.
@@ -193,6 +194,8 @@ pub struct Playback {
     /// What the server is transcoding it to; `None` for the file as it is.
     pub transcoding: Option<TranscodeTarget>,
     pub source_tracks: Vec<fp_sources::PlaybackTrack>,
+    /// The file's own tracks, while Jellyfin or Emby transcodes it.
+    pub file_tracks: Option<FileTracks>,
     /// Skip intro, Skip credits and Up next as it plays.
     pub skips: crate::skips::Skips,
     pub part: crate::loop_part::LoopPart,
@@ -582,7 +585,9 @@ fn open_request(
     };
 
     // Watched offline last time, the headset's resume point is the newer.
-    let played_offline = download.as_ref().is_some_and(|(_, d)| d.played_offline);
+    let played_offline = record
+        .as_ref()
+        .is_some_and(|r| library.played_offline(r.id).unwrap_or(false));
     let start_at = req
         .start_at
         .or_else(|| {
@@ -683,12 +688,24 @@ fn open_request(
     }
     // The video stream the file plays when none is picked.
     let own_video = std::cell::Cell::new(None);
-    let open_player = |src: Arc<dyn fp_core::ByteSource>, config: PlayerConfig| {
+    // `asked`: the subtitles its server was asked to put in a transcode.
+    let open_player = |src: Arc<dyn fp_core::ByteSource>,
+                       config: PlayerConfig,
+                       asked: Option<Pick>| {
         let direct = config.timeline.is_none();
         let server_tracks = !direct && !source_tracks.is_empty();
         let mut pick = Pick::Off;
         Player::open(src, &name, config, |info| {
             own_video.set(info.video);
+            if let Some(asked) = asked {
+                pick = asked;
+                let own = info.subtitle_streams().next().map(|s| s.index);
+                return fp_media::Tracks {
+                    video: None,
+                    audio: None,
+                    subtitle: own.filter(|_| pick.stream().is_some()),
+                };
+            }
             let audio = if server_tracks {
                 None
             } else {
@@ -781,29 +798,50 @@ fn open_request(
         .unwrap_or(0.0);
     // From where it was asked to start when the server can start it there
     // (and so seek), else from the beginning.
+    let file_tracks = std::cell::RefCell::new(None);
     let transcoded = |t: &TranscodeTarget| {
         let fail = |e: String| OpenError::from(format!("{label} ({}): {e}", t.label));
         let src = source.clone().ok_or_else(|| fail("no server".into()))?;
         let mut session = source_session.clone();
-        let language = settings.audio_language();
-        // Plex would save it for its other apps too, so there only a picked
-        // track is asked for.
+        let mut asked = None;
+        // Plex would save them for its other apps too, so there only picked
+        // tracks are asked for.
         if src.kind() == fp_sources::SourceKind::MediaBrowser
-            && (picked.audio.is_some() || language.is_some())
             && let Some(session) = &mut session
         {
             let video = entry
                 .clone()
                 .unwrap_or_else(|| Entry::new(name.clone(), location.clone(), EntryKind::Video));
             let tracks = src.playback_tracks(&video).unwrap_or_else(|e| {
-                log::warn!("{label}: audio tracks: {e}");
+                log::warn!("{label}: the file's tracks: {e}");
                 Vec::new()
             });
-            session.audio_stream = audio_track::to_transcode(picked.audio, language, &tracks);
+            let mut tracks = FileTracks::new(&name, &tracks);
+            asked =
+                tracks.as_mut().map(
+                    |t| match t.ask(session, &picked, settings, &starting_files) {
+                        Pick::File(i) => Pick::File(eligible[i]),
+                        pick => pick,
+                    },
+                );
+            file_tracks.replace(tracks);
         }
-        let restart = restart_at(src, &location, t, session);
         let first = if t.seekable { start_at } else { 0.0 };
-        let stream = restart(first).map_err(fail)?;
+        let mut restart = restart_at(src.clone(), &location, t, session.clone());
+        let mut stream = restart(first);
+        // The video goes before subtitles its server can't put in.
+        if let Err(e) = &stream
+            && let Some(session) = session.as_mut().filter(|s| s.subtitle_stream.is_some())
+            && let Some(tracks) = file_tracks.borrow_mut().as_mut()
+        {
+            log::warn!("{label}: {e}; asking for it without subtitles");
+            session.subtitle_stream = None;
+            tracks.subtitles = None;
+            asked = Some(Pick::Off);
+            restart = restart_at(src, &location, t, Some(session.clone()));
+            stream = restart(first);
+        }
+        let stream = stream.map_err(fail)?;
         let config = PlayerConfig {
             timeline: Some(fp_media::Timeline {
                 start: first,
@@ -812,12 +850,17 @@ fn open_request(
             }),
             ..player_config(settings, 0.0, user_format)
         };
-        open_player(stream, config).map_err(|e| fail(crate::ui::errors::media(&e)))
+        open_player(stream, config, asked).map_err(|e| fail(crate::ui::errors::media(&e)))
     };
     let asked = req
         .transcode
         .as_ref()
         .and_then(|id| targets.iter().find(|t| &t.id == id))
+        .cloned();
+    let automatic = targets
+        .iter()
+        .find(|t| t.automatic)
+        .filter(|_| req.quality == Quality::Automatic)
         .cloned();
     let mut notice = None;
     // Read over a network: downloads wait while it plays.
@@ -830,55 +873,49 @@ fn open_request(
         None => {
             let src = match (&source, &source_session) {
                 (Some(src), Some(session)) => match src.open_playback(&location, session) {
-                    Ok(bytes) => Ok(Some(bytes)),
-                    Err(e)
-                        if src.kind() == fp_sources::SourceKind::Plex
-                            && req.quality == Quality::Automatic
-                            && !targets.is_empty()
-                            && matches!(e, fp_sources::Error::Unsupported(_)) =>
-                    {
-                        log::info!("{label}: {e}; asking Plex to transcode");
-                        Ok(None)
-                    }
-                    Err(e) => Err(OpenError::from(&e)),
+                    Ok(bytes) => Ok(Ok(bytes)),
+                    Err(e) => match &automatic {
+                        Some(t)
+                            if src.kind() == fp_sources::SourceKind::Plex
+                                && matches!(e, fp_sources::Error::Unsupported(_)) =>
+                        {
+                            log::info!("{label}: {e}; asking Plex to transcode");
+                            Ok(Err(t.clone()))
+                        }
+                        _ => Err(OpenError::from(&e)),
+                    },
                 },
                 _ => match &download {
                     Some((_, d)) => opener.open_video(None, &d.video_location()),
                     None => opener.open_video(req.source_id.as_deref(), &location),
                 }
-                .map(Some),
+                .map(Ok),
             }
             .map_err(failed)?;
-            streams = src.as_ref().is_none_or(|s| s.remote());
-            match src.map(|src| open_player(src, player_config(settings, start_at, user_format))) {
-                Some(Ok((p, pick))) => (p, pick, None),
-                Some(Err(e))
-                    if e.cannot_play_here()
-                        && req.quality == Quality::Automatic
-                        && !targets.is_empty() =>
-                {
-                    let t = targets[0].clone();
-                    log::warn!("{label}: {e}; the server transcodes it to {}", t.label);
-                    let (p, pick) = transcoded(&t).map_err(failed)?;
+            streams = src.as_ref().map_or(true, |s| s.remote());
+            let config = player_config(settings, start_at, user_format);
+            let mut instead = |t: TranscodeTarget| {
+                transcoded(&t).map(|(p, pick)| {
                     notice = Some(Notice::new(
                         tr!("notice-pill-transcoding"),
                         tr!("transcode-cannot-play", quality = t.label.as_str()),
                     ));
                     (p, pick, Some(t))
-                }
-                Some(Err(e)) => {
-                    let e = format!("{label}: {}", crate::ui::errors::media(&e));
-                    return Err(failed(e.into()));
-                }
-                None => {
-                    let t = targets[0].clone();
-                    let (p, pick) = transcoded(&t).map_err(failed)?;
-                    notice = Some(Notice::new(
-                        tr!("notice-pill-transcoding"),
-                        tr!("transcode-cannot-play", quality = t.label.as_str()),
-                    ));
-                    (p, pick, Some(t))
-                }
+                })
+            };
+            match src {
+                Ok(src) => match (open_player(src, config, None), automatic) {
+                    (Ok((p, pick)), _) => (p, pick, None),
+                    (Err(e), Some(t)) if e.cannot_play_here() => {
+                        log::warn!("{label}: {e}; the server transcodes it to {}", t.label);
+                        instead(t).map_err(failed)?
+                    }
+                    (Err(e), _) => {
+                        let e = format!("{label}: {}", crate::ui::errors::media(&e));
+                        return Err(failed(e.into()));
+                    }
+                },
+                Err(t) => instead(t).map_err(failed)?,
             }
         }
     };
@@ -1067,6 +1104,7 @@ fn open_request(
         targets,
         transcoding,
         source_tracks,
+        file_tracks: file_tracks.into_inner(),
         skips: Default::default(),
         part: Default::default(),
     };
@@ -1559,8 +1597,27 @@ impl Playback {
     pub fn subtitles_showing(&self) -> Pick {
         match (self.active_subtitle_file, self.player.subtitle_stream()) {
             (Some(i), _) => Pick::File(i),
-            (None, Some(s)) => Pick::Stream(s),
+            (None, Some(s)) => {
+                let file = self.file_tracks.as_ref();
+                Pick::Stream(file.map_or(Some(s), |t| t.subtitles).unwrap_or(s))
+            }
             (None, None) => Pick::Off,
+        }
+    }
+
+    /// The audio and subtitles to choose from: what plays has them, or the
+    /// file does that Jellyfin or Emby transcodes.
+    pub fn tracks(&self) -> &fp_media::MediaInfo {
+        self.file_tracks
+            .as_ref()
+            .map_or_else(|| self.player.info(), |t| &t.info)
+    }
+
+    /// The one of [`Self::tracks`] that is heard.
+    pub fn audio_playing(&self) -> Option<usize> {
+        match &self.file_tracks {
+            Some(t) => t.audio,
+            None => self.player.audio_stream(),
         }
     }
 
@@ -1579,9 +1636,9 @@ impl Playback {
             let next = after(&tracks, |t| picked.map_or(t.selected, |id| id == t.id))?;
             return Some(NextAudio::Source(next.id.clone(), next.title.clone()));
         }
-        let info = self.player.info();
+        let info = self.tracks();
         let tracks: Vec<_> = info.audio_streams().collect();
-        let playing = self.player.audio_stream();
+        let playing = self.audio_playing();
         let next = after(&tracks, |s| playing == Some(s.index))?;
         let (title, detail) = subtitles::audio_label(info, next);
         Some(NextAudio::Stream(next.index, format!("{title} · {detail}")))
@@ -1621,7 +1678,7 @@ impl Playback {
                         .map(TimedTrack::Audio),
                 )
             }
-            TrackKind::Audio => kept(self.player.audio_stream().map(TimedTrack::Audio)),
+            TrackKind::Audio => kept(self.audio_playing().map(TimedTrack::Audio)),
             TrackKind::Subtitles if self.server_subtitles_active() => Timing::InPicture,
             TrackKind::Subtitles if self.active_managed_subtitle().is_some() => Timing::Download,
             TrackKind::Subtitles => kept(match self.subtitles_showing() {
@@ -2241,18 +2298,28 @@ impl Playback {
         self.trickplay = None;
         self.save_progress(library, true);
         self.save_key(library, true);
-        let heard = self.watch.as_ref().is_some_and(Watch::heard);
-        if let Some(w) = self.watch.take() {
-            // Near the end, the server counts it as watched.
-            w.stop(self.player.position());
-        }
-        // A download watched while its server heard nothing: its resume
-        // point is the headset's next time.
+        // Until its server takes where a download was left, the headset's
+        // resume point is the newer one, and [`crate::offline_plays`] tells
+        // it. Without a session the headset kept none.
+        let note = |library: &Library, id, offline| {
+            if let Err(e) = library.set_played_offline(id, offline) {
+                log::warn!("noting where the download was watched: {e}");
+            }
+        };
         if self.downloaded
+            && self.session.is_some()
             && let Some(id) = self.record_id
-            && let Err(e) = library.set_played_offline(id, !heard)
         {
-            log::warn!("noting where the download was watched: {e}");
+            note(library, id, true);
+        }
+        if let Some(w) = self.watch.take() {
+            let (library, id) = (library.clone(), self.record_id);
+            // Near the end, the server counts it as watched.
+            w.stop(self.player.position(), move |heard| {
+                if let Some(id) = id.filter(|_| heard) {
+                    note(&library, id, false);
+                }
+            });
         }
         let player = self.player;
         let closing = std::thread::Builder::new()
@@ -2992,6 +3059,7 @@ mod tests {
         asked: Mutex<Vec<(String, f64)>>,
         plex: bool,
         original_available: bool,
+        refuses_subtitles: bool,
         transcode_subtitles: Mutex<Vec<Option<String>>>,
         transcode_audio: Mutex<Vec<Option<String>>>,
     }
@@ -3056,11 +3124,16 @@ mod tests {
                 language: Some(language.into()),
                 codec: String::new(),
                 selected: index != 3,
+                ..Default::default()
             };
             Ok(if self.plex {
                 vec![track("301", 2, true, "eng")]
             } else {
-                vec![track("2", 1, false, "eng"), track("4", 3, false, "ger")]
+                vec![
+                    track("2", 1, false, "eng"),
+                    track("4", 3, false, "ger"),
+                    track("5", 4, true, "eng"),
+                ]
             })
         }
         fn transcode_targets(&self, _: &Entry) -> Vec<TranscodeTarget> {
@@ -3069,6 +3142,8 @@ mod tests {
                     id: h.to_string(),
                     label: format!("{h}p"),
                     height: Some(h),
+                    bitrate: None,
+                    automatic: true,
                     seekable: true,
                 })
                 .to_vec()
@@ -3091,6 +3166,9 @@ mod tests {
         ) -> fp_sources::Result<Arc<dyn fp_core::ByteSource>> {
             lock(&self.transcode_subtitles).push(session.subtitle_stream.clone());
             lock(&self.transcode_audio).push(session.audio_stream.clone());
+            if self.refuses_subtitles && session.subtitle_stream.is_some() {
+                return Err(fp_sources::Error::Unsupported("subtitles".into()));
+            }
             self.open_transcode(location, id, start)
         }
     }
@@ -3236,7 +3314,8 @@ mod tests {
         reports.flush(Duration::from_secs(5));
         pb.close(&library);
         assert!(wait_closed(Duration::from_secs(5)));
-        let offline = library.download(id).unwrap().unwrap().played_offline;
+        reports.flush(Duration::from_secs(5));
+        let offline = library.played_offline(id).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         offline
     }
@@ -3370,10 +3449,47 @@ mod tests {
             open(req, &opener, &lib, &settings, &Reports::start()).unwrap();
             lock(&server.transcode_audio).clone()
         };
-        assert_eq!(asked(None, None, false), [None], "left to the server");
+        assert_eq!(asked(None, None, false), [Some("2".into())], "its default");
         assert_eq!(asked(Some("de"), None, false), [Some("4".into())]);
         assert_eq!(asked(Some("de"), Some(1), false), [Some("2".into())]);
         assert_eq!(asked(Some("de"), None, true), [None], "Plex's own");
+    }
+
+    #[test]
+    fn a_transcode_carries_the_files_subtitles_when_the_server_can() {
+        for refuses_subtitles in [false, true] {
+            let server = Arc::new(Unplayable {
+                refuses_subtitles,
+                ..Default::default()
+            });
+            let opener = Opener::new();
+            opener.insert_source(server.clone());
+            let req = OpenRequest {
+                location: "mb:http://s#item=1".into(),
+                source_id: Some("server".into()),
+                quality: Quality::Transcode("720".into()),
+                transcode: Some("720".into()),
+                picked: fp_library::PickedTracks {
+                    subtitles: Some(fp_library::PickedSubtitles::Stream(4)),
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let lib = Library::open_in_memory().unwrap();
+            let pb = open(req, &opener, &lib, &Settings::default(), &Reports::start())
+                .unwrap()
+                .playback;
+            let mut asked = vec![Some("5".into())];
+            asked.extend(refuses_subtitles.then_some(None));
+            assert_eq!(*lock(&server.transcode_subtitles), asked);
+            let listed: Vec<_> = pb.tracks().streams.iter().map(|s| s.index).collect();
+            assert_eq!(listed, [1, 3, 4], "the file's, not the stream's");
+            assert_eq!(pb.audio_playing(), Some(1));
+            assert_eq!(
+                pb.file_tracks.unwrap().subtitles.is_none(),
+                refuses_subtitles
+            );
+        }
     }
 
     #[test]
@@ -4078,7 +4194,7 @@ mod tests {
                 title: String::new(),
                 language: None,
                 codec: String::new(),
-                selected: false,
+                ..Default::default()
             };
         let tracks = [
             track("201", Some(1), None, false),

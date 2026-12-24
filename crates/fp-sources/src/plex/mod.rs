@@ -95,6 +95,8 @@ pub struct PlexSource {
     allow_sync: Mutex<Option<bool>>,
     facets: Mutex<HashMap<String, String>>,
     encoding: Arc<Mutex<Option<String>>>,
+    /// The server said it would transcode to HEVC, and sent nothing.
+    hevc_fails: AtomicBool,
     id: String,
     name: String,
 }
@@ -126,6 +128,7 @@ impl PlexSource {
             allow_sync: Default::default(),
             facets: Default::default(),
             encoding: Default::default(),
+            hevc_fails: Default::default(),
         })
     }
 

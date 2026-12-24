@@ -115,6 +115,38 @@ fn vc1_field_coded(extradata: &[u8]) -> bool {
 }
 
 impl StreamInfo {
+    /// A stream nothing else is known of yet.
+    pub fn new(index: usize, kind: StreamKind) -> StreamInfo {
+        StreamInfo {
+            index,
+            kind,
+            codec: String::new(),
+            language: None,
+            title: None,
+            default: false,
+            forced: false,
+            hearing_impaired: false,
+            aside: false,
+            width: 0,
+            height: 0,
+            fps: 0.0,
+            bit_depth: 8,
+            pixel_format: String::new(),
+            interlaced: false,
+            deinterlaced: false,
+            transfer: Transfer::Sdr,
+            rotation: 0,
+            pixel_aspect: 1.0,
+            mvc: false,
+            mv_hevc: false,
+            frame_sequential: false,
+            hints: ContainerHints::default(),
+            sample_rate: 0,
+            channels: 0,
+            ambisonic: false,
+        }
+    }
+
     /// The picture's size as shown: unsqueezed, then turned upright.
     pub fn display_size(&self) -> (u32, u32) {
         let w = (self.width as f64 * self.pixel_aspect).round() as u32;
@@ -390,8 +422,6 @@ pub fn read_info(input: &Input) -> MediaInfo {
         };
         let language = dict_get(st.metadata, "language");
         let mut s = StreamInfo {
-            index,
-            kind,
             codec,
             title: dict_get(st.metadata, "title")
                 .or_else(|| named_handler(st.metadata, language.as_deref())),
@@ -400,23 +430,7 @@ pub fn read_info(input: &Input) -> MediaInfo {
             forced: st.disposition & ff::AV_DISPOSITION_FORCED as i32 != 0,
             hearing_impaired: st.disposition & ff::AV_DISPOSITION_HEARING_IMPAIRED as i32 != 0,
             aside: st.disposition & ASIDE as i32 != 0,
-            width: 0,
-            height: 0,
-            fps: 0.0,
-            bit_depth: 8,
-            pixel_format: String::new(),
-            interlaced: false,
-            deinterlaced: false,
-            transfer: Transfer::Sdr,
-            rotation: 0,
-            pixel_aspect: 1.0,
-            mvc: false,
-            mv_hevc: false,
-            frame_sequential: false,
-            hints: ContainerHints::default(),
-            sample_rate: 0,
-            channels: 0,
-            ambisonic: false,
+            ..StreamInfo::new(index, kind)
         };
         match kind {
             StreamKind::Video => {

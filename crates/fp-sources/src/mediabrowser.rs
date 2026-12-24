@@ -178,10 +178,11 @@ pub(crate) fn pick_media_source<'a>(
         .or_else(|| best_media_source(media_sources, max_height))
 }
 
-/// The sizes media source `ms` can be transcoded to: its own, then the
-/// usual heights below it, the width kept in proportion. Their ids are
+/// The sizes and data rates media source `ms` of item `item` can be
+/// transcoded to: its own size, then the usual heights below it, the width
+/// kept in proportion. Their ids are
 /// `<media source>/<width>x<height>/<bits a second>`.
-pub(crate) fn targets_of(ms: &Value) -> Vec<TranscodeTarget> {
+pub(crate) fn targets_of(item: &str, ms: &Value) -> Vec<TranscodeTarget> {
     let Some(source) = text(ms, "Id") else {
         return Vec::new();
     };
@@ -202,33 +203,60 @@ pub(crate) fn targets_of(ms: &Value) -> Vec<TranscodeTarget> {
     let file = video
         .and_then(|v| num(v, "BitRate"))
         .or_else(|| num(ms, "Bitrate"))
-        .map(|b| (b as u64, height));
-    transcode::heights_below(height)
+        .map(|b| b as u64);
+    // Emby numbers its items, where Jellyfin gives them GUIDs.
+    let server = if item.bytes().all(|b| b.is_ascii_digit()) {
+        transcode::EMBY
+    } else {
+        transcode::JELLYFIN
+    };
+    server
+        .choices(width, height, fps, file)
         .into_iter()
-        .map(|h| {
-            let w = ((width as f64 * h as f64 / height as f64 / 2.0).round() as u32 * 2).max(2);
-            TranscodeTarget {
-                id: format!("{source}/{w}x{h}/{}", transcode::bitrate(w, h, fps, file)),
-                label: transcode::height_label(Some(h)),
-                height: Some(h),
-                seekable: true,
-            }
+        .map(|c| TranscodeTarget {
+            id: format!("{source}/{}x{}/{}", c.width, c.height, c.bitrate),
+            label: transcode::height_label(Some(c.height)),
+            height: Some(c.height),
+            bitrate: Some(c.bitrate),
+            automatic: c.automatic,
+            seekable: true,
         })
         .collect()
 }
 
-/// The audio tracks in media source `ms`' file. Each `id` is the server's
-/// number for it, which isn't its place in the file (`index`): Jellyfin
-/// numbers the subtitle files beside a video before what is in it.
-pub(crate) fn audio_tracks(ms: &Value) -> Vec<PlaybackTrack> {
+/// The subtitles in a transcode: the server's number for them, and the codec
+/// they are asked for in.
+type Embedded<'a> = (&'a str, &'a str);
+
+/// What a server is asked to put subtitles `s` into a transcode as: what they
+/// are, or SRT for text Matroska has no place for. `None` when they can't be
+/// in one: teletext and captions inside the picture.
+fn embedded_codec(s: &Value) -> Option<String> {
+    let codec = text(s, "Codec")?.to_ascii_lowercase();
+    match codec.as_str() {
+        "subrip" | "srt" | "ass" | "ssa" | "pgssub" | "dvdsub" | "dvbsub" => Some(codec),
+        _ if codec.starts_with("eia") || codec.starts_with("cea") => None,
+        _ => (boolean(s, "IsTextSubtitleStream") == Some(true)).then(|| "srt".into()),
+    }
+}
+
+/// The audio and subtitle tracks in media source `ms`' file. Each `id` is
+/// the server's number for it, which isn't its place in the file (`index`):
+/// Jellyfin numbers the subtitle files beside a video before what is in it.
+pub(crate) fn tracks_of(ms: &Value) -> Vec<PlaybackTrack> {
     let streams = array(ms, "MediaStreams");
     let beside = |s: &&Value| boolean(s, "IsExternal") == Some(true);
     // From 0, which `uint` reads as absent.
     let number_of = |s: &Value| num(s, "Index").map(|n| n.max(0.0) as usize);
     streams
         .iter()
-        .filter(|s| text(s, "Type").as_deref() == Some("Audio") && !beside(s))
+        .filter(|s| !beside(s))
         .filter_map(|s| {
+            let subtitle = match text(s, "Type")?.as_str() {
+                "Audio" => false,
+                "Subtitle" if embedded_codec(s).is_some() => true,
+                _ => return None,
+            };
             let number = number_of(s)?;
             let before = streams
                 .iter()
@@ -239,13 +267,19 @@ pub(crate) fn audio_tracks(ms: &Value) -> Vec<PlaybackTrack> {
                 id: number.to_string(),
                 index: number.checked_sub(before),
                 location: None,
-                subtitle: false,
-                // Emby's DisplayTitle leaves the track's own title out.
-                title: text(s, "Title")
-                    .or_else(|| text(s, "DisplayTitle"))
-                    .unwrap_or_default(),
+                subtitle,
+                title: text(s, "Title").unwrap_or_default(),
                 language: text(s, "Language"),
-                codec: text(s, "Codec").unwrap_or_default(),
+                // As FFmpeg names them, which names the file's own.
+                codec: match text(s, "Codec").unwrap_or_default().as_str() {
+                    "PGSSUB" => "hdmv_pgs_subtitle".into(),
+                    "DVDSUB" => "dvd_subtitle".into(),
+                    "DVBSUB" => "dvb_subtitle".into(),
+                    codec => codec.into(),
+                },
+                channels: uint(s, "Channels").unwrap_or(0),
+                forced: boolean(s, "IsForced") == Some(true),
+                hearing_impaired: boolean(s, "IsHearingImpaired") == Some(true),
                 selected: boolean(s, "IsDefault") == Some(true),
             })
         })
@@ -266,11 +300,12 @@ pub(crate) fn parse_transcode_id(id: &str) -> Option<(&str, u32, u32, u64)> {
 }
 
 /// The address of item `item`'s media source `source` encoded at most
-/// `width` x `height` from `start` seconds, as MPEG-TS: HEVC when the
-/// server encodes it (an admin's choice), else H.264, with stereo AAC of
-/// audio track `audio` ([`audio_tracks`]), or of the server's choice.
-/// Nothing is copied from the file, so the picture and sound both begin
-/// at `start`.
+/// `width` x `height` from `start` seconds: HEVC when the server encodes it
+/// (an admin's choice), else H.264, with stereo AAC of audio track `audio`
+/// ([`tracks_of`]), or of the server's choice. Neither is copied from the
+/// file, so the picture and sound both begin at `start`. It is MPEG-TS, or
+/// Matroska with subtitles in it, which MPEG-TS has no place for; those are
+/// copied, as text the viewer's own way of showing it applies to.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn transcode_url(
     base: &str,
@@ -279,11 +314,13 @@ pub(crate) fn transcode_url(
     (width, height, bitrate): (u32, u32, u64),
     start: f64,
     audio: Option<&str>,
+    subtitles: Option<Embedded>,
     session: &str,
     token: &str,
 ) -> String {
+    let container = if subtitles.is_some() { "mkv" } else { "ts" };
     let mut url = format!(
-        "{base}/Videos/{}/stream.ts?MediaSourceId={}&DeviceId={}&PlaySessionId={session}\
+        "{base}/Videos/{}/stream.{container}?MediaSourceId={}&DeviceId={}&PlaySessionId={session}\
          &VideoCodec=hevc,h264&AudioCodec=aac&MaxWidth={width}&MaxHeight={height}\
          &VideoBitrate={bitrate}&AudioBitrate=192000&TranscodingMaxAudioChannels=2\
          &AllowVideoStreamCopy=false&AllowAudioStreamCopy=false&StartTimeTicks={}",
@@ -294,6 +331,13 @@ pub(crate) fn transcode_url(
     );
     if let Some(audio) = audio {
         url.push_str(&format!("&AudioStreamIndex={}", encode_form_value(audio)));
+    }
+    if let Some((number, codec)) = subtitles {
+        url.push_str(&format!(
+            "&SubtitleStreamIndex={}&SubtitleMethod=Embed&SubtitleCodec={}",
+            encode_form_value(number),
+            encode_form_value(codec)
+        ));
     }
     if !token.is_empty() {
         url.push_str(&format!("&api_key={token}"));
@@ -517,6 +561,7 @@ pub(crate) fn apply_item_details(
                 .filter(|t| *t > 0.0)
                 .map_or(0.0, ticks_to_seconds),
         );
+        entry.last_played = catalog::last_played(user);
     }
 
     let media_sources = array(v, "MediaSources");
@@ -873,21 +918,28 @@ impl MediaBrowserSource {
     }
 
     /// Stops the encode the server is running for us, then asks for this
-    /// one, with `audio` as [`transcode_url`] takes it. Dropping the stream
-    /// stops its encode: Emby otherwise encodes on to the end, Jellyfin for
-    /// a while.
+    /// one, with `watch`'s tracks. Dropping the stream stops its encode: Emby
+    /// otherwise encodes on to the end, Jellyfin for a while.
     fn transcode(
         &self,
         location: &str,
         id: &str,
         start: f64,
-        audio: Option<&str>,
+        watch: Option<&WatchSession>,
     ) -> Result<Arc<dyn ByteSource>> {
         let resolved = self.resolved_location(location)?;
         let location = resolved.as_str();
         let item = item_id(location)?;
         let (source, width, height, bitrate) = parse_transcode_id(id)
             .ok_or_else(|| Error::invalid(location, format!("no transcode {id}")))?;
+        let audio = watch.and_then(|w| w.audio_stream.as_deref());
+        let subtitles = match watch.and_then(|w| w.subtitle_stream.as_deref()) {
+            Some(number) => {
+                let codec = self.subtitle_codec(location, source, number)?;
+                Some((number, codec))
+            }
+            None => None,
+        };
         let (client, _) = self.client()?;
         let session = crate::watch::session_id();
         if let Some(before) = lock(&self.encoding).replace(session.clone()) {
@@ -901,6 +953,9 @@ impl MediaBrowserSource {
             (width, height, bitrate),
             start,
             audio,
+            subtitles
+                .as_ref()
+                .map(|(number, codec)| (*number, codec.as_str())),
             &session,
             &token,
         );
@@ -921,6 +976,18 @@ impl MediaBrowserSource {
             Self::stop_encoding(&client, &base, &session);
         };
         Ok(Streamed::wrap(body, redact(&url), Some(Box::new(stop))))
+    }
+
+    /// What subtitles `number` of media source `source` are asked for in.
+    fn subtitle_codec(&self, location: &str, source: &str, number: &str) -> Result<String> {
+        let item = self.with_media_sources(location)?;
+        array(&item, "MediaSources")
+            .iter()
+            .filter(|ms| text(ms, "Id").as_deref() == Some(source))
+            .flat_map(|ms| array(ms, "MediaStreams"))
+            .find(|s| text(s, "Index").as_deref() == Some(number))
+            .and_then(embedded_codec)
+            .ok_or_else(|| Error::NotFound(format!("subtitles {number}")))
     }
 
     /// Tells the server to stop the encode of play session `session`.
@@ -1704,13 +1771,16 @@ impl Source for MediaBrowserSource {
         self.api_post_json(path, &body)
     }
 
-    /// The sizes the playing version can be transcoded to: its own and the
-    /// usual heights below, none above the maximum height.
+    /// The sizes and data rates the playing version can be transcoded to, no
+    /// size above the maximum height.
     fn transcode_targets(&self, video: &Entry) -> Vec<TranscodeTarget> {
         match self.with_media_sources(&video.location) {
             Ok(item) => self
                 .playing_version(&video.location, &item)
-                .map(|ms| transcode::within(self.max_height, targets_of(&ms)))
+                .map(|ms| {
+                    let id = text(&item, "Id").unwrap_or_default();
+                    transcode::within(self.max_height, targets_of(&id, &ms))
+                })
                 .unwrap_or_default(),
             Err(e) => {
                 log::warn!("transcode targets of {}: {e}", redact(&video.location));
@@ -1719,12 +1789,12 @@ impl Source for MediaBrowserSource {
         }
     }
 
-    /// The playing version's audio tracks.
+    /// The audio and subtitle tracks in the playing version's file.
     fn playback_tracks(&self, video: &Entry) -> Result<Vec<PlaybackTrack>> {
         let item = self.with_media_sources(&video.location)?;
         Ok(self
             .playing_version(&video.location, &item)
-            .map(|ms| audio_tracks(&ms))
+            .map(|ms| tracks_of(&ms))
             .unwrap_or_default())
     }
 
@@ -1739,7 +1809,7 @@ impl Source for MediaBrowserSource {
         start: f64,
         session: &WatchSession,
     ) -> Result<Arc<dyn ByteSource>> {
-        self.transcode(location, id, start, session.audio_stream.as_deref())
+        self.transcode(location, id, start, Some(session))
     }
 
     fn as_media_browser(&self) -> Option<&MediaBrowserSource> {
@@ -2740,19 +2810,27 @@ mod tests {
             {"Type": "Audio"},
             {"Type": "Video", "Width": 7680, "Height": 3840, "RealFrameRate": 59.94, "BitRate": 80000000}
         ]});
-        let t = targets_of(&ms);
-        let labels: Vec<&str> = t.iter().map(|t| t.label.as_str()).collect();
+        let jellyfin = "1179265010567aea9fe79a7bb9648d15";
+        let t = targets_of(jellyfin, &ms);
+        let mut labels: Vec<&str> = t.iter().map(|t| t.label.as_str()).collect();
+        labels.dedup();
         assert_eq!(
             labels,
-            ["3840p", "2880p", "2160p", "1440p", "1080p", "720p"]
+            ["3840p", "2880p", "2160p", "1440p", "1080p", "720p", "480p"]
         );
         assert!(t.iter().all(|t| t.seekable));
         assert_eq!(
             parse_transcode_id(&t[2].id),
-            Some(("ms8k", 4320, 2160, 25_312_500))
+            Some(("ms8k", 4320, 2160, 28_100_000))
+        );
+        assert_eq!(t[2].bitrate, Some(28_100_000));
+        assert_eq!(
+            targets_of("107", &ms)[2].bitrate,
+            Some(60_000_000),
+            "Emby's own list"
         );
         assert_eq!(parse_transcode_id("ms/1x2"), None);
-        assert!(targets_of(&json!({"Id": "a", "MediaStreams": []})).is_empty());
+        assert!(targets_of("1", &json!({"Id": "a", "MediaStreams": []})).is_empty());
 
         let url = transcode_url(
             "http://jf:8096",
@@ -2761,10 +2839,12 @@ mod tests {
             (4320, 2160, 25_312_500),
             61.5,
             Some("4"),
+            None,
             "p1",
             "tok",
         );
         assert!(url.starts_with("http://jf:8096/Videos/item%201/stream.ts?MediaSourceId=ms8k&"));
+        assert!(!url.contains("Subtitle"));
         for part in [
             "&PlaySessionId=p1&",
             "&MaxWidth=4320&MaxHeight=2160&VideoBitrate=25312500&",
@@ -2775,10 +2855,41 @@ mod tests {
             assert!(url.contains(part), "{part} in {url}");
         }
         assert!(url.ends_with("&api_key=tok"));
+
+        let url = transcode_url(
+            "http://jf:8096",
+            "1",
+            "ms8k",
+            (1920, 1080, 8_000_000),
+            0.0,
+            None,
+            Some(("8", "pgssub")),
+            "p1",
+            "",
+        );
+        assert!(
+            url.contains("/stream.mkv?"),
+            "MPEG-TS has no place for them"
+        );
+        assert!(url.ends_with("&SubtitleStreamIndex=8&SubtitleMethod=Embed&SubtitleCodec=pgssub"));
     }
 
     #[test]
-    fn audio_tracks_keep_the_servers_number_and_their_place_in_the_file() {
+    fn subtitles_are_embedded_as_they_are_where_matroska_takes_them() {
+        let codec = |codec: &str, is_text: bool| {
+            embedded_codec(&json!({"Codec": codec, "IsTextSubtitleStream": is_text}))
+        };
+        assert_eq!(codec("subrip", true).as_deref(), Some("subrip"));
+        assert_eq!(codec("ass", true).as_deref(), Some("ass"));
+        assert_eq!(codec("PGSSUB", false).as_deref(), Some("pgssub"));
+        assert_eq!(codec("DVDSUB", false).as_deref(), Some("dvdsub"));
+        assert_eq!(codec("mov_text", true).as_deref(), Some("srt"));
+        assert_eq!(codec("DVBTXT", false), None);
+        assert_eq!(codec("eia_608", true), None);
+    }
+
+    #[test]
+    fn tracks_keep_the_servers_number_and_their_place_in_the_file() {
         // The same film with a subtitle file beside it.
         let jellyfin = json!({"Id": "a", "MediaStreams": [
             {"Type": "Subtitle", "Index": 0, "IsExternal": true, "Language": "eng"},
@@ -2786,7 +2897,9 @@ mod tests {
             {"Type": "Audio", "Index": 2, "Language": "eng", "IsDefault": true,
              "DisplayTitle": "English - Dolby Digital - Stereo - Default"},
             {"Type": "Audio", "Index": 3, "Language": "deu", "Title": "Kommentar",
-             "DisplayTitle": "Kommentar - German - Dolby Digital - Stereo"}
+             "DisplayTitle": "Kommentar - German - Dolby Digital - Stereo"},
+            {"Type": "Subtitle", "Index": 4, "Language": "deu", "Codec": "PGSSUB",
+             "IsForced": true, "IsTextSubtitleStream": false}
         ]});
         let emby = json!({"Id": "a", "MediaStreams": [
             {"Type": "Video", "Index": 0},
@@ -2794,17 +2907,24 @@ mod tests {
              "DisplayTitle": "English AC3 stereo (Default)"},
             {"Type": "Audio", "Index": 2, "Language": "ger", "Title": "Kommentar",
              "DisplayTitle": "German AC3 stereo"},
-            {"Type": "Subtitle", "Index": 3, "IsExternal": true, "Language": "en"}
+            {"Type": "Subtitle", "Index": 3, "Language": "ger", "Codec": "PGSSUB",
+             "IsForced": true, "IsTextSubtitleStream": false},
+            {"Type": "Subtitle", "Index": 4, "IsExternal": true, "Language": "en"}
         ]});
-        for (ms, ids, german) in [(jellyfin, ["2", "3"], "deu"), (emby, ["1", "2"], "ger")] {
-            let tracks = audio_tracks(&ms);
+        for (ms, ids, german) in [
+            (jellyfin, ["2", "3", "4"], "deu"),
+            (emby, ["1", "2", "3"], "ger"),
+        ] {
+            let tracks = tracks_of(&ms);
             assert_eq!(
                 tracks.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
                 ids
             );
             let places: Vec<_> = tracks.iter().map(|t| t.index).collect();
-            assert_eq!(places, [Some(1), Some(2)]);
+            assert_eq!(places, [Some(1), Some(2), Some(3)]);
             assert!(tracks[0].selected && !tracks[1].selected);
+            assert!(tracks[2].subtitle && tracks[2].forced);
+            assert_eq!(tracks[2].codec, "hdmv_pgs_subtitle");
             assert_eq!(tracks[1].title, "Kommentar");
             assert_eq!(tracks[1].language.as_deref(), Some(german));
         }

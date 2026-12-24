@@ -149,6 +149,9 @@ impl PlexSource {
                         .unwrap_or_default(),
                     language: text(s, "languageTag").or_else(|| text(s, "languageCode")),
                     codec: text(s, "codec").unwrap_or_default(),
+                    channels: uint(s, "channels").unwrap_or(0),
+                    forced: boolean(s, "forced") == Some(true),
+                    hearing_impaired: boolean(s, "hearingImpaired") == Some(true),
                     selected: boolean(s, "selected") == Some(true),
                 })
             })
@@ -175,6 +178,7 @@ impl PlexSource {
         // location it is listed under, and with it one row in the library.
         entry.location = self.location("item", &location.id, selected.as_deref());
         entry.resume = Some(num(&raw, "viewOffset").unwrap_or(0.0).max(0.0) / 1000.0);
+        entry.last_played = item.last_played;
         entry.duration = num(&raw, "duration").map(|n| n / 1000.0);
         entry.modified = num(&raw, "updatedAt").map(|n| n as i64);
         if let Some(part) = array(media, "Part").first() {

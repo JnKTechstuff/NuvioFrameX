@@ -683,10 +683,20 @@ impl Sim {
                 let quality = match *name {
                     "automatic" => Quality::Automatic,
                     "original" => Quality::Original,
-                    label => {
+                    // "1080p", or "1080p@20" for the one at 20 Mbit/s.
+                    name => {
                         let p = self.app.playback.as_ref().ok_or("no video open")?;
-                        let t = p.targets.iter().find(|t| t.label == label);
-                        Quality::Transcode(t.ok_or(format!("no transcode {label}"))?.id.clone())
+                        let (label, rate) = match name.split_once('@') {
+                            Some((label, rate)) => (label, Some(rate)),
+                            None => (name, None),
+                        };
+                        let t = p.targets.iter().find(|t| {
+                            t.label == label
+                                && rate.is_none_or(|r| {
+                                    t.bitrate.is_some_and(|b| r == (b / 1_000_000).to_string())
+                                })
+                        });
+                        Quality::Transcode(t.ok_or(format!("no transcode {name}"))?.id.clone())
                     }
                 };
                 self.app.apply(crate::ui::Action::SelectQuality(quality));
@@ -1167,11 +1177,10 @@ impl Sim {
                 let name = fp_sources::urlutil::last_segment(&location);
                 self.app.apply(crate::ui::Action::Download {
                     req: crate::playback::OpenRequest {
-                        entry: Some(fp_sources::file_entry(
+                        entry: Some(fp_core::source::Entry::new(
                             name.clone(),
                             location.clone(),
-                            None,
-                            None,
+                            fp_core::source::EntryKind::Video,
                         )),
                         location,
                         source_id: Some(source),

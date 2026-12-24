@@ -14,7 +14,7 @@ use crate::record::now;
 use crate::{Library, MediaId, MediaRecord, Result};
 
 const COLUMNS: &str = "d.media_id, d.folder, d.file, d.size, d.received, d.state, d.error,
-    d.subtitles, d.scripts, d.played_offline, d.added_at, d.finished_at";
+    d.subtitles, d.scripts, d.added_at, d.finished_at";
 
 /// Where a download has got to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,9 +64,6 @@ pub struct Download {
     pub subtitles: Vec<SubtitleFile>,
     /// Haptic script file names in [`Self::folder`].
     pub scripts: Vec<String>,
-    /// The last play was watched without the server hearing where it got
-    /// to, so the headset's resume point is the newer one.
-    pub played_offline: bool,
     pub added_at: i64,
     pub finished_at: Option<i64>,
 }
@@ -107,6 +104,21 @@ impl Download {
     }
 }
 
+/// Where a video was left in a play its server didn't hear of.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OfflinePlay {
+    pub media_id: MediaId,
+    pub source_id: String,
+    pub location: String,
+    pub title: String,
+    /// Seconds.
+    pub position: f64,
+    /// It was left at its end, or near it.
+    pub watched: bool,
+    /// Unix seconds.
+    pub at: i64,
+}
+
 /// How many downloads a source has, finished or not, and their bytes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DownloadCount {
@@ -140,9 +152,8 @@ fn download_from_row(row: &Row<'_>) -> rusqlite::Result<Download> {
         error: row.get(6)?,
         subtitles: json_col(row, 7)?,
         scripts: json_col(row, 8)?,
-        played_offline: row.get(9)?,
-        added_at: row.get(10)?,
-        finished_at: row.get(11)?,
+        added_at: row.get(9)?,
+        finished_at: row.get(10)?,
     })
 }
 
@@ -212,7 +223,7 @@ impl Library {
                 "SELECT {COLUMNS}, m.location FROM downloads d JOIN media m ON m.id = d.media_id
                  ORDER BY d.added_at, d.media_id"
             ))?;
-            let rows = stmt.query_map([], |r| Ok((r.get(12)?, download_from_row(r)?)))?;
+            let rows = stmt.query_map([], |r| Ok((r.get(11)?, download_from_row(r)?)))?;
             Ok(rows.collect::<rusqlite::Result<_>>()?)
         })
     }
@@ -362,12 +373,65 @@ impl Library {
         })
     }
 
-    /// Whether video `id`'s last play went unheard by its server.
+    /// Notes whether video `id`'s last play went unheard by its server.
     pub fn set_played_offline(&self, id: MediaId, offline: bool) -> Result<()> {
         self.with(|c| {
             c.execute(
-                "UPDATE downloads SET played_offline = ?2 WHERE media_id = ?1",
+                "UPDATE media SET played_offline = ?2 WHERE id = ?1",
                 params![id.0, offline],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Whether video `id`'s last play went unheard by its server, which
+    /// makes the headset's resume point the newer one.
+    pub fn played_offline(&self, id: MediaId) -> Result<bool> {
+        self.with(|c| {
+            let offline = c
+                .query_row(
+                    "SELECT played_offline FROM media WHERE id = ?1",
+                    [id.0],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            Ok(offline.unwrap_or(false))
+        })
+    }
+
+    /// The last play of every video whose server didn't hear of it, those of
+    /// hidden sources too, oldest first.
+    pub fn offline_plays(&self) -> Result<Vec<OfflinePlay>> {
+        self.with(|c| {
+            let mut stmt = c.prepare_cached(
+                "SELECT m.id, m.source_id, m.location, m.title, h.position,
+                     h.completed AND m.resume_position = 0, h.updated_at
+                 FROM media m JOIN history h ON h.id =
+                     (SELECT id FROM history WHERE media_id = m.id
+                      ORDER BY updated_at DESC, id DESC LIMIT 1)
+                 WHERE m.played_offline ORDER BY h.updated_at, h.id",
+            )?;
+            let rows = stmt.query_map([], |r| {
+                Ok(OfflinePlay {
+                    media_id: MediaId(r.get(0)?),
+                    source_id: r.get(1)?,
+                    location: r.get(2)?,
+                    title: r.get(3)?,
+                    position: r.get(4)?,
+                    watched: r.get(5)?,
+                    at: r.get(6)?,
+                })
+            })?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        })
+    }
+
+    /// The server heard of `play`; one after it stays noted.
+    pub fn offline_play_heard(&self, play: &OfflinePlay) -> Result<()> {
+        self.with(|c| {
+            c.execute(
+                "UPDATE media SET played_offline = 0 WHERE id = ?1 AND last_played <= ?2",
+                params![play.media_id.0, play.at],
             )?;
             Ok(())
         })
@@ -546,9 +610,34 @@ mod tests {
     fn a_play_unheard_by_the_server_is_kept() {
         let (lib, ids) = library_with(&[("mb", "mb:http://jf#item=1")]);
         lib.add_download(ids[0], "/dl/0", "a.mkv", None).unwrap();
+        let play = |at| {
+            let session = lib.start_playback(ids[0]).unwrap();
+            lib.update_playback(session, at, false).unwrap();
+            lib.set_played_offline(ids[0], true).unwrap();
+        };
+        play(20.0);
+        play(30.0);
+        lib.remove_download(ids[0]).unwrap();
+        assert!(lib.played_offline(ids[0]).unwrap());
+        let plays = lib.offline_plays().unwrap();
+        assert_eq!(plays.len(), 1);
+        assert_eq!((plays[0].media_id, plays[0].position), (ids[0], 30.0));
+        assert!(!plays[0].watched);
+        let earlier = OfflinePlay {
+            at: plays[0].at - 1,
+            ..plays[0].clone()
+        };
+        lib.offline_play_heard(&earlier).unwrap();
+        assert!(lib.played_offline(ids[0]).unwrap(), "a later one isn't");
+        lib.offline_play_heard(&plays[0]).unwrap();
+        assert!(!lib.played_offline(ids[0]).unwrap());
         lib.set_played_offline(ids[0], true).unwrap();
-        assert!(lib.download(ids[0]).unwrap().unwrap().played_offline);
-        lib.set_played_offline(ids[0], false).unwrap();
-        assert!(!lib.download(ids[0]).unwrap().unwrap().played_offline);
+        let session = lib.start_playback(ids[0]).unwrap();
+        lib.update_playback(session, 90.0, true).unwrap();
+        assert!(lib.offline_plays().unwrap()[0].watched);
+        lib.update_playback(session, 5.0, false).unwrap();
+        assert!(!lib.offline_plays().unwrap()[0].watched, "started again");
+        lib.remove_from_history(ids[0]).unwrap();
+        assert!(!lib.played_offline(ids[0]).unwrap());
     }
 }

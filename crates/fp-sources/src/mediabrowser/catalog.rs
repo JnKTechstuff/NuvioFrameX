@@ -11,7 +11,7 @@ use super::{
     video_3d_format,
 };
 use crate::Source;
-use crate::catalog::{CatalogVideoType, CatalogWidth, continue_watching};
+use crate::catalog::{CatalogLanguage, CatalogVideoType, CatalogWidth, continue_watching};
 use crate::error::{Error, Result};
 use crate::json::{array, boolean, get, num, text};
 use crate::timeutil::parse_iso8601;
@@ -144,11 +144,12 @@ impl MbFilter {
 }
 
 impl MbQuery {
-    /// Path and query string of `/Users/{user}/Items` for this listing.
+    /// Path and query string of this listing.
     pub(crate) fn path(&self, user: &str) -> String {
         let mut q = format!(
-            "/Users/{user}/Items?Recursive={}&SortBy={}&SortOrder={}&StartIndex={}&Limit={}\
+            "{}Recursive={}&SortBy={}&SortOrder={}&StartIndex={}&Limit={}\
              &Fields={LIST_FIELDS}&{IMAGES}&EnableTotalRecordCount=true",
+            self.items_path(user),
             self.recursive,
             self.sort.api(),
             if self.descending {
@@ -192,8 +193,9 @@ impl MbQuery {
     /// a shuffle pages through, so each item comes once.
     pub(crate) fn shuffled_path(&self, user: &str) -> String {
         let mut q = format!(
-            "/Users/{user}/Items?Recursive={}&SortBy=Random&EnableImages=false\
+            "{}Recursive={}&SortBy=Random&EnableImages=false\
              &EnableUserData=false&EnableTotalRecordCount=false",
+            self.items_path(user),
             self.recursive,
         );
         if let Some(p) = &self.parent {
@@ -212,7 +214,8 @@ impl MbQuery {
         q + &self.filter_params()
     }
 
-    /// The tags, genres, years, studios, width, types and ids asked for.
+    /// The tags, genres, years, studios, width, types, age ratings,
+    /// languages and ids asked for.
     fn filter_params(&self) -> String {
         let mut q = String::new();
         let any_of = |values: &[String]| encode_form_value(&values.join("|"));
@@ -237,11 +240,14 @@ impl MbQuery {
         if self.video_types.contains(&CatalogVideoType::ThreeD) {
             q += "&Is3D=true";
         }
+        if self.video_types.contains(&CatalogVideoType::Hdr) {
+            q += "&ExtendedVideoTypes=Hdr10,Hdr10Plus,HyperLogGamma,DolbyVision";
+        }
         let discs: Vec<&str> = self
             .video_types
             .iter()
             .filter_map(|t| match t {
-                CatalogVideoType::ThreeD => None,
+                CatalogVideoType::ThreeD | CatalogVideoType::Hdr => None,
                 CatalogVideoType::Dvd => Some("Dvd"),
                 CatalogVideoType::BluRay => Some("BluRay"),
                 CatalogVideoType::Iso => Some("Iso"),
@@ -250,6 +256,18 @@ impl MbQuery {
         if !discs.is_empty() {
             q += &format!("&VideoTypes={}", discs.join(","));
         }
+        if !self.age_ratings.is_empty() {
+            q += &format!("&OfficialRatings={}", any_of(&self.age_ratings));
+        }
+        for (name, languages) in [
+            ("AudioLanguages", &self.audio_languages),
+            ("SubtitleLanguages", &self.subtitle_languages),
+        ] {
+            if !languages.is_empty() {
+                let any = CatalogLanguage::any_of(languages);
+                q += &format!("&{name}={}", encode_form_value(&any));
+            }
+        }
         if let Some(p) = &self.person {
             q += &format!("&PersonIds={}", encode_form_value(p));
         }
@@ -257,6 +275,16 @@ impl MbQuery {
             q += &format!("&Ids={}", self.ids.join(","));
         }
         q
+    }
+
+    /// Where a listing is asked for. Jellyfin takes languages only at its
+    /// newer address, which older servers don't keep the same.
+    fn items_path(&self, user: &str) -> String {
+        if self.audio_languages.is_empty() && self.subtitle_languages.is_empty() {
+            format!("/Users/{user}/Items?")
+        } else {
+            format!("/Items?UserId={user}&")
+        }
     }
 
     /// The query string a listing's genres, years, studios and tags are
@@ -509,9 +537,7 @@ pub(crate) fn parse_item(v: &Value, base: &str) -> Option<MbItem> {
             .filter(|n| *n >= 0.0)
             .map(|n| n as u32),
         added: text(v, "DateCreated").and_then(|d| parse_iso8601(&d)),
-        last_played: user
-            .and_then(|u| text(u, "LastPlayedDate"))
-            .and_then(|d| parse_iso8601(&d)),
+        last_played: user.and_then(last_played),
         poster,
         landscape,
         backdrop,
@@ -525,6 +551,11 @@ pub(crate) fn parse_item(v: &Value, base: &str) -> Option<MbItem> {
         extra_of: None,
         id,
     })
+}
+
+/// When an item was last played, by its `UserData`, Unix seconds.
+pub(super) fn last_played(user: &Value) -> Option<i64> {
+    text(user, "LastPlayedDate").and_then(|d| parse_iso8601(&d))
 }
 
 /// An `ExtraType`'s kind. Emby calls featurettes and shorts clips.
@@ -677,9 +708,10 @@ impl MediaBrowserSource {
         Ok(ids(&v))
     }
 
-    /// The genres, years, studios and tags of a listing's library, to
-    /// filter it by. Emby has no `/Items/Filters`; its tags are a list of
-    /// their own, as are both servers' genres, studios and years.
+    /// The genres, years, studios, tags, age ratings and languages of a
+    /// listing's library, to filter it by. Emby has no `/Items/Filters`; its
+    /// tags, ratings and languages are lists of their own, as are both
+    /// servers' genres, studios and years.
     pub fn facets(&self, query: &MbQuery) -> Result<MbFacets> {
         let user = self.user()?;
         let scope = query.scope_params(&user);
@@ -691,28 +723,61 @@ impl MediaBrowserSource {
             .filter_map(|y| y.parse().ok())
             .collect();
         years.sort_unstable_by(|a, b| b.cmp(a));
+        // What older servers don't have isn't offered.
+        let newer = |path: String| {
+            self.api_get_json(&path).unwrap_or_else(|e| {
+                log::debug!("filters of {}: {e}", self.name);
+                Value::Null
+            })
+        };
         // Emby (4.7 and 4.10) lists nothing for any disc type.
         let mut video_types = vec![CatalogVideoType::ThreeD];
-        let tags = match self.api_get_json(&format!("/Items/Filters?{scope}")) {
-            Ok(v) => {
-                video_types.extend([
-                    CatalogVideoType::Dvd,
-                    CatalogVideoType::BluRay,
-                    CatalogVideoType::Iso,
-                ]);
-                let mut tags = strings(&v, "Tags");
-                tags.sort_by_key(|t| t.to_lowercase());
-                tags
-            }
-            Err(Error::NotFound(_)) => list("Tags")?,
-            Err(e) => return Err(e),
-        };
+        let (tags, age_ratings, [audio_languages, subtitle_languages]) =
+            match self.api_get_json(&format!("/Items/Filters?{scope}")) {
+                Ok(v) => {
+                    video_types.extend([
+                        CatalogVideoType::Dvd,
+                        CatalogVideoType::BluRay,
+                        CatalogVideoType::Iso,
+                    ]);
+                    let mut tags = strings(&v, "Tags");
+                    tags.sort_by_key(|t| t.to_lowercase());
+                    let filters = newer(format!("/Items/Filters2?{scope}"));
+                    let languages = ["AudioLanguages", "SubtitleLanguages"].map(|kind| {
+                        CatalogLanguage::of(
+                            array(&filters, kind)
+                                .iter()
+                                .filter_map(|l| text(l, "Value")),
+                        )
+                    });
+                    (tags, strings(&v, "OfficialRatings"), languages)
+                }
+                Err(Error::NotFound(_)) => {
+                    let named = |kind: &str| names(&newer(format!("/{kind}{scope}")));
+                    // Emby finds no series by its episodes' languages or HDR.
+                    let videos = query.types.is_empty() || query.types.iter().any(|t| t.playable());
+                    let languages = ["Audio", "Subtitle"].map(|kind| {
+                        if !videos {
+                            return Vec::new();
+                        }
+                        CatalogLanguage::of(named(&format!("StreamLanguages?StreamType={kind}&")))
+                    });
+                    if videos && named("ExtendedVideoTypes?").iter().any(|t| t != "SDR") {
+                        video_types.push(CatalogVideoType::Hdr);
+                    }
+                    (list("Tags")?, named("OfficialRatings?"), languages)
+                }
+                Err(e) => return Err(e),
+            };
         Ok(MbFacets {
             genres: list("Genres")?,
             years,
             studios: list("Studios")?,
             tags,
             video_types,
+            age_ratings,
+            audio_languages,
+            subtitle_languages,
         })
     }
 
@@ -1320,6 +1385,33 @@ mod tests {
             ..q.clone()
         };
         assert!(page.path("u1").contains("&Ids=b,a"));
+    }
+
+    #[test]
+    fn languages_age_ratings_and_hdr_go_to_the_server() {
+        let tags = |all: &[&str]| CatalogLanguage::of(all.iter().map(ToString::to_string));
+        let q = MbQuery {
+            age_ratings: vec!["PG-13".into(), "R".into()],
+            audio_languages: tags(&["ger", "und", "jpn"]),
+            subtitle_languages: tags(&["en", "eng"]),
+            video_types: vec![CatalogVideoType::Hdr],
+            ..MbQuery::default()
+        };
+        assert_eq!(q.audio_languages.len(), 2);
+        assert_eq!(q.subtitle_languages.len(), 1, "one language, two words");
+        for p in [q.path("u1"), q.shuffled_path("u1")] {
+            // `/Users/u1/Items` ignores languages on Jellyfin.
+            assert!(p.starts_with("/Items?UserId=u1&Recursive="), "{p}");
+            for part in [
+                "&OfficialRatings=PG-13%7CR",
+                "&AudioLanguages=ger%2Cjpn",
+                "&SubtitleLanguages=en%2Ceng",
+                "&ExtendedVideoTypes=Hdr10,",
+            ] {
+                assert!(p.contains(part), "{part} missing from {p}");
+            }
+            assert!(!p.contains("&VideoTypes"));
+        }
     }
 
     #[test]

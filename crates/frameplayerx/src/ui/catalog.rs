@@ -12,7 +12,8 @@ use crate::playback::OpenRequest;
 use egui::{Align2, Color32, RichText, Sense, Vec2};
 use fp_sources::{
     Catalog, CatalogCapabilities, CatalogFacets, CatalogFilter, CatalogHome, CatalogItem,
-    CatalogKind, CatalogPage, CatalogQuery, CatalogSort, CatalogVideoType, CatalogWidth, ExtraKind,
+    CatalogKind, CatalogLanguage, CatalogPage, CatalogQuery, CatalogSort, CatalogVideoType,
+    CatalogWidth, ExtraKind,
 };
 use std::time::{Duration, Instant};
 
@@ -126,7 +127,10 @@ enum On {
     Genre(String),
     Decade(i32),
     Width(CatalogWidth),
+    AgeRating(String),
     Type(CatalogVideoType),
+    Audio(CatalogLanguage),
+    Subtitles(CatalogLanguage),
     Studio(String),
     Tag(String),
 }
@@ -152,8 +156,11 @@ impl Grid {
         let q = &self.query;
         let mut on: Vec<On> = q.genres.iter().cloned().map(On::Genre).collect();
         on.extend(decades_on(&q.years).into_iter().map(On::Decade));
+        on.extend(q.age_ratings.iter().cloned().map(On::AgeRating));
         on.extend(q.width.map(On::Width));
         on.extend(q.video_types.iter().copied().map(On::Type));
+        on.extend(q.audio_languages.iter().cloned().map(On::Audio));
+        on.extend(q.subtitle_languages.iter().cloned().map(On::Subtitles));
         on.extend(q.studios.iter().cloned().map(On::Studio));
         on.extend(
             q.tags
@@ -174,7 +181,10 @@ impl Grid {
                 On::Decade(d) => tr!("filter-decade", decade = d),
                 On::Width(CatalogWidth::Sd) => "SD".to_string(),
                 On::Width(w) => tr!("filter-width-and-up", width = width_label(w)),
+                On::AgeRating(r) => tr!("filter-on-age-rating", rating = r),
                 On::Type(t) => type_label(t).to_string(),
+                On::Audio(l) => tr!("filter-on-audio", language = language_label(&l)),
+                On::Subtitles(l) => tr!("filter-on-subtitles", language = language_label(&l)),
                 On::Studio(s) => tr!("filter-on-studio", studio = s),
                 On::Tag(t) => tr!("filter-on-tag", tag = t),
             })
@@ -189,7 +199,10 @@ impl Grid {
             Some(On::Genre(g)) => q.genres.retain(|x| *x != g),
             Some(On::Decade(d)) => q.years.retain(|y| !(d..d + 10).contains(y)),
             Some(On::Width(_)) => q.width = None,
+            Some(On::AgeRating(r)) => q.age_ratings.retain(|x| *x != r),
             Some(On::Type(t)) => q.video_types.retain(|x| *x != t),
+            Some(On::Audio(l)) => q.audio_languages.retain(|x| *x != l),
+            Some(On::Subtitles(l)) => q.subtitle_languages.retain(|x| *x != l),
             Some(On::Studio(s)) => q.studios.retain(|x| *x != s),
             Some(On::Tag(t)) => q.tags.retain(|x| *x != t),
             None => {}
@@ -201,7 +214,10 @@ impl Grid {
         q.genres.clear();
         q.years.clear();
         q.width = None;
+        q.age_ratings.clear();
         q.video_types.clear();
+        q.audio_languages.clear();
+        q.subtitle_languages.clear();
         q.studios.clear();
         q.tags.retain(|t| self.base.tags.contains(t));
     }
@@ -263,7 +279,12 @@ fn type_label(t: CatalogVideoType) -> &'static str {
         CatalogVideoType::Dvd => "DVD",
         CatalogVideoType::BluRay => "Blu-ray",
         CatalogVideoType::Iso => "ISO",
+        CatalogVideoType::Hdr => "HDR",
     }
+}
+
+fn language_label(l: &CatalogLanguage) -> String {
+    super::language_name(l.code).unwrap_or_default()
 }
 
 fn width_label(w: CatalogWidth) -> &'static str {
@@ -1911,6 +1932,14 @@ fn drawer(ui: &mut egui::Ui, g: &mut Grid, caps: CatalogCapabilities) -> bool {
             }
         });
     }
+    let age_ratings: Vec<&str> = facets.age_ratings.iter().map(String::as_str).collect();
+    changed |= list(
+        ui,
+        tr!("filter-age-rating"),
+        tr!("filter-find-age-rating"),
+        &age_ratings,
+        &mut q.age_ratings,
+    );
     // Series and folders have no width of their own.
     let videos = q.types.is_empty() || q.types.iter().any(|t| t.playable());
     if videos {
@@ -1942,6 +1971,31 @@ fn drawer(ui: &mut egui::Ui, g: &mut Grid, caps: CatalogCapabilities) -> bool {
             }
         });
     }
+    for (title, all, chosen) in [
+        (
+            tr!("settings-audio-language"),
+            &facets.audio_languages,
+            &mut q.audio_languages,
+        ),
+        (
+            tr!("filter-subtitle-language"),
+            &facets.subtitle_languages,
+            &mut q.subtitle_languages,
+        ),
+    ] {
+        let mut named: Vec<_> = all.iter().map(|l| (language_label(l), l)).collect();
+        named.sort_by_key(|(name, _)| name.to_lowercase());
+        let names: Vec<&str> = named.iter().map(|(name, _)| name.as_str()).collect();
+        let mut on = chosen.iter().map(language_label).collect();
+        if list(ui, title, tr!("filter-find-language"), &names, &mut on) {
+            *chosen = named
+                .iter()
+                .filter(|(name, _)| on.contains(name))
+                .map(|(_, l)| (*l).clone())
+                .collect();
+            changed = true;
+        }
+    }
     let studios: Vec<&str> = facets.studios.iter().map(String::as_str).collect();
     changed |= list(
         ui,
@@ -1964,7 +2018,12 @@ fn drawer(ui: &mut egui::Ui, g: &mut Grid, caps: CatalogCapabilities) -> bool {
         &tags,
         &mut q.tags,
     );
-    if facets.genres.is_empty() && facets.studios.is_empty() && tags.is_empty() && !videos {
+    if facets.genres.is_empty()
+        && facets.age_ratings.is_empty()
+        && facets.studios.is_empty()
+        && tags.is_empty()
+        && !videos
+    {
         ui.label(RichText::new(tr!("jf-no-filters")).color(theme::TEXT_2));
     }
     g.facets = Facets::Got(facets);
