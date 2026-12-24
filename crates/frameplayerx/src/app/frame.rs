@@ -408,6 +408,11 @@ impl App {
         self.update();
         self.watch_headset(input.headset_off);
         self.screen_shape = renderer.screen_shape();
+        if self.already_open && !input.unfocused {
+            self.already_open = false;
+            self.ui.long_toast(tr!("toast-already-open"));
+            self.panels[MAIN].request_repaint();
+        }
         if input.recentred {
             self.recenter();
             self.mouse.reseed_on_recenter();

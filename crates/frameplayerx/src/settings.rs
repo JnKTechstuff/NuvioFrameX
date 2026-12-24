@@ -2,6 +2,7 @@
 //! Source credentials live separately in `sources.json` (mode 0600).
 
 use crate::audio_outputs::AudioOutput;
+use fp_core::unread::{self, Unread};
 use fp_core::view::{BackgroundEnvironment, Preset, ViewSettings};
 use fp_haptics::HapticsSettings;
 use fp_media::audio::output::Backend;
@@ -279,6 +280,9 @@ pub struct Settings {
     /// others.
     #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub(crate) queue_all_off: std::collections::BTreeSet<String>,
+    /// What the file holds that this version can't read, saved again with it.
+    #[serde(skip)]
+    pub(crate) unread: Unread,
 }
 
 /// How far the control bar, the Adjust panel beside it and the performance
@@ -487,6 +491,7 @@ impl Default for Settings {
             source_pins: Default::default(),
             play_all_limits: Default::default(),
             queue_all_off: Default::default(),
+            unread: Default::default(),
         }
     }
 }
@@ -663,11 +668,16 @@ impl Settings {
     }
 
     /// Loads settings, falling back to defaults (and logging why) when the
-    /// file is missing or unreadable.
+    /// file is missing or isn't JSON. A setting this version can't read, as
+    /// a newer one may have saved, is alone in falling back, and stays in
+    /// the file.
     pub fn load(path: &Path) -> Settings {
         match std::fs::read_to_string(path) {
-            Ok(text) => match serde_json::from_str::<Settings>(&text) {
-                Ok(mut s) => {
+            Ok(text) => match serde_json::from_str(&text).map(|saved| {
+                let read = unread::read::<Settings>(&saved);
+                (saved, read.unwrap_or_default())
+            }) {
+                Ok((saved, (mut s, kept))) => {
                     s.display = s.display.offered();
                     s.hands_free_hold_secs = s
                         .hands_free_hold_secs
@@ -688,10 +698,7 @@ impl Settings {
                         s.default_view.set_key(&ViewSettings::default());
                         s.default_view.key_own = Some(false);
                     }
-                    let saved = serde_json::from_str::<serde_json::Value>(&text).ok();
-                    let saved_without = |at: &str, field: &str| {
-                        saved.as_ref().is_some_and(|v| v[at].get(field).is_none())
-                    };
+                    let saved_without = |at: &str, field: &str| saved[at].get(field).is_none();
                     // Saved before height existed: the right grip's up / down
                     // was free then, so it gets the new default.
                     if saved_without("default_view", "height")
@@ -717,6 +724,14 @@ impl Settings {
                             o.raised[3] += straight_down(PERF_DISTANCE);
                         }
                     }
+                    s.unread = Unread::new(&saved, &kept, &s);
+                    if !s.unread.is_empty() {
+                        log::info!(
+                            "settings {}: kept as they are, unread: {}",
+                            path.display(),
+                            s.unread.names().join(", ")
+                        );
+                    }
                     s
                 }
                 Err(e) => {
@@ -734,7 +749,15 @@ impl Settings {
             std::fs::create_dir_all(dir)?;
         }
         let tmp = path.with_extension("json.tmp");
-        let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
+        let json = if self.unread.is_empty() {
+            serde_json::to_string_pretty(self)
+        } else {
+            serde_json::to_value(self).and_then(|mut v| {
+                self.unread.put_back(&mut v);
+                serde_json::to_string_pretty(&v)
+            })
+        }
+        .map_err(std::io::Error::other)?;
         std::fs::write(&tmp, json)?;
         std::fs::rename(&tmp, path)
     }
@@ -771,6 +794,46 @@ mod tests {
             (s.subtitle_language(), s.audio_language()),
             ("en", Some("ja"))
         );
+    }
+
+    #[test]
+    fn a_newer_versions_settings_survive_an_older_one() {
+        use crate::bindings::AxisAction;
+        let dir = std::env::temp_dir().join(format!("fp-newer-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let mut mine = Settings {
+            volume: 0.25,
+            seek_step: 30.0,
+            ..Settings::default()
+        };
+        mine.controls.left.stick_x = AxisAction::Nothing;
+        mine.save(&path).unwrap();
+        let read = |path: &Path| -> serde_json::Value {
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+        };
+        let mut newer = read(&path);
+        newer["subtitles"] = "karaoke".into();
+        newer["controls"]["right"]["grip_y"] = "juggle".into();
+        newer["scent"] = serde_json::json!({"on": true});
+        std::fs::write(&path, newer.to_string()).unwrap();
+
+        let mut s = Settings::load(&path);
+        assert_eq!((s.volume, s.seek_step), (0.25, 30.0));
+        assert_eq!(s.controls.left.stick_x, AxisAction::Nothing);
+        assert_eq!(s.subtitles, SubtitleMode::default());
+        s.volume = 0.5;
+        s.save(&path).unwrap();
+        let after = read(&path);
+        assert_eq!(after["volume"], 0.5);
+        for at in ["/subtitles", "/controls/right/grip_y", "/scent"] {
+            assert_eq!(after.pointer(at), newer.pointer(at), "{at}");
+        }
+
+        s.subtitles = SubtitleMode::Always;
+        s.save(&path).unwrap();
+        assert_eq!(read(&path)["subtitles"], "always", "chosen here since");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

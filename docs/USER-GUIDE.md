@@ -120,6 +120,14 @@ test versions before they are released. Switch off **Check for updates at
 start** to only check when you press **Check now**. Installing again with
 any of the ways above also updates it.
 
+**More than one copy.** Every copy on the headset, say one from Frame
+Control and one from the website, uses the same sources, settings, watch
+history and downloads. Starting an older one by mistake loses nothing. If
+it can't open a library that a newer version saved, it says so and offers
+the update. Only one copy runs at a time: start a second and the one already
+open stays, with a message that says so. Close it first to use the other.
+Versions before 0.25 don't do any of this.
+
 ## Uninstall
 
 Uninstalling removes the app, its entry in the Steam library and its

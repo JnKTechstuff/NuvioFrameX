@@ -229,15 +229,13 @@ impl Downloads {
         {
             log::error!("downloads: cannot start their thread: {e}");
         }
-        let downloads = Downloads {
+        Downloads {
             shared,
             library,
             opener,
             events: Mutex::new(rx),
             headset,
-        };
-        downloads.clear_leftovers();
-        downloads
+        }
     }
 
     /// Looks at the waiting downloads again: one was added or retried.
@@ -1123,6 +1121,7 @@ mod tests {
         std::fs::create_dir_all(&orphan).unwrap();
         std::fs::write(orphan.join("old.mkv"), b"old").unwrap();
         let downloads = Downloads::start(library.clone(), opener, scratch.root());
+        downloads.clear_leftovers();
         wait_for(&library, id, DownloadState::Done);
         assert!(!orphan.exists());
         assert!(path_of(&owned).unwrap().is_dir());

@@ -462,12 +462,33 @@ owner-only permissions on Linux. Only the API client sends the account token
 and consumer key. A separate HTTP client fetches the file links.
 
 **The database.** SQLite, with the schema version in `PRAGMA user_version`
-and forward-only migrations in `fp-library/src/schema.rs`. Each schema has
-a file of its own, `library-<schema>.sqlite3` (`library.sqlite3` up to 4):
-a build with a new schema starts from a copy of the newest earlier file,
-which the version before, refusing a newer schema, keeps opening as it
-was. Only that earlier file is kept; older ones are deleted. The scanner marks files missing rather than deleting them, so
-ratings, resume points and adjustments survive a card being taken out.
+and forward-only migrations in `fp-library/src/schema.rs`. The file is
+`library-<FORMAT>.sqlite3`, shared by every version with the same `FORMAT`
+(8), whatever its schema. So a migration may only add: new tables, indexes,
+and columns that are nullable or have a default (a test checks this). One
+that has to change or remove something raises `FORMAT` to its own number.
+That version then starts from a copy of the newest earlier file, and older
+versions, finding a file in a newer format, open nothing, clean up nothing
+and ask to be updated. Versions up to 0.25.0-beta.3 had a file for each
+schema; only the newest of those is kept, and clean-ups spare the downloads
+and subtitles it lists. The scanner marks files missing rather than
+deleting them, so ratings, resume points and adjustments survive a card
+being taken out.
+
+**Settings and sources from another version.** A value in `settings.json`
+that this version can't read goes back to its default on its own, not the
+whole file with it. That value, and any setting this version doesn't know,
+is written back on the next save unless the user has changed it since
+(`fp_core::unread`). `sources.json` keeps entries and fields it doesn't
+know the same way.
+
+**One copy at a time.** Every install uses the same data folders, and
+SteamVR closes the open copy as soon as another creates a session. So a copy
+first takes the lock on `running.lock` (`running.rs`), before it touches
+SteamVR. When another holds it, it asks that one through the same file and
+quits; the open one stays and says in the headset that it is already open. A
+copy that is closing is waited for, and one that hasn't answered or closed
+after 10 seconds is taken to be frozen: the new one then starts.
 
 **Blu-ray.** `fp-media/src/mvc` rewrites H.264 MVC's second view into
 plain H.264 pictures any decoder takes, their picture order counts spread
@@ -598,7 +619,7 @@ checked again; any other is checked once a day with `If-None-Match` /
 | `~/frameplayerx` | The app: binary, launcher, `lib/` (FFmpeg with dav1d, libass, FriBidi), artwork, `VERSION` |
 | `~/frameplayerx.old` | The previous version, kept for rollback |
 | `~/.config/frameplayerx` | `settings.json`, `sources.json` (passwords, readable only by the user) and the optional `env` file |
-| `~/.local/share/frameplayerx` | The database, `frameplayerx.log` (and `.log.old`), and `Interactive/`, searched for scripts not next to their video |
+| `~/.local/share/frameplayerx` | The database, `running.lock`, `frameplayerx.log` (and `.log.old`), and `Interactive/`, searched for scripts not next to their video |
 | `~/.cache/frameplayerx` | `thumbnails/` (made thumbnails and the frames where videos were left off), `images/` (server pictures), and `feeds/`: each scene feed's last listing, shown at once the next time it's opened (readable only by the user: its URLs can carry the server's API key) |
 
 ## Running without a headset

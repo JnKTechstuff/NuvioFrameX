@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "Starting an older copy of FramePlayerX by mistake no longer loses anything: every version from this one on shares your watch history, sources, settings and downloads.",
+  "de": "Wenn Sie versehentlich eine ältere Kopie von FramePlayerX starten, geht nichts mehr verloren: Ab dieser Version nutzen alle Versionen denselben Verlauf, dieselben Quellen, Einstellungen und Downloads.",
+  "es": "Iniciar por error una copia más antigua de FramePlayerX ya no hace perder nada: a partir de esta versión, todas comparten tu historial, tus fuentes, tus ajustes y tus descargas.",
+  "fr": "Lancer par erreur une copie plus ancienne de FramePlayerX ne fait plus rien perdre : à partir de cette version, toutes partagent votre historique, vos sources, vos réglages et vos téléchargements.",
+  "pl": "Przypadkowe uruchomienie starszej kopii FramePlayerX nie powoduje już utraty danych: począwszy od tej wersji wszystkie korzystają z tej samej historii oglądania, źródeł, ustawień i pobranych filmów.",
+  "ja": "古い FramePlayerX を間違って起動しても、何も失われなくなりました。このバージョン以降は、視聴履歴、ソース、設定、ダウンロードをすべてのバージョンで共有します。",
+  "zh-CN": "误启动旧版 FramePlayerX 不会再丢失任何内容：从此版本起，所有版本共用您的观看记录、来源、设置和下载内容。",
+  "zh-TW": "不小心啟動舊版 FramePlayerX 時，不會再遺失任何內容：從這個版本開始，所有版本共用您的觀看記錄、來源、設定和下載項目。"
+}

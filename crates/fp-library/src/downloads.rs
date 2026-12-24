@@ -10,7 +10,7 @@ use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::library::{affected, hidden_sql};
-use crate::record::now;
+use crate::record::{json_col, now};
 use crate::{Library, MediaId, MediaRecord, Result};
 
 const COLUMNS: &str = "d.media_id, d.folder, d.file, d.size, d.received, d.state, d.error,
@@ -126,12 +126,6 @@ pub struct DownloadCount {
     /// Not finished yet.
     pub unfinished: usize,
     pub bytes: u64,
-}
-
-fn json_col<T: serde::de::DeserializeOwned>(row: &Row<'_>, i: usize) -> rusqlite::Result<T> {
-    let s: String = row.get(i)?;
-    serde_json::from_str(&s)
-        .map_err(|e| rusqlite::Error::FromSqlConversionFailure(i, Type::Text, Box::new(e)))
 }
 
 fn download_from_row(row: &Row<'_>) -> rusqlite::Result<Download> {
@@ -437,13 +431,10 @@ impl Library {
         })
     }
 
-    /// Every download's folder, for clearing away folders nothing owns.
+    /// Every download's folder, those of an earlier version's library too,
+    /// for clearing away folders nothing owns.
     pub fn download_folders(&self) -> Result<HashSet<String>> {
-        self.with(|c| {
-            let mut stmt = c.prepare_cached("SELECT folder FROM downloads")?;
-            let rows = stmt.query_map([], |r| r.get(0))?;
-            Ok(rows.collect::<rusqlite::Result<_>>()?)
-        })
+        self.in_use("SELECT folder FROM downloads")
     }
 }
 
