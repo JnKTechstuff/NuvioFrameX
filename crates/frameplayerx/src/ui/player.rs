@@ -2302,6 +2302,10 @@ fn adjust_footer(ui: &mut egui::Ui, pb: &crate::playback::Playback, actions: &mu
     });
 }
 
+/// The furthest Edge trim goes, in the video's pixels: past what a line of
+/// background round a person takes, fingers and hair go.
+const KEY_TRIM_MAX: f32 = 10.0;
+
 /// Chroma key colours offered as one tap.
 fn key_colors() -> [(&'static str, [f32; 3]); 3] {
     [
@@ -2372,7 +2376,14 @@ fn chroma_tab(
         shown.key_color = c;
     }
     let colour = shown.key_color;
-    if chroma_controls(ui, &mut shown, passthrough_available, found.is_some()) {
+    let masked = format.alpha_pack_scale().is_some();
+    if chroma_controls(
+        ui,
+        &mut shown,
+        passthrough_available,
+        found.is_some(),
+        masked,
+    ) {
         s.set_key(&shown);
         s.key_own = Some(true);
         actions.push(Action::SaveKey);
@@ -2384,12 +2395,14 @@ fn chroma_tab(
 
 /// "Remove the background" and its colour and fine-tune controls, for one
 /// video or the global default; `found` when its colour is the one found
-/// in the video. True when anything changed.
+/// in the video, `masked` when a video's own mask may be cutting it out, which
+/// Edge trim is for too. True when anything changed.
 pub(super) fn chroma_controls(
     ui: &mut egui::Ui,
     s: &mut ViewSettings,
     passthrough_available: bool,
     found: bool,
+    masked: bool,
 ) -> bool {
     let before = s.key();
     let d = ViewSettings::default();
@@ -2413,34 +2426,47 @@ pub(super) fn chroma_controls(
             d.key_color,
             found.then_some(tr!("adjust-chroma-found")),
         );
+    }
+    if s.chroma_key || masked {
         premium::label(ui, tr!("adjust-fine-tune"));
         widgets::rows(ui, |r| {
+            if s.chroma_key {
+                r.slider(
+                    tr!("adjust-similarity"),
+                    Some(tr!("adjust-similarity-desc")),
+                    &mut s.key_similarity,
+                    0.0..=1.0,
+                    d.key_similarity,
+                    "",
+                    2,
+                );
+                r.slider(
+                    tr!("adjust-edge-softness"),
+                    None,
+                    &mut s.key_smoothness,
+                    0.0..=0.5,
+                    d.key_smoothness,
+                    "",
+                    2,
+                );
+                r.slider(
+                    tr!("adjust-spill"),
+                    Some(tr!("adjust-spill-desc")),
+                    &mut s.key_spill,
+                    0.0..=1.0,
+                    d.key_spill,
+                    "",
+                    2,
+                );
+            }
             r.slider(
-                tr!("adjust-similarity"),
-                Some(tr!("adjust-similarity-desc")),
-                &mut s.key_similarity,
-                0.0..=1.0,
-                d.key_similarity,
-                "",
-                2,
-            );
-            r.slider(
-                tr!("adjust-edge-softness"),
-                None,
-                &mut s.key_smoothness,
-                0.0..=0.5,
-                d.key_smoothness,
-                "",
-                2,
-            );
-            r.slider(
-                tr!("adjust-spill"),
-                Some(tr!("adjust-spill-desc")),
-                &mut s.key_spill,
-                0.0..=1.0,
-                d.key_spill,
-                "",
-                2,
+                tr!("adjust-edge-trim"),
+                Some(tr!("adjust-edge-trim-desc")),
+                &mut s.key_trim,
+                0.0..=KEY_TRIM_MAX,
+                d.key_trim,
+                " px",
+                1,
             );
         });
     }

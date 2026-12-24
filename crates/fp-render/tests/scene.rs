@@ -211,6 +211,95 @@ fn alpha_packed_mask_cuts_out_each_eye() {
 }
 
 #[test]
+fn edge_trim_pulls_in_what_a_key_or_a_mask_keeps() {
+    let Some((mut r, mut e)) = setup() else {
+        return;
+    };
+    // How much of the middle row the right half of the picture, kept, fills.
+    let kept = |img: &[u8]| {
+        assert!(alpha(img, 3 * SIZE / 4, SIZE / 2) > 245, "past the edge");
+        assert_eq!(alpha(img, SIZE / 4, SIZE / 2), 0, "still cut out");
+        (0..SIZE).filter(|x| alpha(img, *x, SIZE / 2) > 245).count()
+    };
+
+    let green = |u: f32, _: f32| {
+        if u < 0.5 {
+            [20, 220, 40]
+        } else {
+            [230, 20, 20]
+        }
+    };
+    let screen = frame(512, 256, green);
+    let keyed = ViewSettings {
+        chroma_key: true,
+        key_color: [0.0, 1.0, 0.0],
+        ..ViewSettings::default()
+    };
+    let mut p = params(Projection::EQUIRECT_180, StereoLayout::Mono, keyed);
+    p.background = [0.0; 4];
+    let [before, _] = render(&mut r, &mut e, Some(&screen), &p, &[]);
+    p.settings.key_trim = 10.0;
+    let [after, _] = render(&mut r, &mut e, Some(&screen), &p, &[]);
+    // 10 of its 512 pixels are 3.5 degrees, about 4 of the eye's.
+    let trimmed = kept(&before) - kept(&after);
+    assert!((3..=5).contains(&trimmed), "key: {trimmed}");
+
+    // As in `alpha_packed_mask_cuts_out_each_eye`.
+    let packed = frame(512, 256, |u, v| {
+        let on = (u > 0.5 && u <= 0.6) || u <= 0.1;
+        match (v < 0.15 || v > 0.85, on) {
+            (true, true) => [255, 0, 0],
+            (true, false) => [0, 0, 0],
+            (false, _) => [20, 20, 230],
+        }
+    });
+    let mut p = params(
+        Projection::fisheye(180.0),
+        StereoLayout::SideBySide,
+        ViewSettings::default(),
+    );
+    p.format.alpha_packed = true;
+    p.background = [0.0; 4];
+    let before = render(&mut r, &mut e, Some(&packed), &p, &[]);
+    p.settings.key_trim = 10.0;
+    let after = render(&mut r, &mut e, Some(&packed), &p, &[]);
+    for eye in 0..2 {
+        // Of the 256 across each eye's 180 degrees: 7 degrees.
+        let trimmed = kept(&before[eye]) - kept(&after[eye]);
+        assert!((6..=10).contains(&trimmed), "mask, eye {eye}: {trimmed}");
+    }
+}
+
+#[test]
+fn edge_trim_leaves_the_pictures_own_edge() {
+    let Some((mut r, mut e)) = setup() else {
+        return;
+    };
+    // The left eye's picture is all kept, and beside it in the frame, the
+    // right eye's is all green screen.
+    let f = frame(512, 256, |u, _| {
+        if u < 0.5 {
+            [230, 20, 20]
+        } else {
+            [20, 220, 40]
+        }
+    });
+    let keyed = ViewSettings {
+        chroma_key: true,
+        key_color: [0.0, 1.0, 0.0],
+        ..ViewSettings::default()
+    };
+    let mut p = params(Projection::Flat, StereoLayout::SideBySide, keyed);
+    p.background = [0.0; 4];
+    let [before, _] = render(&mut r, &mut e, Some(&f), &p, &[]);
+    assert!(alpha(&before, SIZE / 2, SIZE / 2) > 245);
+    p.settings.key_trim = 10.0;
+    let [after, right] = render(&mut r, &mut e, Some(&f), &p, &[]);
+    assert!(before == after);
+    assert!((0..SIZE * SIZE).all(|i| right[(i * 4 + 3) as usize] == 0));
+}
+
+#[test]
 fn a_masks_second_layer_shows_until_it_is_hidden() {
     let Some((mut r, mut e)) = setup() else {
         return;

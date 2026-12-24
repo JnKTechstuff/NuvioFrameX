@@ -599,6 +599,9 @@ adjust-similarity-desc = How close to the colour a pixel can be and still disapp
 adjust-edge-softness = Edge softness
 adjust-spill = Spill removal
 adjust-spill-desc = Takes the background's tint off hair and edges.
+adjust-edge-trim = Edge trim
+# Cut-out: the person left when the background is made see-through.
+adjust-edge-trim-desc = Pulls the edge of the cut-out inwards, to take off a thin line of background.
 adjust-no-chapters = No chapters or bookmarks. Bookmark, on the control bar, marks where you are.
 # Part of the video repeats, between a start and an end the viewer marks.
 adjust-loop-part = Loop a part

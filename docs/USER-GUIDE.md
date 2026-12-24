@@ -1903,6 +1903,11 @@ in the second so that it can be hidden. Both show; turn off **Show the
 mask's second layer** in the Passthrough tab to hide that part, which is
 remembered for the video. On other videos the switch changes nothing.
 
+If a thin line of the old background stays round the people, **Edge trim**
+in the Passthrough tab pulls the edge of what is kept inwards, by up to 10 of
+the video's pixels. Use as little as takes the line off: more thins fingers
+and hair.
+
 ### Green and blue screens (chroma key)
 
 Videos filmed against a green or blue screen can show your room instead of
@@ -1919,8 +1924,10 @@ Passthrough** is used.
 To use another colour, pick green screen, blue screen or magenta, or set one
 with the red/green/blue sliders; that replaces the found one.
 **Similarity** sets how close a colour must be to disappear, **Edge softness**
-feathers the cut, and **Spill removal** takes the screen's tint off hair and
-edges. A keyed video turns passthrough on by itself, whatever its format.
+feathers the cut, **Spill removal** takes the screen's tint off hair and
+edges, and **Edge trim** pulls the cut inwards, to take off a thin green line
+that is left. A keyed video turns passthrough on by itself, whatever its
+format.
 
 **Settings › Passthrough** sets this for every video. To change one video,
 open the adjust panel's **Passthrough** tab while it plays: changing anything

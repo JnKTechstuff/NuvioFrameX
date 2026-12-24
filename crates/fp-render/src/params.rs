@@ -83,6 +83,9 @@ pub(crate) struct SceneParams {
     /// Exposure, Warmth and Tint ([`light`]): what they multiply linear red,
     /// green and blue by, and w the largest of the three.
     pub light: Vec4,
+    /// Edge trim: x, y how far in the edge of what the key and the mask keep
+    /// is pulled, and z, w a pixel's size, all shares of each eye's picture.
+    pub trim: Vec4,
 }
 
 /// Sets `p` up for a Q10C picture of `height` rows sampled where it lies
@@ -594,6 +597,7 @@ pub(crate) fn build(
     };
     let turns = video.rotation / 90 % 4;
     let (ew, eh) = eye_size(video.format.stereo, tex, video.pixel_aspect, video.rotation);
+    let pixel = Vec2::new(ew, eh).max(Vec2::ONE).recip();
     let crop = if kind == 0 {
         Vec2::from(crop).clamp(Vec2::ZERO, Vec2::splat(0.25))
     } else {
@@ -721,6 +725,13 @@ pub(crate) fn build(
         fovea: Vec4::ZERO,
         fovea_zones: Vec4::ZERO,
         light: light(s),
+        trim: if s.chroma_key || video.format.alpha_pack_scale().is_some() {
+            (pixel * s.key_trim.max(0.0))
+                .extend(pixel.x)
+                .extend(pixel.y)
+        } else {
+            Vec4::ZERO
+        },
     };
     p.hdr = hdr_levels(&p, crate::hdr::DEFAULT_PEAK);
     p
