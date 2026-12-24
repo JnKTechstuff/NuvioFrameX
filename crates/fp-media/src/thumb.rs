@@ -276,6 +276,93 @@ impl Grabber {
     }
 }
 
+/// A short clip decoded in software picture by picture, without its sound.
+pub struct Clip {
+    input: Input,
+    index: usize,
+    shape: (u32, f64),
+    size: (u32, u32),
+    dec: Decoder,
+    frame: Frame,
+    /// Everything was sent to the decoder.
+    sent: bool,
+    /// When the picture decoded last shows.
+    shows: f64,
+}
+
+impl Clip {
+    /// Opens a clip. Setting `interrupt` makes reads in progress fail.
+    pub fn open(src: Arc<dyn ByteSource>, name: &str, interrupt: Arc<AtomicBool>) -> Result<Clip> {
+        let mut input = Input::open(src, name, interrupt)?;
+        let index = input
+            .best_stream(ff::AVMEDIA_TYPE_VIDEO)
+            .ok_or(Error::NoStream("video"))?;
+        input.play_video(index);
+        // SAFETY: the stream belongs to the open input.
+        let par = unsafe { &*(*input.streams()[index]).codecpar };
+        let size = (par.width.max(0) as u32, par.height.max(0) as u32);
+        let shape = crate::info::picture_shape(&input, index);
+        let dec = Decoder::open(&input, index, HwDecode::Off)?;
+        Ok(Clip {
+            input,
+            index,
+            shape,
+            size,
+            dec,
+            frame: Frame::new(),
+            sent: false,
+            shows: 0.0,
+        })
+    }
+
+    /// Width and height of its frames, in pixels.
+    pub fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    /// Decodes the next picture and tells when it shows, in seconds; `None`
+    /// at the end.
+    pub fn advance(&mut self) -> Result<Option<f64>> {
+        let mut pkt = Packet::new();
+        loop {
+            match self.dec.receive(&mut self.frame)? {
+                Some(true) => {
+                    let after = self.dec.frame_duration(&self.frame).max(0.02);
+                    let at = self.dec.frame_time(&self.frame);
+                    self.shows = at.unwrap_or(self.shows + after);
+                    return Ok(Some(self.shows));
+                }
+                Some(false) => return Ok(None),
+                None if self.sent => return Ok(None),
+                None => {}
+            }
+            if !self.input.read(pkt.as_ptr())? {
+                self.dec.send(std::ptr::null())?;
+                self.sent = true;
+            } else {
+                if pkt.stream_index() == self.index {
+                    self.dec.send(pkt.as_ptr())?;
+                }
+                pkt.unref();
+            }
+        }
+    }
+
+    /// The picture decoded last, scaled as [`Grabber::grab`] scales one.
+    pub fn picture(&self, max_w: u32, max_h: u32, crop: Crop) -> Result<Rgba> {
+        scale(&self.frame, max_w, max_h, crop, self.shape)
+    }
+
+    /// Goes back to the first picture.
+    pub fn restart(&mut self) -> Result<()> {
+        self.input.seek(0.0)?;
+        self.dec.flush();
+        self.sent = false;
+        self.shows = 0.0;
+        Ok(())
+    }
+}
+
 /// Crops and scales `frame` as shown: unsqueezed and turned upright by
 /// `(rotation, pixel_aspect)`, the eye's pixel aspect as the player has it
 /// ([`StereoLayout::eye_pixel_aspect`]). A Dolby Vision IPT-PQ-c2 picture
@@ -500,6 +587,30 @@ mod tests {
         assert_eq!(picture, second);
         assert!(shows.is_some_and(|s| (0.9..1.1).contains(&s)), "{shows:?}");
         assert_eq!(at(0.0).0, first, "back to the start");
+    }
+
+    #[test]
+    fn a_clip_plays_through_and_starts_over() {
+        for name in ["h264_bframes.mp4", "vp9.webm"] {
+            let mut clip = Clip::open(src(name), name, no_interrupt()).unwrap();
+            let mut play = || {
+                let mut shown = Vec::new();
+                while let Some(at) = clip.advance().unwrap() {
+                    shown.push((at, clip.picture(64, 64, Crop::Full).unwrap()));
+                }
+                assert!(
+                    clip.advance().unwrap().is_none(),
+                    "{name}: still at its end"
+                );
+                clip.restart().unwrap();
+                shown
+            };
+            let first = play();
+            assert!(first.len() > 5, "{name}: {} pictures", first.len());
+            assert!(first[0].0.abs() < 0.05, "{name}: from {}", first[0].0);
+            assert!(first.is_sorted_by(|a, b| a.0 < b.0), "{name}: in order");
+            assert!(first == play(), "{name}: the same again");
+        }
     }
 
     #[test]

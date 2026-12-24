@@ -71,7 +71,9 @@ pub use config::{
 };
 pub use dlna::{DlnaDevice, DlnaSource, SsdpResponse, discover};
 pub use error::{Error, Result};
-pub use feed::{FeedLibrary, FeedScene, FeedSource, MediaSource, SceneFeed, SceneInfo};
+pub use feed::{
+    FeedLibrary, FeedScene, FeedSource, MediaSource, PreviewClip, SceneFeed, SceneInfo,
+};
 pub use http::{HttpClient, HttpFile, HttpOptions};
 pub use httpdir::HttpDirSource;
 pub use local::LocalSource;

@@ -1104,6 +1104,7 @@ impl App {
         let Some(src) = self.services.opener.source(&source) else {
             return;
         };
+        self.thumbs.clips.forget();
         let tx = self.jobs.sender();
         self.jobs.spawn("feed", move || {
             let path = fp_sources::FeedLibrary::cache_path(&source);

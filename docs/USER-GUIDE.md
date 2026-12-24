@@ -543,7 +543,14 @@ heights it [transcodes](#server-transcoding) to.
   one. A HereSphere API that hands out sign-in tokens gets the login once,
   as HereSphere sends it, and the token from then on.
 - **Browsing:** the server's scene groups, searched, sorted and filtered
-  (below).
+  (below). When the server has a short clip of a scene, it plays on the
+  scene's card, without sound, once you point at it for a moment.
+- **How a video is shown:** a HereSphere API can say that a video's eyes are
+  the other way round, that it has [its own mask](#videos-with-their-own-mask-_alpha),
+  or that it was filmed against a green or blue screen, and the video starts
+  that way. What you save for a video goes before it. It can also say how far
+  apart the camera's lenses were, which [Comfort focus](#comfort-focus) uses
+  to get distances and sizes right.
 - **Watch state:** a HereSphere API that asks for playback events gets the
   ones HereSphere itself sends (open, play, pause and close, with the
   position), from which the server counts plays and keeps resume points;
@@ -1141,7 +1148,9 @@ where the headset doesn't track them, it follows gently, over about a
 second for something nearer and half a second for something farther.
 Something that passes in front of what you look at leaves the picture as
 it is, unless it stays for about a second or your eyes go to it.
-It assumes the camera's lenses were 63 mm apart, the average eye spacing.
+It takes the camera's lenses to have been 63 mm apart, the average eye
+spacing, unless a [HereSphere API](#deovr-feeds-and-heresphere-apis) says how
+far apart they really were.
 Settings › Picture › **VR** turns it on for every video; turning it
 on or off for one video keeps that video's choice, and the button beside
 it goes back to the setting.
@@ -1930,10 +1939,10 @@ Many passthrough videos carry a see-through mask inside the
 picture, and their names end in `_alpha` (for example
 `Scene_4096p_FISHEYE190_alpha.mp4`). FramePlayerX reads the mask by itself:
 only the people stay and the room shows around them, with nothing to set.
-For a file whose name doesn't say so (renamed, or named by a server), press
-**Room** on the control bar, or turn on **Use the video's mask** in the
-Passthrough tab; either is remembered for that file. Only side-by-side
-videos can carry a mask.
+A HereSphere API can say it of a file whose name doesn't. For any other
+(renamed, or named by a server), press **Room** on the control bar, or turn on
+**Use the video's mask** in the Passthrough tab; either is remembered for that
+file. Only side-by-side videos can carry a mask.
 
 A few newer videos have a mask in two layers, a part of the body kept apart
 in the second so that it can be hidden. Both show; turn off **Show the
@@ -1964,7 +1973,8 @@ with the red/green/blue sliders; that replaces the found one.
 feathers the cut, **Spill removal** takes the screen's tint off hair and
 edges, and **Edge trim** pulls the cut inwards, to take off a thin green line
 that is left. A keyed video turns passthrough on by itself, whatever its
-format.
+format. A video a HereSphere API says was filmed for it starts keyed, with the
+server's colour when it gives one.
 
 **Settings › Passthrough** sets this for every video. To change one video,
 open the adjust panel's **Passthrough** tab while it plays: changing anything

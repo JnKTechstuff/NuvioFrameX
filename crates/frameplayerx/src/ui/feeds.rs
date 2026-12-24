@@ -13,6 +13,7 @@ use super::page::{self, Card};
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
 use super::{Action, FormatFilter, View, fmt_date, fmt_time, icons};
+use crate::card_clip::SceneRef;
 use crate::playback::OpenRequest;
 use crate::shuffle::{key as shuffle_key, new_seed};
 use egui::{RichText, Sense, Vec2};
@@ -1080,6 +1081,8 @@ fn scene_grid(
     top: bool,
 ) -> Picked {
     let haptics = v.settings.haptics_enabled;
+    // A video open or opening has the network and the GPU to itself.
+    let clips = v.playback.is_none() && v.state.opening.is_none();
     let mut picked = Picked::default();
     page::scroll_from(ui, ("feed", source), top, |ui| {
         if list.is_empty() && !f.loading && f.error.is_none() {
@@ -1104,6 +1107,10 @@ fn scene_grid(
                 v.thumbs,
                 &Card {
                     thumb: s.thumbnail_url.as_deref(),
+                    clip: clips.then_some(SceneRef {
+                        source,
+                        url: &s.url,
+                    }),
                     placeholder: icons::VIRTUAL_REALITY,
                     title: &title,
                     facts: &facts,

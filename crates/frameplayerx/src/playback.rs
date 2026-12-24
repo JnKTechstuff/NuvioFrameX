@@ -8,7 +8,7 @@ use crate::settings::Settings;
 use crate::subtitles::{self, Pick};
 use crate::watch::{Reports, Watch};
 use fp_core::format::{self, ContainerHints, DetectedFormat, Evidence, VideoFormat};
-use fp_core::source::{Entry, EntryKind, SubtitleFile};
+use fp_core::source::{Entry, EntryKind, ServerView, SubtitleFile};
 use fp_core::sync::lock;
 use fp_core::view::{BackgroundEnvironment, Keyframes, ViewSettings};
 use fp_core::{PlaybackStatus, playback::now_ms};
@@ -145,10 +145,13 @@ pub struct Playback {
     /// identifies. None once it has, and for another video track than the
     /// file's own, as the library keeps only that one's format.
     format_search: Option<SecondReader<DetectedFormat>>,
-    /// No colour is picked for this video's chroma key, so it starts with
-    /// the one found in it: none had its own key when opened, and none was
-    /// picked since.
+    /// No colour is known for this video's chroma key, so it starts with the
+    /// one found in it: neither it nor its server had one when opened, and
+    /// none was picked since.
     colour_open: bool,
+    /// How far apart the lenses that filmed it were, metres, if its server
+    /// says.
+    pub lens_spacing: Option<f32>,
     pub heatmap: Option<Heatmap>,
     pub markers: Vec<Marker>,
     pub(crate) trickplay: Option<crate::trickplay::Preview>,
@@ -417,6 +420,21 @@ fn kept_with_video(mut s: ViewSettings, format: VideoFormat) -> ViewSettings {
         s.pitch = 0.0;
     }
     s
+}
+
+/// The adjustments a video with none saved starts with: `view`, and the
+/// chroma key its server asks for (`told`), unless it has its own mask.
+/// True when the key's colour is still to be found in the picture.
+fn starting_view(mut view: ViewSettings, told: &ServerView) -> (ViewSettings, bool) {
+    if !told.chroma_key || told.masked {
+        return (view, false);
+    }
+    view.chroma_key = true;
+    view.key_own = Some(true);
+    if let Some(c) = told.key_color {
+        view.key_color = fp_render::backdrop::pure(c);
+    }
+    (view, told.key_color.is_none())
 }
 
 /// Opens media; blocking (network probing), so run it on a job thread. A
@@ -994,10 +1012,12 @@ fn open_request(
         _ => None,
     };
 
-    let settings_v = record
+    let told = entry.as_ref().map(|e| e.view).unwrap_or_default();
+    let (settings_v, find_colour) = record
         .as_ref()
         .and_then(|r| r.view_settings)
-        .unwrap_or_else(|| settings.new_video_view());
+        .map(|saved| (saved, false))
+        .unwrap_or_else(|| starting_view(settings.new_video_view(), &told));
     let keyframes = record
         .as_ref()
         .map(|r| r.keyframes.clone())
@@ -1074,7 +1094,8 @@ fn open_request(
         key_saved_at: Instant::now(),
         backdrop,
         format_search,
-        colour_open: !settings_v.own_key(),
+        colour_open: find_colour || !settings_v.own_key(),
+        lens_spacing: told.lens_spacing,
         keyframes,
         settings_dirty: false,
         heatmap,
@@ -1297,9 +1318,12 @@ fn detect_format(
         .unwrap_or((0, 0));
     let user = record.and_then(|r| r.user_format);
     let declared = declared_format(entry, record);
-    let hints = if info.hints.projection.is_some() || info.hints.stereo.is_some() {
+    let told = entry.map(|e| e.view).unwrap_or_default();
+    let mut masked = told.masked;
+    let mut hints = if info.hints.projection.is_some() || info.hints.stereo.is_some() {
         declared.map_or(info.hints, |f| info.hints.with_projection_of(&f))
     } else if let Some(f) = declared {
+        masked |= f.alpha_packed;
         ContainerHints {
             projection: Some(f.projection),
             stereo: Some(f.stereo),
@@ -1308,6 +1332,8 @@ fn detect_format(
     } else {
         info.hints
     };
+    // The server was told of eyes the file has the wrong way round.
+    hints.eyes_swapped |= told.eyes_swapped && hints.stereo.is_some_and(|s| s.is_stereo());
     let seen = record
         .map(|r| r.detected)
         .filter(|d| d.evidence == Evidence::Picture && !other_video);
@@ -1318,6 +1344,7 @@ fn detect_format(
         if d.evidence == Evidence::Default {
             d.format = settings.default_format;
         }
+        d.format.alpha_packed |= masked && d.evidence != Evidence::User;
         d
     };
     let resolved = unidentified(format::resolve(user, hints, name, w, h));
@@ -3948,6 +3975,85 @@ mod tests {
             .unwrap();
         let r = lib.get_by_location(local).unwrap();
         assert_eq!(declared_format(None, r.as_ref()), None);
+    }
+
+    #[test]
+    fn a_servers_word_on_the_eyes_and_the_mask_counts() {
+        use fp_core::format::{Projection, StereoLayout};
+        let vr180 = VideoFormat::new(Projection::EQUIRECT_180, StereoLayout::SideBySide);
+        let mut e = Entry::new("Scene", "http://vr:9999/heresphere/7", EntryKind::Video);
+        e.format = Some(VideoFormat {
+            eyes_swapped: true,
+            alpha_packed: true,
+            ..vr180
+        });
+        e.view = ServerView {
+            eyes_swapped: true,
+            masked: true,
+            ..ServerView::default()
+        };
+        let settings = Settings::default();
+        let detect = |hints, entry: &Entry, record| {
+            let info = fp_media::MediaInfo {
+                name: "7".into(),
+                container: "mp4".into(),
+                duration: 60.0,
+                streams: Vec::new(),
+                chapters: Vec::new(),
+                hints,
+                video: None,
+                audio: None,
+                title: None,
+            };
+            detect_format("7", &info, Some(entry), record, false, &settings).0
+        };
+        let file = ContainerHints {
+            projection: Some(Projection::EQUIRECT_180),
+            stereo: Some(StereoLayout::SideBySide),
+            eyes_swapped: false,
+        };
+        // Whether or not the file says how it is packed.
+        for hints in [ContainerHints::default(), file] {
+            let f = detect(hints, &e, None).format;
+            assert_eq!(f.projection, vr180.projection);
+            assert!(f.eyes_swapped && f.alpha_packed, "{hints:?}");
+        }
+        // Without it, as the file has it: a format read from a name doesn't
+        // turn a file's eyes round.
+        e.view = ServerView::default();
+        let f = detect(file, &e, None).format;
+        assert!(!f.eyes_swapped && !f.alpha_packed);
+    }
+
+    #[test]
+    fn a_servers_chroma_key_starts_a_video_nothing_is_saved_for() {
+        let view = Settings::default().new_video_view();
+        let key = ServerView {
+            chroma_key: true,
+            key_color: Some([0.24, 0.69, 0.25]),
+            ..ServerView::default()
+        };
+        let (s, find) = starting_view(view, &key);
+        assert!(s.chroma_key && s.own_key() && !find);
+        // At full strength, as a colour found in the picture is.
+        assert_eq!(s.key_color[..2], [0.0, 1.0]);
+        assert_eq!(s.key_similarity, view.key_similarity);
+        // No colour to go by: it is found in the picture.
+        let (s, find) = starting_view(
+            view,
+            &ServerView {
+                key_color: None,
+                ..key
+            },
+        );
+        assert!(s.chroma_key && find);
+        // Its own mask does the cutting out.
+        let masked = ServerView {
+            masked: true,
+            ..key
+        };
+        assert_eq!(starting_view(view, &masked), (view, false));
+        assert_eq!(starting_view(view, &ServerView::default()), (view, false));
     }
 
     #[test]

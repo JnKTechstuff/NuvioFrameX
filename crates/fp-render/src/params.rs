@@ -190,6 +190,9 @@ pub struct VideoParams {
     /// The aurora round a flat screen (or the menus) in place of the plain
     /// background, on an opaque background only.
     pub aurora: Option<Aurora>,
+    /// How far apart the lenses that filmed it were, metres, for comfort
+    /// focus; `None` when nothing says.
+    pub lens_spacing: Option<f32>,
 }
 
 /// The aurora round a flat screen: a night sky over a dark floor.
@@ -237,6 +240,7 @@ impl Default for VideoParams {
             rotation: 0,
             pixel_aspect: 1.0,
             aurora: None,
+            lens_spacing: None,
         }
     }
 }
@@ -516,9 +520,9 @@ const SPHERE_RADIUS: f32 = 3.0;
 pub(crate) const MAX_COMFORT_CORR_RAD: f32 = 0.048;
 
 /// Comfort focus's view for the eye passes. Each eye's rays start at its
-/// offset from its camera, `eyes` being their offsets from the point between
-/// them and `up` the head's up (room frame), and meet a sphere `distance`
-/// metres round the camera; and the eyes' pictures turn apart by
+/// offset from its camera, the cameras being `lens_spacing` metres apart,
+/// `eyes` the eyes' offsets from the point between them and `up` the head's
+/// up (room frame), and meet a sphere `distance` metres round the camera; and the eyes' pictures turn apart by
 /// `relief_rad` each about the head's up, so close objects ask for less
 /// convergence while the cyclopean scene stays where it is. The part of
 /// each offset along `line` (the line through the eyes as the aim sees it,
@@ -527,6 +531,7 @@ pub(crate) const MAX_COMFORT_CORR_RAD: f32 = 0.048;
 /// a sphere of that radius would, along that line only.
 pub(crate) fn set_comfort_focus(
     p: &mut SceneParams,
+    lens_spacing: f32,
     relief_rad: f32,
     distance: f32,
     eyes: [Vec3; 2],
@@ -540,7 +545,7 @@ pub(crate) fn set_comfort_focus(
     // The left eye's camera is half the lens spacing to the left, the right's
     // to the right; the left eye turns by -relief, the right by +relief.
     for (e, side) in [-1.0f32, 1.0].into_iter().enumerate() {
-        let camera = Vec3::X * (side * 0.5 * crate::focus::LENS_SPACING);
+        let camera = Vec3::X * (side * 0.5 * lens_spacing);
         let off = p.correction.transform_vector3(eyes[e]) - camera;
         let stretch = if side_distance > 0.0 {
             (distance / side_distance).clamp(0.0, 4.0)
@@ -750,6 +755,7 @@ pub(crate) fn chroma(rgb: [f32; 3]) -> Vec2 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::focus::LENS_SPACING;
 
     /// Rows 4, 6.5 and 9 m from a screen 1.2 m above the middle row's eyes,
     /// on a 0.3 m rake.
@@ -1090,6 +1096,43 @@ mod tests {
     }
 
     #[test]
+    fn what_is_looked_at_is_its_real_size_however_far_apart_the_lenses_were() {
+        let video = VideoParams {
+            format: VideoFormat::new(Projection::EQUIRECT_180, StereoLayout::SideBySide),
+            ..Default::default()
+        };
+        let eyes = [Vec3::X * -0.032, Vec3::X * 0.032];
+        for spacing in [0.03, LENS_SPACING, 0.065, 0.1] {
+            for d in [0.5f32, 1.0, 3.0] {
+                // Something straight ahead, as the left camera sees it, the
+                // right one's picture being its mirror image.
+                let at = Vec3::NEG_Z * d;
+                let camera = Vec3::X * (-0.5 * spacing);
+                let filmed = (at - camera).normalize();
+                let kappa = filmed.x.atan2(-filmed.z);
+                let read = 1.0 / crate::focus::nearness(0.0, kappa, spacing);
+                assert!(
+                    (read / d - 1.0).abs() < 1e-3,
+                    "{spacing} m: {d} read {read}"
+                );
+                // The left eye finds it where it was: as far away, and so as
+                // big, as it is.
+                let mut p = build(&video, None, [Mat4::IDENTITY; 2], [0.0; 2]);
+                set_comfort_focus(&mut p, spacing, 0.0, read, eyes, Vec3::Y, (Vec3::X, read));
+                let towards = (at - eyes[0]).normalize();
+                let from = p.eyes[0].truncate();
+                let b = from.dot(towards);
+                let hit = -b + (b * b - from.length_squared() + read * read).sqrt();
+                let drawn = (from + hit * towards).normalize();
+                assert!(
+                    drawn.angle_between(filmed) < 2e-3 * (spacing / d),
+                    "{spacing} m, {d} m: {drawn} for {filmed}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn comfort_focus_adds_symmetric_vergence_relief_without_moving_sphere() {
         let video = VideoParams {
             format: VideoFormat::new(Projection::EQUIRECT_180, StereoLayout::SideBySide),
@@ -1102,14 +1145,30 @@ mod tests {
         let eyes = [Vec3::new(-0.032, 0.0, 0.0), Vec3::new(0.032, 0.0, 0.0)];
 
         // Far objects (0.0 correction) leave the depth untouched.
-        set_comfort_focus(&mut p, 0.0, 3.0, eyes, Vec3::Y, (Vec3::X, 3.0));
+        set_comfort_focus(
+            &mut p,
+            LENS_SPACING,
+            0.0,
+            3.0,
+            eyes,
+            Vec3::Y,
+            (Vec3::X, 3.0),
+        );
         assert_eq!(p.focus.z, 0.0);
         assert_eq!(p.focus.w, 3.0);
 
         // Near objects add symmetric vergence relief beside the depth setting
         // (`proj.w`), which the measurement keeps reading unchanged, and leave
         // `viewer` (height/forward sphere) as it was.
-        set_comfort_focus(&mut p, 0.025, 0.4, eyes, Vec3::Y * 2.0, (Vec3::X, 0.4));
+        set_comfort_focus(
+            &mut p,
+            LENS_SPACING,
+            0.025,
+            0.4,
+            eyes,
+            Vec3::Y * 2.0,
+            (Vec3::X, 0.4),
+        );
         assert!((p.focus.z - 0.050).abs() < 1e-6);
         assert_eq!(p.proj.w, 0.0);
         assert_eq!(p.viewer, viewer_before);
@@ -1121,9 +1180,17 @@ mod tests {
         // rest as it is.
         let tilted = [Vec3::new(-0.030, -0.010, 0.0), Vec3::new(0.030, 0.010, 0.0)];
         let line = (tilted[1] - tilted[0]).normalize();
-        set_comfort_focus(&mut p, 0.0, 0.4, tilted, Vec3::Y, (line, 0.4));
+        set_comfort_focus(&mut p, LENS_SPACING, 0.0, 0.4, tilted, Vec3::Y, (line, 0.4));
         let whole = p.eyes[1].truncate();
-        set_comfort_focus(&mut p, 0.0, 0.4, tilted, Vec3::Y, (line, 0.48));
+        set_comfort_focus(
+            &mut p,
+            LENS_SPACING,
+            0.0,
+            0.4,
+            tilted,
+            Vec3::Y,
+            (line, 0.48),
+        );
         let split = p.eyes[1].truncate();
         assert!((split.dot(line) - whole.dot(line) / 1.2).abs() < 1e-6);
         let off = |v: Vec3| v - v.dot(line) * line;
@@ -1131,7 +1198,15 @@ mod tests {
             off(split).abs_diff_eq(off(whole), 1e-7),
             "{split} vs {whole}"
         );
-        set_comfort_focus(&mut p, 0.025, 0.4, eyes, Vec3::Y * 2.0, (Vec3::X, 0.4));
+        set_comfort_focus(
+            &mut p,
+            LENS_SPACING,
+            0.025,
+            0.4,
+            eyes,
+            Vec3::Y * 2.0,
+            (Vec3::X, 0.4),
+        );
         // Turned apart about the head's up, the right eye's way positive.
         let right = Quat::from_vec4(p.relief[1]) * Vec3::NEG_Z;
         assert!((right.x + 0.025f32.sin()).abs() < 1e-5, "{right}");

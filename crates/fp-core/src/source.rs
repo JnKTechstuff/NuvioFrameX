@@ -198,9 +198,16 @@ pub struct Entry {
     /// A source-provided seek preview sheet. It may be a short-lived signed URL.
     #[serde(skip)]
     pub trickplay_url: Option<String>,
+    /// A short clip of the video for its card. It may be a short-lived signed
+    /// URL as well.
+    #[serde(skip)]
+    pub preview_url: Option<String>,
     /// Format the source declares (DeoVR feeds, DLNA metadata).
     #[serde(default)]
     pub format: Option<crate::format::VideoFormat>,
+    /// How its server says to show it (HereSphere APIs).
+    #[serde(default, skip_serializing_if = "ServerView::is_empty")]
+    pub view: ServerView,
     /// Haptic script locations that belong to this video.
     #[serde(default)]
     pub scripts: Vec<String>,
@@ -243,6 +250,30 @@ pub struct Entry {
     /// new ones.
     #[serde(skip)]
     pub rating: Option<u8>,
+}
+
+/// What a video's server says of showing it that neither its file nor a
+/// [`crate::format::VideoFormat`] read from a name does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ServerView {
+    /// The right eye comes first, whatever the file says.
+    pub eyes_swapped: bool,
+    /// It carries its own see-through mask
+    /// ([`crate::format::VideoFormat::alpha_packed`]).
+    pub masked: bool,
+    /// Its backdrop is to be keyed out.
+    pub chroma_key: bool,
+    /// The backdrop's colour, sRGB 0..1, when the server gives a usable one.
+    pub key_color: Option<[f32; 3]>,
+    /// How far apart the cameras' lenses were, metres.
+    pub lens_spacing: Option<f32>,
+}
+
+impl ServerView {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// A part of a video its server marks, which the player offers to skip.
@@ -326,7 +357,9 @@ impl Entry {
             duration: None,
             thumbnail_url: None,
             trickplay_url: None,
+            preview_url: None,
             format: None,
+            view: ServerView::default(),
             scripts: Vec::new(),
             subtitles: Vec::new(),
             markers: Vec::new(),
