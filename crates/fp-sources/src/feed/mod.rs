@@ -178,6 +178,10 @@ pub trait SceneFeed: Send + Sync {
     /// whose details say it takes that ([`SceneInfo::write_favorite`]).
     fn set_favorite(&self, url: &str, favorite: bool) -> Result<()>;
 
+    /// Gives a scene 1 to 5 stars on the server, or none (0), for scenes
+    /// whose details say it takes that ([`SceneInfo::write_rating`]).
+    fn set_rating(&self, url: &str, rating: u8) -> Result<()>;
+
     /// Plays the scene from the file `version` names
     /// ([`MediaSource::version_id`]) wherever it is opened, until the app
     /// closes; `None` plays the tallest that fits the maximum height.
@@ -741,22 +745,12 @@ impl SceneFeed for FeedSource {
         Ok(info)
     }
 
-    /// HereSphere posts the change to the video's own URL, as it does
-    /// when the favourite is toggled in the player.
     fn set_favorite(&self, url: &str, favorite: bool) -> Result<()> {
-        let resolved = self.resolved_location(url)?;
-        let url = resolved.as_str();
-        if self.protocol != Protocol::HereSphere {
-            return Err(Error::Unsupported(
-                "a DeoVR feed takes no favourites".into(),
-            ));
-        }
-        let mut body = self.heresphere_body(url);
-        body.insert("isFavorite".into(), Value::Bool(favorite));
-        body.insert("needsMediaSource".into(), Value::Bool(false));
-        let bytes = serde_json::to_vec(&Value::Object(body))?;
-        self.heresphere_post(url, &bytes)?;
-        Ok(())
+        self.change(url, "isFavorite", favorite.into())
+    }
+
+    fn set_rating(&self, url: &str, rating: u8) -> Result<()> {
+        self.change(url, "rating", f64::from(rating).into())
     }
 
     fn set_version(&self, url: &str, version: Option<&str>) {
@@ -786,6 +780,22 @@ impl SceneFeed for FeedSource {
 }
 
 impl FeedSource {
+    /// Changes `field` of a scene on the server: HereSphere posts it to the
+    /// video's own URL, as when it is changed in the player.
+    fn change(&self, url: &str, field: &str, value: Value) -> Result<()> {
+        let resolved = self.resolved_location(url)?;
+        let url = resolved.as_str();
+        if self.protocol != Protocol::HereSphere {
+            return Err(Error::Unsupported("a DeoVR feed takes no changes".into()));
+        }
+        let mut body = self.heresphere_body(url);
+        body.insert(field.into(), value);
+        body.insert("needsMediaSource".into(), Value::Bool(false));
+        let bytes = serde_json::to_vec(&Value::Object(body))?;
+        self.heresphere_post(url, &bytes)?;
+        Ok(())
+    }
+
     /// HereSphere asks for a video's files to be deleted with `"deleteFile":
     /// true` posted to its own URL. A server that doesn't let players delete
     /// may still answer as usual, so the video is asked for again: it is

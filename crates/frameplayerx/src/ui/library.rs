@@ -1038,36 +1038,9 @@ fn details_side(ui: &mut egui::Ui, v: &mut View, r: &MediaRecord) {
         super::queue::buttons(ui, v, &request(r));
     });
     ui.add_space(4.0);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 2.0;
-        for n in 1..=5u8 {
-            let on = n <= r.rating;
-            let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
-            let t = ui
-                .ctx()
-                .animate_bool_with_time(resp.id, resp.hovered(), 0.1);
-            let size = 28.0 + t * 3.0;
-            ui.painter().text(
-                rect.center(),
-                Align2::CENTER_CENTER,
-                icons::STAR,
-                if on {
-                    theme::icon_fill(size)
-                } else {
-                    theme::icon(size)
-                },
-                if on {
-                    theme::WARN
-                } else {
-                    theme::TEXT_3.lerp_to_gamma(theme::WARN, t)
-                },
-            );
-            if resp.tip(&format!("{n}/5")).clicked() {
-                v.actions
-                    .push(Action::SetRating(r.id, if r.rating == n { 0 } else { n }));
-            }
-        }
-    });
+    if let Some(stars) = widgets::stars(ui, f32::from(r.rating)) {
+        v.actions.push(Action::SetRating(r.id, stars));
+    }
     if !r.tags.is_empty() {
         ui.label(RichText::new(r.tags.join("  ·  ")).color(theme::TEXT_2));
     }

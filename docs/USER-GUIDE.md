@@ -186,8 +186,9 @@ A source is where videos come from: a folder on the headset, a share or
 server on your network, or a media server. Add one under **Sources › Add
 source**, then open it from Home. Each kind below is described the same
 way: how to add it, what browsing it offers, and where it keeps your watch
-state (resume points, watched marks and favorites; ratings always stay on
-the headset).
+state (resume points, watched marks and favorites; ratings stay on the
+headset, except on a [HereSphere API](#deovr-feeds-and-heresphere-apis) that
+takes them).
 
 | Source | Videos from | Watch state |
 |---|---|---|
@@ -332,10 +333,16 @@ password-protected, a **Key passphrase** row appears: enter the passphrase
 you set when you made the key, not your account password.
 
 The first time it connects, FramePlayerX remembers the server's identity
-key. If the server later answers with a different key, the source stops
-with an error instead of signing in. If you reinstalled the server or gave
-it a new key, remove the source and add it again; otherwise another
-machine may be answering in its place.
+key. If the server later answers with a different key, it doesn't sign in:
+the source's page says so and shows the new key's fingerprint. If you
+reinstalled the server or gave it new keys, press **Trust new key** there,
+and the source works again with its videos' history as it was. If you did
+neither, another machine may be answering in its place. To compare the
+fingerprint, run this on the server; one of its lines should match:
+
+```sh
+for key in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$key"; done
+```
 
 ### WebDAV servers
 
@@ -451,7 +458,8 @@ while you watch.
   played on from the video you open; with **Browse by
   folder** on, a **Folders** library too, with the folders exactly as they are
   on the server's disks; *Continue watching* and recent additions; a search of
-  the server; sorted and shuffled grids with unwatched and in-progress
+  the server, with a *People* row of the actors whose names match (tap one to
+  see what they are in); sorted and shuffled grids with unwatched and in-progress
   filters, and genre, studio, decade and resolution filters. Shows open by
   season and episode, with the show's and the season's extras after the
   episodes, each episode opened on its own followed in
@@ -459,7 +467,7 @@ while you watch.
   [Skip intro and Skip credits](#skipping-intros-recaps-and-credits) where
   Plex marks them; details include artwork, chapters, the versions
   available and the extras (trailers, featurettes, deleted scenes and the
-  like). Plex's server favorites, people and tag browsing aren't offered;
+  like). Plex's server favorites and tag browsing aren't offered;
   playlists, Up next, history and format adjustments work as with any other
   source.
 - **Watch state:** on the server, for the Plex account you linked. It
@@ -537,7 +545,9 @@ heights it [transcodes](#server-transcoding) to.
   ones HereSphere itself sends (open, play, pause and close, with the
   position), from which the server counts plays and keeps resume points;
   ♡ on a scene's page makes it a favourite on a server that takes
-  favourites. A DeoVR feed keeps none, so it stays on the headset.
+  favourites, and the stars you give it, there or in the watch history, are
+  saved on one that takes ratings. A DeoVR feed takes none of this, so it
+  stays on the headset.
 
 The server's scene groups are chips over a grid of scenes. Search the
 chosen group (or *All*) across titles, studios, performers and tags; order
@@ -842,7 +852,8 @@ at its end, and ⏭ plays the next. **Loop** on the Up next page plays the
 first video again after the last, and ⏮ and ⏭ step round the list past
 either end. The repeat key beside Up next on the control bar loops the
 video playing instead: it starts again from the beginning each time it
-ends, before anything in Up next. All three stay on, from video to video
+ends, before anything in Up next (to repeat only part of it, see
+[Chapters and bookmarks](#chapters-and-bookmarks)). All three stay on, from video to video
 and after a restart, until you turn them off.
 
 **Playlists**, a tab beside Watch history, holds your playlists: make one
@@ -1354,8 +1365,11 @@ Steam's browser holds a session after Steam starts, or while a video sits
 paused or hidden in Steam's menus. When ending that browser helper makes room
 for the video, **Free decoder** shows on the control bar: select it to restart
 the helper and reopen the video in hardware from where it was (Steam redraws
-its window). If something else still keeps the decoder busy, restart the
-headset and open the video again.
+its window). **Free decoder automatically** in Settings › General does this
+without a press, at most once in six minutes, as Steam's browser stops
+using the GPU when its helper ends too often; in between, the button shows.
+If something else still keeps the decoder busy, restart the headset and
+open the video again.
 
 "Decoder refused it" means the decoder tried and refused the file;
 frameplayerx.log says why. A video whose pictures the hardware decoder
@@ -1589,7 +1603,10 @@ as you set it from video to video; it's in Settings › Sound and subtitles too.
 its speakers and any headphones connected; two of the same model are numbered.
 **Automatic** plays through the one SteamOS is using. Any other you pick is
 used whenever it's connected, and the sound moves to it at once, even in the
-middle of a video.
+middle of a video. If Bluetooth headphones lag behind the picture, **Audio
+timing** under it moves every video's sound up to half a second earlier or
+later; you hear the change as you drag it. A track's own
+[timing](#subtitles) comes on top.
 
 Take the headset off and the video pauses about a second later, and a server
 it plays from hears so. It stays paused when you put the headset back on, with
@@ -1685,6 +1702,14 @@ grip + X and grip + Y step through them. Your bookmarks also have a button
 to remove them. Pressing Bookmark within a second of one you already have
 adds no other: it says "Already bookmarked here".
 
+To repeat part of a video, open the **Chapters** tab and press **Start
+here** and **End here**, under **Loop a part**, as those moments play: the
+video goes back to the start each time it reaches the end, and a line under
+the seek bar shows the part. With only one of them marked, the part begins
+at the video's beginning or lasts to its end. Press either again to move
+it. Seek past the part to watch on from there, back into it to repeat it
+again, and press ✕ to stop. The part is forgotten when the video closes.
+
 ### Skipping intros, recaps and credits
 
 Where Jellyfin, Emby or Plex marks a video's intro, recap or credits,
@@ -1693,6 +1718,11 @@ end of the control bar while they play, with the controls hidden too;
 pressing it jumps to their end. The server finds them: Jellyfin (10.10 or
 later) with a plugin such as Intro Skipper, Plex with Plex Pass. Only
 Jellyfin marks recaps.
+
+**Skip intros automatically** in Settings › Playback skips an intro as soon
+as the video gets to it, with nothing to press. Go back into it and it
+plays, with **Skip intro** there again. Recaps and credits keep their
+buttons.
 
 In the last credits of an episode followed in
 [Up next](#up-next-and-playlists) by the series' next episode, a card shows
@@ -1711,10 +1741,13 @@ does what it does without the grip. **Reset to defaults** puts this layout
 back. For example, to zoom with the right thumbstick, set the right
 controller's thumbstick **↑↓ Up / down** (or **Grip + ↑↓**) to Zoom, or to
 click with a bumper, set it to **Click**: it then does all the trigger
-does, dragging included, and the trigger still works. The
-trigger, a grip on a panel or flat screen, grip + trigger, the thumbstick
-while you hold something, both grips, menu paging and slider steps are
-fixed.
+does, dragging included, and the trigger still works. The trigger, a grip on
+a panel or flat screen, grip + trigger, the thumbstick while you hold
+something, both grips, menu paging and slider steps are fixed.
+
+Two of the actions have no button to begin with. **Next audio track** plays
+the video's audio tracks in turn and names each. **Add a star** gives the
+video one star more with each press, and none after five.
 
 ### Bluetooth and USB devices
 
@@ -1742,9 +1775,11 @@ To begin with:
 | `P` / `N`, or Media Previous / Next | Previous / next video |
 | `[` / `]`, or `PgUp` / `PgDn` | Previous / next chapter or bookmark |
 | `B` | Bookmark where you are |
+| `G` | Add a star |
 | `↑` / `↓` | Volume up / down |
 | `M` | Mute |
 | `C` | Subtitles on / off |
+| `Shift + C` | Next audio track |
 | `T` | Audio and subtitles panel |
 | `Esc`, `Backspace`, Right click or Mouse back | Back |
 | `Tab` or `Home` | Browse |
@@ -1868,6 +1903,11 @@ in the second so that it can be hidden. Both show; turn off **Show the
 mask's second layer** in the Passthrough tab to hide that part, which is
 remembered for the video. On other videos the switch changes nothing.
 
+If a thin line of the old background stays round the people, **Edge trim**
+in the Passthrough tab pulls the edge of what is kept inwards, by up to 10 of
+the video's pixels. Use as little as takes the line off: more thins fingers
+and hair.
+
 ### Green and blue screens (chroma key)
 
 Videos filmed against a green or blue screen can show your room instead of
@@ -1884,8 +1924,10 @@ Passthrough** is used.
 To use another colour, pick green screen, blue screen or magenta, or set one
 with the red/green/blue sliders; that replaces the found one.
 **Similarity** sets how close a colour must be to disappear, **Edge softness**
-feathers the cut, and **Spill removal** takes the screen's tint off hair and
-edges. A keyed video turns passthrough on by itself, whatever its format.
+feathers the cut, **Spill removal** takes the screen's tint off hair and
+edges, and **Edge trim** pulls the cut inwards, to take off a thin green line
+that is left. A keyed video turns passthrough on by itself, whatever its
+format.
 
 **Settings › Passthrough** sets this for every video. To change one video,
 open the adjust panel's **Passthrough** tab while it plays: changing anything

@@ -2,7 +2,7 @@
 
 use super::theme::Weight;
 use super::widgets::{Kind, ListArea, Tip};
-use super::{Action, View, depth, fmt_time, icons, premium, theme, widgets};
+use super::{Action, PartMark, View, depth, fmt_time, icons, premium, theme, widgets};
 use crate::playback::{MAX_DELAY_MS, Quality, Timing, TrackKind};
 use crate::settings::SCREEN_HEIGHT_MAX;
 use crate::subtitles::Pick;
@@ -713,7 +713,7 @@ pub fn clock_panel(ctx: &egui::Context, v: &mut View) {
         pb.player.duration(),
         position,
         pb.player.speed(),
-        v.settings.loop_video,
+        v.settings.loop_video || pb.repeats_part(),
     ) {
         Some(left) => tr!(
             "player-clock-end",
@@ -1396,6 +1396,15 @@ fn seek_bar(
     for m in &pb.markers {
         let x = to_x((m.time / duration).clamp(0.0, 1.0) as f32);
         painter.circle_filled(egui::pos2(x, track.center().y), 3.0, theme::WARN);
+    }
+    // The part that repeats, under the track.
+    if let Some((start, end)) = pb.part.range(duration) {
+        let x = |t: f64| to_x((t / duration).clamp(0.0, 1.0) as f32);
+        let part = egui::Rect::from_min_max(
+            egui::pos2(x(start), track.bottom() + 4.0),
+            egui::pos2(x(end).max(x(start) + 3.0), track.bottom() + 7.0),
+        );
+        painter.rect_filled(part, egui::CornerRadius::same(1), theme::ACCENT_HOVER);
     }
     let knob = egui::pos2(to_x(frac), track.center().y);
     widgets::knob(painter, knob, 8.0 + t * 4.0);
@@ -2293,6 +2302,10 @@ fn adjust_footer(ui: &mut egui::Ui, pb: &crate::playback::Playback, actions: &mu
     });
 }
 
+/// The furthest Edge trim goes, in the video's pixels: past what a line of
+/// background round a person takes, fingers and hair go.
+const KEY_TRIM_MAX: f32 = 10.0;
+
 /// Chroma key colours offered as one tap.
 fn key_colors() -> [(&'static str, [f32; 3]); 3] {
     [
@@ -2363,7 +2376,14 @@ fn chroma_tab(
         shown.key_color = c;
     }
     let colour = shown.key_color;
-    if chroma_controls(ui, &mut shown, passthrough_available, found.is_some()) {
+    let masked = format.alpha_pack_scale().is_some();
+    if chroma_controls(
+        ui,
+        &mut shown,
+        passthrough_available,
+        found.is_some(),
+        masked,
+    ) {
         s.set_key(&shown);
         s.key_own = Some(true);
         actions.push(Action::SaveKey);
@@ -2375,12 +2395,14 @@ fn chroma_tab(
 
 /// "Remove the background" and its colour and fine-tune controls, for one
 /// video or the global default; `found` when its colour is the one found
-/// in the video. True when anything changed.
+/// in the video, `masked` when a video's own mask may be cutting it out, which
+/// Edge trim is for too. True when anything changed.
 pub(super) fn chroma_controls(
     ui: &mut egui::Ui,
     s: &mut ViewSettings,
     passthrough_available: bool,
     found: bool,
+    masked: bool,
 ) -> bool {
     let before = s.key();
     let d = ViewSettings::default();
@@ -2404,34 +2426,47 @@ pub(super) fn chroma_controls(
             d.key_color,
             found.then_some(tr!("adjust-chroma-found")),
         );
+    }
+    if s.chroma_key || masked {
         premium::label(ui, tr!("adjust-fine-tune"));
         widgets::rows(ui, |r| {
+            if s.chroma_key {
+                r.slider(
+                    tr!("adjust-similarity"),
+                    Some(tr!("adjust-similarity-desc")),
+                    &mut s.key_similarity,
+                    0.0..=1.0,
+                    d.key_similarity,
+                    "",
+                    2,
+                );
+                r.slider(
+                    tr!("adjust-edge-softness"),
+                    None,
+                    &mut s.key_smoothness,
+                    0.0..=0.5,
+                    d.key_smoothness,
+                    "",
+                    2,
+                );
+                r.slider(
+                    tr!("adjust-spill"),
+                    Some(tr!("adjust-spill-desc")),
+                    &mut s.key_spill,
+                    0.0..=1.0,
+                    d.key_spill,
+                    "",
+                    2,
+                );
+            }
             r.slider(
-                tr!("adjust-similarity"),
-                Some(tr!("adjust-similarity-desc")),
-                &mut s.key_similarity,
-                0.0..=1.0,
-                d.key_similarity,
-                "",
-                2,
-            );
-            r.slider(
-                tr!("adjust-edge-softness"),
-                None,
-                &mut s.key_smoothness,
-                0.0..=0.5,
-                d.key_smoothness,
-                "",
-                2,
-            );
-            r.slider(
-                tr!("adjust-spill"),
-                Some(tr!("adjust-spill-desc")),
-                &mut s.key_spill,
-                0.0..=1.0,
-                d.key_spill,
-                "",
-                2,
+                tr!("adjust-edge-trim"),
+                Some(tr!("adjust-edge-trim-desc")),
+                &mut s.key_trim,
+                0.0..=KEY_TRIM_MAX,
+                d.key_trim,
+                " px",
+                1,
             );
         });
     }
@@ -2880,9 +2915,44 @@ fn colour_picker(
     });
 }
 
-/// Chapters tab: the video's chapters and bookmarks to go to, and how
-/// playback is going.
+/// The row that marks a part of the video to repeat.
+fn loop_part_row(r: &mut widgets::Rows, pb: &crate::playback::Playback, actions: &mut Vec<Action>) {
+    let part = pb.part.range(pb.player.duration());
+    let desc = match part {
+        Some((start, end)) => tr!(
+            "adjust-loop-part-range",
+            start = fmt_time(start),
+            end = fmt_time(end)
+        ),
+        None => tr!("adjust-loop-part-desc").to_string(),
+    };
+    r.row(tr!("adjust-loop-part"), Some(&desc), |ui| {
+        // Laid out right to left.
+        for (label, mark) in [
+            (tr!("adjust-loop-part-end"), PartMark::End),
+            (tr!("adjust-loop-part-start"), PartMark::Start),
+        ] {
+            if widgets::button_sized(ui, None, label, Kind::Secondary, 44.0).clicked() {
+                actions.push(Action::LoopPart(mark));
+            }
+        }
+        if part.is_some()
+            && widgets::icon_button(ui, icons::X, 40.0, false)
+                .tip(tr!("adjust-loop-part-stop"))
+                .clicked()
+        {
+            actions.push(Action::LoopPart(PartMark::Clear));
+        }
+    });
+}
+
+/// Chapters tab: a part of the video to repeat, its chapters and bookmarks
+/// to go to, and how playback is going.
 fn chapters_tab(ui: &mut egui::Ui, pb: &crate::playback::Playback, actions: &mut Vec<Action>) {
+    if pb.player.can_seek() {
+        widgets::rows(ui, |r| loop_part_row(r, pb, actions));
+        ui.add_space(6.0);
+    }
     if pb.markers.is_empty() {
         ui.label(RichText::new(tr!("adjust-no-chapters")).color(theme::TEXT_2));
     } else {
@@ -3321,11 +3391,7 @@ fn audio_list(
             }
             let playing = pb.player.audio_stream();
             for s in &choices.audio {
-                let mut title = crate::subtitles::track_name(info, s);
-                if s.ambisonic {
-                    title += tr!("tracks-spatial");
-                }
-                let detail = format!("{} · {} ch", s.codec, s.channels);
+                let (title, detail) = crate::subtitles::audio_label(info, s);
                 let on = playing == Some(s.index);
                 let row = track_row(ui, &title, &detail, on);
                 if on && fresh {

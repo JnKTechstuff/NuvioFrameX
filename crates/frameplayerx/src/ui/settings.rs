@@ -448,6 +448,11 @@ fn general(ui: &mut egui::Ui, v: &mut View) {
             &mut s.hardware_decoding,
         );
         r.switch(
+            tr!("settings-free-decoder"),
+            Some(tr!("settings-free-decoder-desc")),
+            &mut s.free_decoder,
+        );
+        r.switch(
             tr!("settings-perf-overlay"),
             Some(tr!("settings-perf-panel-desc")),
             &mut s.perf_overlay,
@@ -696,6 +701,11 @@ fn playback(ui: &mut egui::Ui, v: &mut View) {
             Some(tr!("settings-seek-previews-live-desc")),
             &mut s.seek_previews,
         );
+        r.switch(
+            tr!("settings-skip-intros"),
+            Some(tr!("settings-skip-intros-desc")),
+            &mut s.skip_intros,
+        );
     });
     heading(ui, tr!("settings-default-format"));
     note(ui, tr!("settings-default-format-desc"));
@@ -861,6 +871,18 @@ fn sound(ui: &mut egui::Ui, v: &mut View) {
         );
         audio_language(r, s, &mut v.state.audio_languages_open);
         audio_device(r, s, v.state, v.actions);
+        let mut delay = s.audio_delay_ms as f32;
+        if r.slider(
+            tr!("settings-audio-timing"),
+            Some(tr!("settings-audio-timing-desc")),
+            &mut delay,
+            -500.0..=500.0,
+            0.0,
+            " ms",
+            0,
+        ) {
+            s.audio_delay_ms = delay.round() as i32;
+        }
     });
     subtitles(ui, s, &mut v.state.languages_open);
     super::subtitle_search::settings(ui, v);
@@ -1076,7 +1098,7 @@ fn passthrough(ui: &mut egui::Ui, v: &mut View) {
     widgets::section_label(ui, tr!("settings-passthrough-videos"));
     ui.label(RichText::new(tr!("settings-passthrough-videos-desc")).color(theme::TEXT_2));
     ui.add_space(6.0);
-    super::player::chroma_controls(ui, &mut s.default_view, available, false);
+    super::player::chroma_controls(ui, &mut s.default_view, available, false, true);
 }
 
 /// The kinds of haptic device, each with the hint its address field shows.

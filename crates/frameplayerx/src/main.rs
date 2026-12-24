@@ -31,6 +31,7 @@ mod jobs;
 mod km_bindings;
 mod libraries;
 mod logger;
+mod loop_part;
 mod mouse;
 mod perf;
 mod pin;

@@ -42,14 +42,11 @@ impl App {
         let audio = info
             .audio_streams()
             .map(|s| {
-                let mut label = crate::subtitles::track_name(info, s);
-                if s.ambisonic {
-                    label += tr!("tracks-spatial");
-                }
+                let (label, detail) = crate::subtitles::audio_label(info, s);
                 RemoteAudio {
                     stream: s.index,
                     label,
-                    detail: format!("{} · {} ch", s.codec, s.channels),
+                    detail,
                     selected: playing == Some(s.index),
                 }
             })

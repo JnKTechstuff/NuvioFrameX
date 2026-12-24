@@ -2,9 +2,33 @@
 
 use super::*;
 use crate::folder_playback::{Incomplete, ScanOptions};
+use std::collections::HashMap;
 use std::sync::atomic::Ordering;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 pub(super) type FolderPlayAllResult = Result<(Vec<OpenRequest>, Incomplete), String>;
+
+/// Stars on their way to a feed's server. Several presses in a row are
+/// several jobs, any of which could get there last: they go one at a time,
+/// each with the stars the scene was given most recently.
+#[derive(Default)]
+pub(super) struct FeedRatings {
+    waiting: Mutex<HashMap<String, u8>>,
+    sending: Mutex<()>,
+}
+
+impl FeedRatings {
+    fn waiting(&self) -> MutexGuard<'_, HashMap<String, u8>> {
+        self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Hands `send` the scene's stars, unless an earlier call took them.
+    fn send<E>(&self, url: &str, send: impl FnOnce(u8) -> Result<(), E>) -> Result<(), E> {
+        let _one_at_a_time = self.sending.lock().unwrap_or_else(PoisonError::into_inner);
+        let rating = self.waiting().remove(url);
+        rating.map_or(Ok(()), send)
+    }
+}
 
 fn request_source(library: &Library, req: &OpenRequest) -> Option<String> {
     fp_sources::location_owner(&req.location)
@@ -124,6 +148,7 @@ impl App {
         b.location = location.clone();
         b.loading = true;
         b.error = None;
+        b.new_key = None;
         let lib = self.services.library.clone();
         self.jobs.spawn("list", move || {
             let result = src.list(location.as_deref()).map(|mut e| {
@@ -162,7 +187,17 @@ impl App {
                 }
                 e
             });
+            let mut new_key = None;
             let result = result.map_err(|e| {
+                if let fp_sources::Error::HostKeyChanged {
+                    key, fingerprint, ..
+                } = &e
+                {
+                    new_key = Some(ui::ServerKey {
+                        key: key.clone(),
+                        fingerprint: fingerprint.clone(),
+                    });
+                }
                 let removable = source == crate::services::REMOVABLE_SOURCE;
                 match e {
                     fp_sources::Error::NotInserted => tr!("source-not-inserted").to_string(),
@@ -176,8 +211,40 @@ impl App {
                 source,
                 location,
                 result,
+                new_key,
             }
         });
+    }
+
+    /// Trusts `key` for SFTP source `source` in place of the one it had, and
+    /// lists the folder on screen again.
+    pub(super) fn trust_key(&mut self, source: String, key: String) {
+        if self.source_locked(&source) {
+            self.ask_pin(&source);
+            return;
+        }
+        let mut list = self.services.source_configs.clone();
+        let Some(fp_sources::SourceConfig::Sftp(c)) = list.iter_mut().find(|c| c.id() == source)
+        else {
+            return;
+        };
+        c.host_key = Some(key);
+        let name = c.name.clone();
+        log::info!("trusting another key for {source}");
+        let change = self.services.set_sources(list);
+        if let Some(e) = change.save_error {
+            self.ui.toast(tr!(
+                "source-changed-unsaved",
+                name = name.as_str(),
+                error = e
+            ));
+        }
+        let location = self
+            .ui
+            .folder_mut()
+            .filter(|b| b.source == source)
+            .and_then(|b| b.location.clone());
+        self.browse(source, location);
     }
 
     /// Opens a source at its top in the browser its kind gets: the
@@ -1001,6 +1068,36 @@ impl App {
         });
     }
 
+    /// Gives a scene's stars to its server, when that is one that takes them.
+    pub(super) fn rate_feed(&mut self, source: &str, url: String, rating: u8) {
+        let Some(src) = self
+            .services
+            .opener
+            .source(source)
+            .filter(|s| s.kind() == fp_sources::SourceKind::HereSphere)
+        else {
+            return;
+        };
+        let ratings = self.feed_ratings.clone();
+        ratings.waiting().insert(url.clone(), rating);
+        self.jobs.spawn("feed-rating", move || {
+            let Some(feed) = src.as_scene_feed() else {
+                return Job::Done;
+            };
+            let given = ratings.send(&url, |rating| {
+                if feed.scene(&url, false)?.write_rating {
+                    feed.set_rating(&url, rating)
+                } else {
+                    Ok(())
+                }
+            });
+            match given {
+                Ok(()) => Job::Done,
+                Err(e) => Job::Toast(tr!("server-refused", error = ui::errors::source(&e))),
+            }
+        });
+    }
+
     /// Lists a feed's scenes: the last listing at once, then the server's,
     /// then (HereSphere) its scan.
     pub(super) fn load_feed(&mut self, source: String) {
@@ -1166,6 +1263,25 @@ mod tests {
         assert_eq!(found_around(true, &added, &found, "b"), None);
         // Deleted while the walk ran.
         assert_eq!(found_around(true, &alone, &found[..1], "b"), None);
+    }
+
+    #[test]
+    fn a_server_gets_the_last_stars_given_and_only_once() {
+        let ratings = FeedRatings::default();
+        let mut sent = Vec::new();
+        for n in [1, 2, 3] {
+            ratings.waiting().insert("a".into(), n);
+        }
+        ratings.waiting().insert("b".into(), 5);
+        // One job for each press.
+        for url in ["a", "a", "b", "a"] {
+            let send = |n| {
+                sent.push((url, n));
+                Ok::<_, ()>(())
+            };
+            ratings.send(url, send).unwrap();
+        }
+        assert_eq!(sent, [("a", 3), ("b", 5)]);
     }
 
     #[test]

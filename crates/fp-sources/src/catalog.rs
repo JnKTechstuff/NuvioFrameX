@@ -566,7 +566,6 @@ pub struct CatalogCapabilities {
     pub favorites: bool,
     /// The widths a listing can be kept at least to.
     pub widths: &'static [u32],
-    pub people: bool,
     pub tags: bool,
 }
 
@@ -575,7 +574,6 @@ impl Default for CatalogCapabilities {
         Self {
             favorites: true,
             widths: &[1280, 3840, 5760, 7680],
-            people: true,
             tags: true,
         }
     }

@@ -188,6 +188,11 @@ const OPEN_TIMEOUT: Duration = Duration::from_secs(45);
 /// a quicker one shows nothing.
 const SLOW_OPEN: Duration = Duration::from_millis(500);
 
+/// How long Free decoder automatically waits to do so again. Steam's browser
+/// stops using the GPU once its GPU process has ended three times, and
+/// forgets one every five minutes (Chromium's `gpu_process_host.cc`).
+const FREE_DECODER_REST: Duration = Duration::from_secs(6 * 60);
+
 /// How often settings that couldn't be saved are tried again.
 const SETTINGS_RETRY: Duration = Duration::from_secs(10);
 
@@ -300,6 +305,8 @@ pub struct App {
     /// `open_seq` of a reopen after Free decoder: says how it went once
     /// opened, and doesn't offer Free decoder again if it still fell back.
     freed_decoder_open: Option<u64>,
+    /// When Steam's browser helpers were last ended.
+    decoder_freed_at: Option<Instant>,
     subtitle_search: subtitle_search::Service,
     /// When the video being opened was asked for.
     open_started: Instant,
@@ -371,6 +378,7 @@ pub struct App {
     /// are being fetched.
     feed_queue: std::collections::VecDeque<(String, String)>,
     feed_busy: usize,
+    feed_ratings: Arc<sources::FeedRatings>,
     /// The downloads' generation last shown.
     downloads_seen: u64,
     quit: bool,
@@ -553,6 +561,7 @@ impl App {
             reopen_tracks: false,
             hardware_retry_open: None,
             freed_decoder_open: None,
+            decoder_freed_at: None,
             subtitle_search,
             open_started: Instant::now(),
             open_hidden: false,
@@ -596,6 +605,7 @@ impl App {
             feed_queue: Default::default(),
             downloads_seen: 0,
             feed_busy: 0,
+            feed_ratings: Arc::default(),
             quit: false,
             restart: false,
         };
@@ -765,6 +775,12 @@ impl App {
         if self.settings.keyboard != self.saved.keyboard {
             self.ui.keyboard.english = false;
             self.ime_failed = None;
+        }
+        if self.settings.audio_delay_ms != self.saved.audio_delay_ms
+            && let Some(p) = &mut self.playback
+        {
+            p.audio_delay_ms = self.settings.audio_delay_ms;
+            p.apply_timing();
         }
         if self.settings.image_cache_mb != self.saved.image_cache_mb {
             self.services.images.set_limit(self.settings.image_cache_mb);

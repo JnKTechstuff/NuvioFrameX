@@ -135,6 +135,9 @@ pub struct ViewSettings {
     pub key_smoothness: f32,
     /// How much key-coloured fringe to take out of what stays.
     pub key_spill: f32,
+    /// How far the edge of what the key or the video's own mask keeps is
+    /// pulled in, in the video's pixels.
+    pub key_trim: f32,
     /// Whether this video keeps its own chroma key rather than following the
     /// global one (Settings > Passthrough). `None` for settings saved before
     /// the choice existed: those keep their own if they had the key on.
@@ -195,6 +198,7 @@ impl Default for ViewSettings {
             key_similarity: 0.4,
             key_smoothness: 0.08,
             key_spill: 0.1,
+            key_trim: 0.0,
             key_own: Some(false),
             mask_second: true,
         }
@@ -314,6 +318,7 @@ impl ViewSettings {
             key_similarity: l(self.key_similarity, other.key_similarity),
             key_smoothness: l(self.key_smoothness, other.key_smoothness),
             key_spill: l(self.key_spill, other.key_spill),
+            key_trim: l(self.key_trim, other.key_trim),
             key_own: if t < 0.5 { self.key_own } else { other.key_own },
             mask_second: if t < 0.5 {
                 self.mask_second
@@ -333,14 +338,16 @@ impl ViewSettings {
         self.focus_own.unwrap_or(false)
     }
 
-    /// The chroma key settings: on, colour, similarity, smoothness, spill.
-    pub fn key(&self) -> (bool, [f32; 3], f32, f32, f32) {
+    /// The chroma key settings: on, colour, similarity, smoothness, spill,
+    /// trim.
+    pub fn key(&self) -> (bool, [f32; 3], f32, f32, f32, f32) {
         (
             self.chroma_key,
             self.key_color,
             self.key_similarity,
             self.key_smoothness,
             self.key_spill,
+            self.key_trim,
         )
     }
 
@@ -352,6 +359,7 @@ impl ViewSettings {
             self.key_similarity,
             self.key_smoothness,
             self.key_spill,
+            self.key_trim,
         ) = from.key();
     }
 
@@ -570,12 +578,12 @@ mod tests {
         let global = ViewSettings {
             chroma_key: true,
             key_color: [0.0, 0.0, 1.0],
+            key_trim: 2.0,
             ..Default::default()
         };
         let video = ViewSettings::default();
         let shown = video.with_global_key(&global);
-        assert!(shown.chroma_key);
-        assert_eq!(shown.key_color, [0.0, 0.0, 1.0]);
+        assert_eq!(shown.key(), global.key());
 
         let own = ViewSettings {
             key_own: Some(true),

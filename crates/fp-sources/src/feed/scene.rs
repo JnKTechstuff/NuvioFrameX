@@ -107,6 +107,9 @@ pub struct SceneInfo {
     /// The server takes changes to [`Self::favorite`] (HereSphere's
     /// `writeFavorite`).
     pub write_favorite: bool,
+    /// The server takes changes to [`Self::rating`] (HereSphere's
+    /// `writeRating`).
+    pub write_rating: bool,
     /// The file chosen to play it from, by [`MediaSource::version_id`];
     /// `None` plays the tallest that fits the source's maximum height.
     pub version: Option<String>,
@@ -218,6 +221,8 @@ impl SceneInfo {
         if !self.tags.is_empty() {
             entry.tags = self.tags.clone();
         }
+        let rating = self.rating.filter(|_| self.write_rating);
+        entry.rating = rating.map(|r| r.clamp(0.0, 5.0) as u8);
     }
 }
 

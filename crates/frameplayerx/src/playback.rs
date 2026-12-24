@@ -120,6 +120,9 @@ pub struct Playback {
     pub request: OpenRequest,
     pub title: String,
     pub record_id: Option<MediaId>,
+    /// Its stars, 0 for none: its server's where that takes new ones, else
+    /// the library's.
+    pub rating: u8,
     session: Option<SessionId>,
     pub format: VideoFormat,
     pub evidence: Evidence,
@@ -154,6 +157,8 @@ pub struct Playback {
     pub subtitle_signature: fp_library::OriginalSubtitleSignature,
     /// The subtitles Subtitles on / off last turned off, to turn back on.
     pub last_subtitles: Option<Pick>,
+    /// [`Settings::audio_delay_ms`], put on the player with its track's own.
+    pub audio_delay_ms: i32,
     /// The video track, audio and subtitles picked for this video in the
     /// player (see [`Self::save_tracks`]).
     pub picked: fp_library::PickedTracks,
@@ -163,6 +168,9 @@ pub struct Playback {
     /// This open already tried freeing the hardware decoder: don't offer it
     /// a second time if decoding still went to software.
     pub after_free_decoder: bool,
+    /// Free decoder showed, and was weighed up once for freeing it
+    /// automatically (see [`Self::take_free_offer`]).
+    free_offer_taken: bool,
     /// Last decoding check: when, and the player's stall and frame counts.
     decode_check: (Instant, u64, u64, u64),
     /// Damaged stretches jumped over so far, and the seconds of video they
@@ -187,6 +195,24 @@ pub struct Playback {
     pub source_tracks: Vec<fp_sources::PlaybackTrack>,
     /// Skip intro, Skip credits and Up next as it plays.
     pub skips: crate::skips::Skips,
+    pub part: crate::loop_part::LoopPart,
+}
+
+/// What [`Playback::next_audio`] found, and its name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NextAudio {
+    Stream(usize, String),
+    /// One the server puts in the stream it transcodes, by its id.
+    Source(String, String),
+}
+
+/// The one after the one that is `on`, the first after the last. None with
+/// fewer than two.
+fn after<T>(items: &[T], on: impl Fn(&T) -> bool) -> Option<&T> {
+    let next = items.iter().position(on).map_or(0, |i| i + 1);
+    items
+        .get(next % items.len().max(1))
+        .filter(|_| items.len() > 1)
 }
 
 /// The size, each way, the backdrop's picture is scaled to fit: plenty of
@@ -948,6 +974,11 @@ fn open_request(
         .unwrap_or_else(|| title_from_name(&name));
     let markers = markers(&info, entry.as_ref(), record.as_ref(), library);
     let record_id = record.as_ref().map(|r| r.id);
+    let rating = entry
+        .as_ref()
+        .and_then(|e| e.rating)
+        .or(record.as_ref().map(|r| r.rating))
+        .unwrap_or(0);
     // Without a session nothing of this play is kept: no history, no
     // resume point.
     let session = record_id
@@ -995,6 +1026,7 @@ fn open_request(
         },
         title,
         record_id,
+        rating,
         session,
         format: resolved.format,
         evidence: resolved.evidence,
@@ -1016,11 +1048,13 @@ fn open_request(
         managed_subtitles,
         subtitle_signature: original,
         last_subtitles: None,
+        audio_delay_ms: settings.audio_delay_ms,
         picked,
         script_count: scripts.len(),
         last_save: Instant::now(),
         notice,
         after_free_decoder: false,
+        free_offer_taken: false,
         decode_check: (Instant::now(), 0, 0, 0),
         damaged_jumps: 0,
         damaged_skipped: 0.0,
@@ -1034,6 +1068,7 @@ fn open_request(
         transcoding,
         source_tracks,
         skips: Default::default(),
+        part: Default::default(),
     };
     playback.apply_timing();
     Ok(Opened {
@@ -1498,6 +1533,11 @@ pub fn room_for(environment: BackgroundEnvironment) -> Option<fp_render::CinemaR
     room.is_available().then_some(room)
 }
 
+/// What the server marks in the video.
+fn segments(request: &OpenRequest) -> &[fp_core::source::Segment] {
+    request.entry.as_ref().map_or(&[], |e| &e.segments)
+}
+
 impl Playback {
     pub fn active_managed_subtitle(&self) -> Option<&fp_library::UserSubtitle> {
         let file = self.subtitle_files.get(self.active_subtitle_file?)?;
@@ -1528,6 +1568,23 @@ impl Playback {
     /// the stream it transcodes.
     pub fn server_tracks(&self) -> bool {
         self.transcoding.is_some() && !self.source_tracks.is_empty()
+    }
+
+    /// The audio track after the one playing, in the picker's order and
+    /// round to its first; None with no other.
+    pub fn next_audio(&self) -> Option<NextAudio> {
+        if self.server_tracks() {
+            let tracks: Vec<_> = self.source_tracks.iter().filter(|t| !t.subtitle).collect();
+            let picked = self.request.source_audio.as_deref();
+            let next = after(&tracks, |t| picked.map_or(t.selected, |id| id == t.id))?;
+            return Some(NextAudio::Source(next.id.clone(), next.title.clone()));
+        }
+        let info = self.player.info();
+        let tracks: Vec<_> = info.audio_streams().collect();
+        let playing = self.player.audio_stream();
+        let next = after(&tracks, |s| playing == Some(s.index))?;
+        let (title, detail) = subtitles::audio_label(info, next);
+        Some(NextAudio::Stream(next.index, format!("{title} · {detail}")))
     }
 
     /// Whether one of the server's own subtitles is showing, drawn into the
@@ -1602,7 +1659,8 @@ impl Playback {
 
     /// Puts the playing tracks' timing on the player.
     pub fn apply_timing(&self) {
-        self.player.set_audio_delay(self.delay_ms(TrackKind::Audio));
+        self.player
+            .set_audio_delay(self.delay_ms(TrackKind::Audio) + self.audio_delay_ms);
         let subtitles = self
             .delay_ms(TrackKind::Subtitles)
             .max(self.earliest_delay_ms(TrackKind::Subtitles));
@@ -1945,6 +2003,12 @@ impl Playback {
         true
     }
 
+    /// Whether Free decoder shows, the first time this is asked while it does.
+    pub fn take_free_offer(&mut self) -> bool {
+        let offered = self.notice.as_ref().is_some_and(|n| n.free_decoder);
+        offered && !std::mem::replace(&mut self.free_offer_taken, true)
+    }
+
     /// Stops offering Free decoder on this open (freeing failed, or the
     /// reopen after it still fell back to software), showing the plain busy
     /// notice instead.
@@ -1986,16 +2050,52 @@ impl Playback {
     /// the last credits when `next` (another video follows), counting down
     /// with `autoplay`.
     pub fn skip_offer(&mut self, next: bool, autoplay: bool) -> Option<crate::skips::Offer> {
-        let segments = self
-            .request
-            .entry
-            .as_ref()
-            .map_or(&[][..], |e| e.segments.as_slice());
         let (t, duration) = (self.player.position(), self.player.duration());
+        let segments = segments(&self.request);
         if segments.is_empty() || duration <= 0.0 {
             return None;
         }
         self.skips.offer(segments, t, duration, next, autoplay)
+    }
+
+    /// With `automatic`, goes past the intro the video got to; whether it
+    /// did. Called without it too, to know how far the video has been.
+    pub fn skip_intro(&mut self, automatic: bool) -> bool {
+        let (t, duration) = (self.player.position(), self.player.duration());
+        let to = self
+            .skips
+            .past_intro(segments(&self.request), t, duration)
+            .filter(|_| {
+                automatic
+                    && self.player.can_seek()
+                    && matches!(
+                        self.player.state(),
+                        PlayerState::Playing | PlayerState::Buffering
+                    )
+            });
+        if let Some(to) = to {
+            self.player.seek(to, true);
+        }
+        to.is_some()
+    }
+
+    /// Goes back to the start of the part that repeats once its end is
+    /// reached.
+    pub fn repeat_part(&mut self) {
+        let state = self.player.state();
+        if matches!(state, PlayerState::Paused | PlayerState::Failed) {
+            return;
+        }
+        let (t, seeks) = (self.player.position(), self.player.seeks());
+        if let Some(start) = self.part.again(t, seeks, state == PlayerState::Ended) {
+            self.player.seek(start, true);
+            self.player.play();
+        }
+    }
+
+    /// Whether a part of it repeats now, so it doesn't get to its end.
+    pub fn repeats_part(&self) -> bool {
+        self.part.repeats(self.player.seeks())
     }
 
     /// Puts a flat screen the way the browse panel is turned, `yaw`
@@ -2455,6 +2555,16 @@ fn damage_skip_step(seen_jumps: &mut u64, skipping: bool, total_jumps: u64) -> (
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_next_track_goes_round_and_needs_another() {
+        let next = |items: &[u8], on: Option<u8>| after(items, |x| Some(*x) == on).copied();
+        assert_eq!(next(&[4, 7, 9], Some(4)), Some(7));
+        assert_eq!(next(&[4, 7, 9], Some(9)), Some(4));
+        assert_eq!(next(&[4, 7, 9], None), Some(4), "none playing");
+        assert_eq!(next(&[4], Some(4)), None);
+        assert_eq!(next(&[], None), None);
+    }
 
     #[test]
     fn repeated_bookmarks_show_once_and_are_removed_together() {
@@ -3189,6 +3299,17 @@ mod tests {
         assert_eq!(pb.player.duration(), 300.0);
         assert!(pb.player.can_seek());
         assert_eq!(pb.targets.len(), 2);
+    }
+
+    #[test]
+    fn free_decoder_is_offered_to_do_unasked_once() {
+        let mut pb = open_from(Arc::new(Unplayable::default()), Quality::Automatic, None)
+            .unwrap()
+            .playback;
+        assert!(!pb.take_free_offer(), "another notice");
+        pb.notice = Some(Notice::free_decoder("Free decoder", ""));
+        assert!(pb.take_free_offer());
+        assert!(!pb.take_free_offer());
     }
 
     #[test]

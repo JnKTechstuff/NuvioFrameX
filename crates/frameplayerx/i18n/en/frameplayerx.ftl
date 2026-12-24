@@ -97,6 +97,9 @@ settings-image-cache-desc = Pictures from your servers are kept on the headset u
 settings-diagnostics = Diagnostics
 settings-hardware-decoding = Hardware video decoding
 settings-hardware-decoding-desc = Recommended: smooth 8K. Turn off only to rule out a decoder problem.
+# A switch: does what the button Free decoder (decoder-pill-free) does.
+settings-free-decoder = Free decoder automatically
+settings-free-decoder-desc = When Steam's browser keeps a video from playing in hardware, restart that helper without a press. Steam redraws its window.
 settings-perf-overlay = Performance overlay
 settings-perf-panel-desc = Why a video might stutter: frames drawn and shown, the decoder, the buffer and network, CPU, GPU and memory. Squeeze a grip on it to move it.
 
@@ -129,6 +132,8 @@ settings-auto-hide = Hide controls after
 settings-auto-hide-desc = While playing, without moving the pointer.
 settings-seek-previews = Seek bar previews
 settings-seek-previews-live-desc = Pointing along the seek bar shows a picture of that moment: the server's own where Jellyfin, Emby, Plex or a DeoVR feed has made them, else one FramePlayerX takes from the video.
+settings-skip-intros = Skip intros automatically
+settings-skip-intros-desc = Where Jellyfin, Emby or Plex marks a video's intro. Go back into it to watch it.
 settings-default-format = Default format
 settings-default-format-desc = For videos whose file, name and shape say nothing about their format. 16:9, 4:3 and scope movies start flat on their own.
 settings-fisheye-presets = Fisheye presets
@@ -202,6 +207,9 @@ settings-audio-device = Audio device
 settings-audio-device-desc = Automatic plays through the device SteamOS is using. Any other you pick is used whenever it's connected.
 # Under the audio devices while the one picked is not there. $device is its name.
 settings-audio-device-away = { $device } isn't connected, so the sound plays through the device SteamOS is using.
+# A slider: how much earlier or later the sound of every video plays.
+settings-audio-timing = Audio timing
+settings-audio-timing-desc = Move every video's sound earlier (−) or later (+). Bluetooth headphones that lag need it earlier.
 settings-subtitles = Subtitles
 settings-subtitles-off-desc = Videos start without subtitles.
 settings-subtitles-automatic-desc = Subtitles in your language when a video's audio is in another one, forced subtitles for the parts in another language, and a subtitle file named like the video.
@@ -591,7 +599,20 @@ adjust-similarity-desc = How close to the colour a pixel can be and still disapp
 adjust-edge-softness = Edge softness
 adjust-spill = Spill removal
 adjust-spill-desc = Takes the background's tint off hair and edges.
+adjust-edge-trim = Edge trim
+# Cut-out: the person left when the background is made see-through.
+adjust-edge-trim-desc = Pulls the edge of the cut-out inwards, to take off a thin line of background.
 adjust-no-chapters = No chapters or bookmarks. Bookmark, on the control bar, marks where you are.
+# Part of the video repeats, between a start and an end the viewer marks.
+adjust-loop-part = Loop a part
+adjust-loop-part-desc = Repeats the video between a start and an end you mark.
+# $start and $end are times in the video, such as 1:05 and 2:10.
+adjust-loop-part-range = Repeats { $start } to { $end }
+# Short: a button. The part that repeats starts at the moment playing.
+adjust-loop-part-start = Start here
+# Short: a button. The part that repeats ends at the moment playing.
+adjust-loop-part-end = End here
+adjust-loop-part-stop = Stop repeating
 adjust-chapters-heading = Chapters and bookmarks
 # A tooltip: plays from this chapter.
 adjust-chapter-go = Go
@@ -859,6 +880,13 @@ source-kind-webdav-desc = WebDAV share URL (Nextcloud, NAS), e.g. https://nas.lo
 source-kind-http-desc = Web server folder listing, e.g. http://192.168.1.10:8080/videos/
 source-kind-smb-desc = Windows / Samba server or share, e.g. smb://nas.local/ or smb://nas.local/videos
 source-kind-sftp-desc = A folder on any computer with SSH (Linux, macOS, many NAS), e.g. sftp://pc.local/~/Videos
+# A question on an SFTP source's page: the server shows another identity key than the one trusted for it.
+source-new-key = The server's key has changed
+source-new-key-desc = This is normal after the server was reinstalled or given new keys. If neither happened, another machine may be answering in its place, and it would be sent your sign-in.
+# $key is the new key's fingerprint, such as SHA256:mVPwvezndPv/ARoIadVY98vAC0g+P/5633yTC4d/wXE.
+source-new-key-print = New key: { $key }
+# Short: a button.
+source-new-key-trust = Trust new key
 source-kind-nfs-desc = Linux / NAS NFS export, e.g. nfs://nas.local or nfs://nas.local/volume1/videos
 source-kind-dlna-desc = DLNA media server on your network (Plex, Jellyfin, Emby, Serviio)
 # A name field's hint.
@@ -1156,7 +1184,10 @@ action-back-minute = Back 1 minute
 action-forward-minute = Forward 1 minute
 action-mute = Mute
 action-subtitles = Subtitles on / off
+action-next-audio = Next audio track
 action-bookmark = Bookmark
+# Gives the video one star more (1 to 5), and none after five.
+action-add-star = Add a star
 action-reset-picture = Reset picture
 action-show-hide = Show / hide controls
 action-adjust = Adjust panel
@@ -1173,6 +1204,8 @@ action-short-next = Next
 action-short-previous-chapter = Prev. chapter
 # Very short: a label beside the controller picture.
 action-short-subtitles = Subtitles
+# Very short: a label beside the controller picture.
+action-short-next-audio = Next audio
 # Very short: one minute back.
 toast-minus-minute = −1 min
 # Very short: one minute ahead.
@@ -1212,6 +1245,8 @@ toast-room-off = Room off
 toast-hands-free-on = Hands-free navigation on
 # Said when its key in the library's top bar turns it off.
 toast-hands-free-off = Hands-free navigation off
+# Said when Skip intros automatically skips one.
+toast-intro-skipped = Intro skipped
 toast-room-on = Room on
 toast-room-on-flat = Room on: shows with flat videos
 toast-view-reset = View reset
@@ -1270,6 +1305,9 @@ toast-seat-distance = { $metres } m from the screen
 # Which video in the list is playing.
 toast-queue-position = { $at } of { $of }
 toast-subtitles = Subtitles: { $title }
+# $track is the audio track's name, such as English · eac3 · 6 ch.
+toast-audio = Audio: { $track }
+toast-no-other-audio = This video has no other audio track
 
 ## Playlists, folders, the library page, Up next, the crash report, toasts
 
@@ -1430,6 +1468,10 @@ toast-no-presets = No presets yet: save one at the top of the adjust panel
 toast-nothing-to-play = Nothing here to play
 toast-bookmark-added = Bookmark added
 toast-bookmark-exists = Already bookmarked here
+# $stars is 1 to 5.
+toast-rating = Rating: { $stars }/5
+toast-rating-none = Rating removed
+toast-rating-no-source = Only videos from your sources can have stars
 toast-history-cleared = Watch history cleared
 # Play next and Add to queue are buttons: use their translations.
 queue-empty = Nothing queued: Play next and Add to queue are on a video's details
@@ -1642,7 +1684,7 @@ error-smb = SMB error: { $error }
 error-smb-unavailable = SMB unavailable: { $error }
 error-sftp = SFTP error: { $error }
 error-sftp-unavailable = SFTP unavailable: { $error }
-error-host-key-changed = { $server } answered with a different identity key than when it was added. If the server was reinstalled, remove the source and add it again; otherwise another machine may be answering in its place.
+error-new-host-key = { $server } answered with a different identity key than the one trusted for it. If the server was reinstalled, open it in Sources and trust the new key; otherwise another machine may be answering in its place.
 error-key-passphrase = { $file } is password-protected and the saved passphrase doesn't unlock it. Edit the source and enter the key's passphrase.
 error-nfs = NFS error: { $error }
 error-nfs-unavailable = NFS unavailable: { $error }

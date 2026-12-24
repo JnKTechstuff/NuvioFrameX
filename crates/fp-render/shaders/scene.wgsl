@@ -109,6 +109,9 @@ struct Params {
     // Exposure, Warmth and Tint (src/params.rs): xyz what they multiply
     // linear red, green and blue by, w the largest of the three
     light: vec4<f32>,
+    // Edge trim: x, y how far in the edge of what the key and the mask keep
+    // is pulled, and z, w a pixel's size, all shares of each eye's picture
+    trim: vec4<f32>,
 };
 
 struct PushConstants {
@@ -458,6 +461,57 @@ fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
     return pow(max(c, vec3<f32>(0.0)), vec3<f32>(2.2));
 }
 
+// How far a colour's chroma is from the key's, past Similarity.
+fn from_key(rgb: vec3<f32>) -> f32 {
+    let cbcr = vec2<f32>(dot(rgb, vec3<f32>(-0.1146, -0.3854, 0.5)), dot(rgb, vec3<f32>(0.5, -0.4542, -0.0458)));
+    return distance(cbcr, params.key.xy) - params.key.z;
+}
+
+fn key_keeps(d: f32) -> f32 {
+    return pow(clamp(d / max(params.key.w, 1e-4), 0.0, 1.0), 1.5);
+}
+
+// Alpha-packed passthrough video (`_alpha` names): each eye's mask, scaled
+// down, sits in the red channel outside the fisheye circles, centred on the
+// frame's top middle for the left half and on its corner for the right half,
+// wrapping round the frame's edges.
+fn mask_keeps(uv: vec2<f32>, eye: u32) -> f32 {
+    let slot = f32(picture_slot(eye));
+    let k = params.key2.z;
+    let m = fract(vec2<f32>((1.0 - slot) * 0.5 + (uv.x - 0.5) * k * 0.5, (uv.y - 0.5) * k));
+    let mask = sample_yuv(stored_uv(m));
+    var kept = mask.r;
+    // The second layer is blue. Counting only what is clearly more than green
+    // leaves the soft edges of a red or grey mask as they are, and closes the
+    // seam between the layers, where both are half as strong.
+    if (params.key2.w > 0.5) {
+        kept += clamp((mask.b - mask.g - 0.2) / 0.6, 0.0, 1.0);
+    }
+    return clamp((kept - 0.08) / 0.84, 0.0, 1.0);
+}
+
+// Edge trim: the least the key and the mask keep at eight points round `uv`,
+// inside this eye's picture. Near the cut-out's edge some are past it.
+fn least_kept_round(uv: vec2<f32>, eye: u32) -> f32 {
+    let inside = params.crop.xy + params.trim.zw;
+    var toward = vec2<f32>(1.0, 0.0);
+    var d = 8.0;
+    var kept = 1.0;
+    for (var i = 0; i < 8; i++) {
+        let at = clamp(uv + toward * params.trim.xy, inside, 1.0 - inside);
+        if (params.key2.y > 0.5) {
+            // The key goes by chroma alone, which brightness has no part in.
+            d = min(d, from_key(yuv_to_rgb(0.0, chroma_read(stored_uv(to_eye_rect(at, eye))))));
+        }
+        if (params.key2.z > 0.0) {
+            kept = min(kept, mask_keeps(at, eye));
+        }
+        // An eighth of a turn.
+        toward = vec2<f32>(toward.x - toward.y, toward.x + toward.y) * 0.70710678;
+    }
+    return min(key_keeps(d), kept);
+}
+
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     return shade(in, false, false, false);
@@ -561,30 +615,17 @@ fn shade(in: VsOut, anti_shimmer: bool, comfort: bool, glow: bool) -> vec4<f32> 
     var alpha = 1.0;
     if (params.key2.y > 0.5) {
         let c = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
-        let cbcr = vec2<f32>(dot(c, vec3<f32>(-0.1146, -0.3854, 0.5)), dot(c, vec3<f32>(0.5, -0.4542, -0.0458)));
-        let d = distance(cbcr, params.key.xy) - params.key.z;
-        alpha = pow(clamp(d / max(params.key.w, 1e-4), 0.0, 1.0), 1.5);
+        let d = from_key(c);
+        alpha = key_keeps(d);
         let spill = pow(clamp(d / max(params.key2.x, 1e-4), 0.0, 1.0), 1.5);
         rgb = mix(vec3<f32>(dot(c, vec3<f32>(0.2126, 0.7152, 0.0722))), rgb, spill);
     }
 
-    // Alpha-packed passthrough video (`_alpha` names): each eye's mask, scaled
-    // down, sits in the red channel outside the fisheye circles, centred on
-    // the frame's top middle for the left half and on its corner for the
-    // right half, wrapping round the frame's edges.
     if (params.key2.z > 0.0) {
-        let slot = f32(picture_slot(eye));
-        let k = params.key2.z;
-        let m = fract(vec2<f32>((1.0 - slot) * 0.5 + (uv.x - 0.5) * k * 0.5, (uv.y - 0.5) * k));
-        let mask = sample_yuv(stored_uv(m));
-        var kept = mask.r;
-        // The second layer is blue. Counting only what is clearly more than
-        // green leaves the soft edges of a red or grey mask as they are, and
-        // closes the seam between the layers, where both are half as strong.
-        if (params.key2.w > 0.5) {
-            kept += clamp((mask.b - mask.g - 0.2) / 0.6, 0.0, 1.0);
-        }
-        alpha *= clamp((kept - 0.08) / 0.84, 0.0, 1.0);
+        alpha *= mask_keeps(uv, eye);
+    }
+    if (params.trim.x > 0.0 && alpha > 0.0) {
+        alpha = min(alpha, least_kept_round(uv, eye));
     }
 
     // Sharpen: unsharp mask on luma, fading with anti-shimmer as the picture

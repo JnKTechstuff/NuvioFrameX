@@ -301,6 +301,8 @@ pub enum Action {
     AddBookmark,
     /// Removes the viewer's bookmark at this index in the playback's markers.
     RemoveBookmark(usize),
+    /// Marks the part of the video that repeats, where it plays now.
+    LoopPart(PartMark),
     /// Plays this video stream of the file from where it is, and keeps it as
     /// this video's pick.
     SelectVideo(usize),
@@ -359,6 +361,11 @@ pub enum Action {
         source: String,
         location: Option<String>,
     },
+    /// Trusts this key for an SFTP source in place of the one it had.
+    TrustKey {
+        source: String,
+        key: String,
+    },
     /// Loads a server catalog page; the answer goes to the page
     /// that asked (`seq`).
     Catalog {
@@ -402,6 +409,12 @@ pub enum Action {
         source: String,
         url: String,
         on: bool,
+    },
+    /// Gives a feed scene stars on the server, or takes them away (0).
+    FeedRating {
+        source: String,
+        url: String,
+        rating: u8,
     },
     /// Plays a feed scene from this file wherever it is opened (`None`:
     /// the tallest that fits).
@@ -544,6 +557,22 @@ pub enum FormatFilter {
     Fisheye,
 }
 
+/// See [`Action::LoopPart`].
+#[derive(Clone, Copy, Debug)]
+pub enum PartMark {
+    Start,
+    End,
+    /// Nothing repeats any more.
+    Clear,
+}
+
+/// The key an SFTP server showed in place of the one trusted for it.
+pub struct ServerKey {
+    /// In OpenSSH form.
+    pub key: String,
+    pub fingerprint: String,
+}
+
 /// State of a folder listing.
 #[derive(Default)]
 pub struct Browse {
@@ -557,6 +586,8 @@ pub struct Browse {
     pub entries: Vec<Entry>,
     pub loading: bool,
     pub error: Option<String>,
+    /// Asked about in place of the error, when that is what it is.
+    pub new_key: Option<ServerKey>,
     /// Words the names shown must contain.
     pub filter: String,
     /// Play all takes in the videos of every folder below this one.

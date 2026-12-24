@@ -214,6 +214,15 @@ pub fn track_name(info: &MediaInfo, s: &StreamInfo) -> String {
     })
 }
 
+/// An audio track's name, and what tells it from others of that name.
+pub fn audio_label(info: &MediaInfo, s: &StreamInfo) -> (String, String) {
+    let mut name = track_name(info, s);
+    if s.ambisonic {
+        name += tr!("tracks-spatial");
+    }
+    (name, format!("{} · {} ch", s.codec, s.channels))
+}
+
 /// A track's language, else its title.
 fn named(s: &StreamInfo) -> Option<String> {
     Tag::parse(s.language.as_deref().unwrap_or(""))

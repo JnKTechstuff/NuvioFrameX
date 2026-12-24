@@ -13,6 +13,7 @@ pub(super) enum Job {
         source: String,
         location: Option<String>,
         result: Result<Vec<fp_core::source::Entry>, String>,
+        new_key: Option<ui::ServerKey>,
     },
     /// How far scanning library `source` got.
     ScanStatus {
@@ -435,7 +436,8 @@ impl App {
                 source,
                 location,
                 result,
-            } => self.listed(&source, location.as_deref(), result),
+                new_key,
+            } => self.listed(&source, location.as_deref(), result, new_key),
             Job::ScanStatus { source, status } => {
                 if let Some(s) = self.ui.scans.get_mut(&source) {
                     *s = status;
@@ -944,6 +946,7 @@ impl App {
         source: &str,
         location: Option<&str>,
         result: Result<Vec<fp_core::source::Entry>, String>,
+        new_key: Option<ui::ServerKey>,
     ) {
         let Some(b) = self
             .ui
@@ -953,6 +956,7 @@ impl App {
             return;
         };
         b.loading = false;
+        b.new_key = new_key;
         match result {
             Ok(mut e) => {
                 fp_sources::sort_entries_by(&mut e, self.settings.browse_sort);
@@ -1132,10 +1136,29 @@ impl App {
             return;
         }
         self.ui.freeing_decoder = true;
+        self.decoder_freed_at = Some(Instant::now());
         self.repaint_all();
         self.jobs.spawn("free-decoder", || {
             Job::DecoderFreed(fp_media::free_steam_browser_decoder().map_err(|e| e.to_string()))
         });
+    }
+
+    /// With Free decoder automatically on, does so as soon as the button
+    /// shows, unless the helpers were ended moments ago: then it stays, to
+    /// be pressed.
+    pub(super) fn free_decoder_unasked(&mut self) {
+        let lately = self
+            .decoder_freed_at
+            .is_some_and(|at| at.elapsed() < FREE_DECODER_REST);
+        if self.settings.free_decoder
+            && self
+                .playback
+                .as_mut()
+                .is_some_and(Playback::take_free_offer)
+            && !lately
+        {
+            self.free_decoder();
+        }
     }
 
     fn decoder_freed(&mut self, result: Result<usize, String>) {

@@ -140,11 +140,16 @@ pub const AUTOMATIC: &str = "automatic";
 pub struct Settings {
     /// Use the V4L2 hardware decoder when available.
     pub hardware_decoding: bool,
+    /// Do what Free decoder does when it would show, without a press.
+    pub free_decoder: bool,
     /// ALSA device ("default" routes to PipeWire on SteamOS), for a play
     /// without an [`Settings::audio_output`]. It could be typed up to 0.24.
     pub audio_device: String,
     /// The output picked for the sound; none is the one the headset uses.
     pub audio_output: Option<AudioOutput>,
+    /// Milliseconds later (earlier when negative) every video's sound plays,
+    /// on top of its track's own timing.
+    pub audio_delay_ms: i32,
     pub volume: f32,
     /// The language videos start their audio in: ISO 639-1 or
     /// [`AUTOMATIC`]; none leaves it to each video.
@@ -204,6 +209,8 @@ pub struct Settings {
     pub auto_hide_secs: f32,
     /// Pointing along the seek bar shows the server's picture of that moment.
     pub seek_previews: bool,
+    /// Intros the server marks are skipped without a press.
+    pub skip_intros: bool,
     /// Point with the head; holding the dot on a control presses it.
     pub hands_free: bool,
     pub hands_free_hold_secs: f32,
@@ -417,8 +424,10 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             hardware_decoding: true,
+            free_decoder: false,
             audio_device: "default".into(),
             audio_output: None,
+            audio_delay_ms: 0,
             volume: 1.0,
             audio_language: None,
             subtitles: SubtitleMode::default(),
@@ -442,6 +451,7 @@ impl Default for Settings {
             fisheye_start: FISHEYE_START,
             auto_hide_secs: 4.0,
             seek_previews: true,
+            skip_intros: false,
             hands_free: false,
             hands_free_hold_secs: DEFAULT_HANDS_FREE_HOLD_SECS,
             seek_step: 10.0,

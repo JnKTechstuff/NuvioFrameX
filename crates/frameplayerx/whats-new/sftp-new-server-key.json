@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "When an SFTP server's key changes, as after a reinstall, its page in Sources asks whether to trust the new one. You no longer have to remove the source and lose its history.",
+  "de": "Ändert sich der Schlüssel eines SFTP-Servers, etwa nach einer Neuinstallation, fragt seine Seite unter „Quellen“, ob Sie dem neuen vertrauen. Sie müssen die Quelle nicht mehr entfernen und verlieren den Verlauf nicht.",
+  "es": "Cuando cambia la clave de un servidor SFTP, por ejemplo tras reinstalarlo, su página en Fuentes pregunta si confías en la nueva. Ya no hace falta quitar la fuente y perder su historial.",
+  "fr": "Quand la clé d'un serveur SFTP change, par exemple après une réinstallation, sa page dans Sources demande si vous faites confiance à la nouvelle. Plus besoin de retirer la source et de perdre son historique.",
+  "pl": "Gdy klucz serwera SFTP się zmieni, na przykład po ponownej instalacji, jego strona w Źródłach pyta, czy zaufać nowemu. Nie trzeba już usuwać źródła i tracić jego historii.",
+  "ja": "再インストールなどで SFTP サーバーの鍵が変わると、「ソース」のそのページで新しい鍵を信頼するか確認するようになりました。ソースを削除して履歴を失う必要はもうありません。",
+  "zh-CN": "SFTP 服务器的密钥更改后（例如重装后），“来源”中它的页面会询问是否信任新密钥。不必再移除来源而丢失观看记录。",
+  "zh-TW": "SFTP 伺服器的金鑰變更後（例如重新安裝後），「來源」中它的頁面會詢問是否信任新金鑰。不必再移除來源而失去觀看記錄。"
+}

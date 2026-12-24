@@ -423,6 +423,22 @@ impl FeedView {
         }
     }
 
+    /// [`Self::mark_favorite`] for stars; 0 takes them away.
+    pub fn mark_rating(&mut self, url: &str, rating: u8) {
+        let rating = (rating > 0).then_some(f32::from(rating));
+        if let Some(s) = self.scenes.get_mut(url) {
+            s.rating = rating;
+        }
+        if let Some(info) = self
+            .details
+            .as_mut()
+            .filter(|d| d.url == url)
+            .and_then(|d| d.info.as_mut())
+        {
+            info.rating = rating;
+        }
+    }
+
     /// Takes a scene's details: into its card, and its page when open
     /// (`full`: with media, for the page).
     pub fn scene_loaded(&mut self, url: &str, result: Result<SceneInfo, String>, full: bool) {
@@ -1160,10 +1176,12 @@ fn details(
     let back = page::trail_header(ui, trail, None, |_| {});
     page::status(ui, d.loading, d.error.as_deref());
     let info = d.info.clone();
-    // The server says whether it takes favourites from players.
+    // The server says whether it takes favourites and stars from players.
     let writable = info.as_ref().is_some_and(|i| i.write_favorite);
+    let takes_stars = info.as_ref().is_some_and(|i| i.write_rating);
     let (mut play_at, mut search, mut delete) = (None::<f64>, None::<String>, false);
     let mut favorite = None::<bool>;
+    let mut stars = None::<u8>;
     let mut version = None::<Option<String>>;
     let can_delete = v
         .services
@@ -1205,7 +1223,8 @@ fn details(
                     if let Some(fm) = scene.format {
                         facts.push(widgets::format_short(&fm));
                     }
-                    if let Some(r) = scene.rating {
+                    // The stars below show a whole rating.
+                    if let Some(r) = scene.rating.filter(|r| !takes_stars || r.fract() != 0.0) {
                         facts.push(page::rating(r));
                     }
                     if scene.favorite && !writable {
@@ -1236,6 +1255,9 @@ fn details(
                         {
                             favorite = Some(!scene.favorite);
                         }
+                    }
+                    if takes_stars {
+                        stars = widgets::stars(ui, scene.rating.unwrap_or(0.0));
                     }
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
@@ -1342,6 +1364,14 @@ fn details(
             source: source.to_string(),
             url: scene.url.clone(),
             on,
+        });
+    }
+    if let Some(rating) = stars {
+        f.mark_rating(&scene.url, rating);
+        v.actions.push(Action::FeedRating {
+            source: source.to_string(),
+            url: scene.url.clone(),
+            rating,
         });
     }
     if let Some(s) = search {
@@ -1576,6 +1606,23 @@ mod tests {
         }
         f.scene_loaded("b", Ok(SceneInfo::default()), false);
         assert_eq!(f.reading(), Some((1, 3)));
+    }
+
+    #[test]
+    fn stars_show_at_once_and_can_be_taken_away() {
+        let mut f = view();
+        f.details = Some(Details {
+            url: "a".into(),
+            info: Some(Box::new(SceneInfo::default())),
+            loading: false,
+            error: None,
+        });
+        for (given, shown) in [(4, Some(4.0)), (0, None)] {
+            f.mark_rating("a", given);
+            assert_eq!(f.scenes["a"].rating, shown);
+            let info = f.details.as_ref().unwrap().info.as_ref().unwrap();
+            assert_eq!(info.rating, shown);
+        }
     }
 
     #[test]

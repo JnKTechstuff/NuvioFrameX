@@ -280,6 +280,8 @@ struct Shared {
     read_enough: AtomicBool,
     /// When the open or seek waiting for its picture began, and if a seek.
     jump: Mutex<Option<(Instant, bool)>>,
+    /// [`Player::seeks`].
+    seeks: AtomicU64,
     net: Option<Arc<NetCounters>>,
     /// Precise seek: frames before this time (in serial) are dropped.
     seek_floor: Mutex<Option<(u64, f64)>>,
@@ -435,6 +437,7 @@ impl Player {
             read_target: AtomicU64::new(config.read_ahead_secs.to_bits()),
             read_enough: AtomicBool::new(false),
             jump: Mutex::new(Some((started, false))),
+            seeks: AtomicU64::new(0),
             net,
             seek_floor: Mutex::new(None),
             buffering: AtomicBool::new(true),
@@ -657,9 +660,16 @@ impl Player {
         // Reflect the new position immediately in the UI.
         s.clock.pause();
         s.clock.set(target);
+        s.seeks.fetch_add(1, Ordering::Release);
         s.ended.store(false, Ordering::Release);
         s.ctl_cv.notify_all();
         s.frames_cv.notify_all();
+    }
+
+    /// How many times [`Self::seek`] was carried out: tells a time played up
+    /// to from one jumped to.
+    pub fn seeks(&self) -> u64 {
+        self.shared.seeks.load(Ordering::Acquire)
     }
 
     /// Whether [`Self::seek`] does anything: not in a stream a server
