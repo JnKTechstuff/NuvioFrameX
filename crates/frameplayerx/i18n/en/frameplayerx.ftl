@@ -207,6 +207,9 @@ settings-audio-device = Audio device
 settings-audio-device-desc = Automatic plays through the device SteamOS is using. Any other you pick is used whenever it's connected.
 # Under the audio devices while the one picked is not there. $device is its name.
 settings-audio-device-away = { $device } isn't connected, so the sound plays through the device SteamOS is using.
+# A slider: how much earlier or later the sound of every video plays.
+settings-audio-timing = Audio timing
+settings-audio-timing-desc = Move every video's sound earlier (−) or later (+). Bluetooth headphones that lag need it earlier.
 settings-subtitles = Subtitles
 settings-subtitles-off-desc = Videos start without subtitles.
 settings-subtitles-automatic-desc = Subtitles in your language when a video's audio is in another one, forced subtitles for the parts in another language, and a subtitle file named like the video.

@@ -1599,7 +1599,10 @@ as you set it from video to video; it's in Settings › Sound and subtitles too.
 its speakers and any headphones connected; two of the same model are numbered.
 **Automatic** plays through the one SteamOS is using. Any other you pick is
 used whenever it's connected, and the sound moves to it at once, even in the
-middle of a video.
+middle of a video. If Bluetooth headphones lag behind the picture, **Audio
+timing** under it moves every video's sound up to half a second earlier or
+later; you hear the change as you drag it. A track's own
+[timing](#subtitles) comes on top.
 
 Take the headset off and the video pauses about a second later, and a server
 it plays from hears so. It stays paused when you put the headset back on, with

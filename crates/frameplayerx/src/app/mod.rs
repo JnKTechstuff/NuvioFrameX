@@ -774,6 +774,12 @@ impl App {
             self.ui.keyboard.english = false;
             self.ime_failed = None;
         }
+        if self.settings.audio_delay_ms != self.saved.audio_delay_ms
+            && let Some(p) = &mut self.playback
+        {
+            p.audio_delay_ms = self.settings.audio_delay_ms;
+            p.apply_timing();
+        }
         if self.settings.image_cache_mb != self.saved.image_cache_mb {
             self.services.images.set_limit(self.settings.image_cache_mb);
         }

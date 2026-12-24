@@ -154,6 +154,8 @@ pub struct Playback {
     pub subtitle_signature: fp_library::OriginalSubtitleSignature,
     /// The subtitles Subtitles on / off last turned off, to turn back on.
     pub last_subtitles: Option<Pick>,
+    /// [`Settings::audio_delay_ms`], put on the player with its track's own.
+    pub audio_delay_ms: i32,
     /// The video track, audio and subtitles picked for this video in the
     /// player (see [`Self::save_tracks`]).
     pub picked: fp_library::PickedTracks,
@@ -1020,6 +1022,7 @@ fn open_request(
         managed_subtitles,
         subtitle_signature: original,
         last_subtitles: None,
+        audio_delay_ms: settings.audio_delay_ms,
         picked,
         script_count: scripts.len(),
         last_save: Instant::now(),
@@ -1613,7 +1616,8 @@ impl Playback {
 
     /// Puts the playing tracks' timing on the player.
     pub fn apply_timing(&self) {
-        self.player.set_audio_delay(self.delay_ms(TrackKind::Audio));
+        self.player
+            .set_audio_delay(self.delay_ms(TrackKind::Audio) + self.audio_delay_ms);
         let subtitles = self
             .delay_ms(TrackKind::Subtitles)
             .max(self.earliest_delay_ms(TrackKind::Subtitles));

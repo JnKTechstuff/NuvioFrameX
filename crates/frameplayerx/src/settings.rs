@@ -147,6 +147,9 @@ pub struct Settings {
     pub audio_device: String,
     /// The output picked for the sound; none is the one the headset uses.
     pub audio_output: Option<AudioOutput>,
+    /// Milliseconds later (earlier when negative) every video's sound plays,
+    /// on top of its track's own timing.
+    pub audio_delay_ms: i32,
     pub volume: f32,
     /// The language videos start their audio in: ISO 639-1 or
     /// [`AUTOMATIC`]; none leaves it to each video.
@@ -424,6 +427,7 @@ impl Default for Settings {
             free_decoder: false,
             audio_device: "default".into(),
             audio_output: None,
+            audio_delay_ms: 0,
             volume: 1.0,
             audio_language: None,
             subtitles: SubtitleMode::default(),

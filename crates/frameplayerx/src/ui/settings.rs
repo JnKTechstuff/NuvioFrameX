@@ -871,6 +871,18 @@ fn sound(ui: &mut egui::Ui, v: &mut View) {
         );
         audio_language(r, s, &mut v.state.audio_languages_open);
         audio_device(r, s, v.state, v.actions);
+        let mut delay = s.audio_delay_ms as f32;
+        if r.slider(
+            tr!("settings-audio-timing"),
+            Some(tr!("settings-audio-timing-desc")),
+            &mut delay,
+            -500.0..=500.0,
+            0.0,
+            " ms",
+            0,
+        ) {
+            s.audio_delay_ms = delay.round() as i32;
+        }
     });
     subtitles(ui, s, &mut v.state.languages_open);
     super::subtitle_search::settings(ui, v);
