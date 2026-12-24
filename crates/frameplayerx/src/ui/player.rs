@@ -3941,7 +3941,8 @@ fn video_list(
 }
 
 /// The Quality list: Automatic, Original, then the heights the server can
-/// transcode to. Picking one plays it from where the video is.
+/// transcode to, each at the data rates it offers. Picking one plays it from
+/// where the video is.
 fn quality_list(
     ui: &mut egui::Ui,
     rect: egui::Rect,
@@ -3980,12 +3981,16 @@ fn quality_list(
             );
             row(ui, tr!("tracks-quality-original"), "", Quality::Original);
             for t in &pb.targets {
-                let detail = if t.seekable {
-                    tr!("tracks-quality-transcode")
-                } else {
-                    tr!("tracks-quality-no-seek")
+                let detail = match t.bitrate {
+                    _ if !t.seekable => tr!("tracks-quality-no-seek").into(),
+                    None => tr!("tracks-quality-transcode").into(),
+                    Some(bits) => {
+                        let mbit = bits as f64 / 1e6;
+                        let rate = if mbit < 2.0 { mbit } else { mbit.round() };
+                        tr!("tracks-quality-rate", rate = rate.to_string())
+                    }
                 };
-                row(ui, &t.label, detail, Quality::Transcode(t.id.clone()));
+                row(ui, &t.label, &detail, Quality::Transcode(t.id.clone()));
             }
         },
     );

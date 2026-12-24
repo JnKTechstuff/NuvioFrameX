@@ -486,6 +486,7 @@ tracks-quality-original = 原始
 tracks-quality-file = 原始檔案
 tracks-quality-transcode = 即時轉碼
 tracks-quality-no-seek = 即時，無法跳轉
+tracks-quality-rate = { $rate } Mbit/s
 tracks-quality-playing = 正在轉碼為 { $quality }
 haptics-stroke-bottom = 行程下限
 haptics-stroke-top = 行程上限

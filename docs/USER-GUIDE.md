@@ -1469,11 +1469,16 @@ press it for the Quality list beside the audio tracks and subtitles:
 - **Automatic** (the default): the file as it is. When the file can't play
   here (a format FramePlayerX has no decoder for, or a picture the hardware
   decoder has no room for), it asks the server to transcode it to the
-  tallest height offered and says so on the control bar. It never changes
-  the quality while a video plays.
+  tallest height offered, at a data rate that suits it, and says so on the
+  control bar. It never changes the quality while a video plays.
 - **Original**: the file as it is, whatever happens.
 - A height (**2160p**, **1440p**, …): the server transcodes the file to at
-  most that height, the width in proportion, from where you were.
+  most that height, the width in proportion, from where you were. Jellyfin,
+  Emby and Plex have most heights at several data rates, such as **1080p** at
+  *20 Mbit/s* or at *8 Mbit/s*, as the lists in their own apps do: a higher
+  one looks better, a lower one suits a slower network. Only rates below the
+  file's own are listed. The heights those lists lack, such as 2880p for a VR
+  video, are there at one data rate.
 
 The file always comes first: the server only transcodes when you pick a
 height, or under Automatic when the file can't play.
@@ -1507,9 +1512,10 @@ must permit transcoding. HLS-only delivery is not supported.
 The server does the work, so how far it can go depends on it: a server
 without a graphics card may not keep up with an 8K file, whatever the
 size asked. Jellyfin and Emby send H.264, or HEVC when their admin allowed
-it (Dashboard › Playback › Transcoding), and pick their own limits:
-Jellyfin transcodes to at most 3840 pixels wide, so an 8K 180° video's
-2880p and 2160p both come as 3840×1920.
+it (Dashboard › Playback › Transcoding). The servers have limits of their
+own: Emby needs 36 Mbit/s for anything above 1080p, or the picture comes
+smaller, so it is asked for that much even when the file has less; Plex sends
+at most 20 Mbit/s whatever the size.
 
 ## Display
 

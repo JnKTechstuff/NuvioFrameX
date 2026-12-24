@@ -487,6 +487,7 @@ tracks-quality-original = オリジナル
 tracks-quality-file = 元のファイル
 tracks-quality-transcode = リアルタイムでトランスコード
 tracks-quality-no-seek = リアルタイム、スキップ不可
+tracks-quality-rate = { $rate } Mbit/s
 tracks-quality-playing = { $quality } にトランスコード中
 haptics-stroke-bottom = ストロークの下端
 haptics-stroke-top = ストロークの上端

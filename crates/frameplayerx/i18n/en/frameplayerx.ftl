@@ -660,6 +660,8 @@ tracks-quality-file = The file
 tracks-quality-transcode = Transcoded live
 # Under a height the server can't start transcoding at a time.
 tracks-quality-no-seek = Live, can't skip
+# Under a height: the data rate the server transcodes it at. $rate is like 20 or 1.5.
+tracks-quality-rate = { $rate } Mbit/s
 # Under Automatic: the server is transcoding the file. $quality is like 1440p.
 tracks-quality-playing = Transcoding { $quality }
 haptics-stroke-bottom = Stroke bottom

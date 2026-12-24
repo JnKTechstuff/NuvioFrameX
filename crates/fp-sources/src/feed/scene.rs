@@ -186,6 +186,8 @@ impl SceneInfo {
                 id: s.url.clone(),
                 label: crate::transcode::height_label(s.height),
                 height: s.height,
+                bitrate: None,
+                automatic: true,
                 seekable: s.takes_start(),
             })
             .collect()

@@ -82,7 +82,7 @@ pub enum Timing {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Quality {
     /// The file; when it can't play here, the server transcodes it to the
-    /// tallest height it offers.
+    /// tallest height it offers, at the data rate that suits it.
     #[default]
     Automatic,
     /// The file, whatever happens.
@@ -857,6 +857,11 @@ fn open_request(
         .as_ref()
         .and_then(|id| targets.iter().find(|t| &t.id == id))
         .cloned();
+    let automatic = targets
+        .iter()
+        .find(|t| t.automatic)
+        .filter(|_| req.quality == Quality::Automatic)
+        .cloned();
     let mut notice = None;
     // Read over a network: downloads wait while it plays.
     let mut streams = true;
@@ -868,56 +873,49 @@ fn open_request(
         None => {
             let src = match (&source, &source_session) {
                 (Some(src), Some(session)) => match src.open_playback(&location, session) {
-                    Ok(bytes) => Ok(Some(bytes)),
-                    Err(e)
-                        if src.kind() == fp_sources::SourceKind::Plex
-                            && req.quality == Quality::Automatic
-                            && !targets.is_empty()
-                            && matches!(e, fp_sources::Error::Unsupported(_)) =>
-                    {
-                        log::info!("{label}: {e}; asking Plex to transcode");
-                        Ok(None)
-                    }
-                    Err(e) => Err(OpenError::from(&e)),
+                    Ok(bytes) => Ok(Ok(bytes)),
+                    Err(e) => match &automatic {
+                        Some(t)
+                            if src.kind() == fp_sources::SourceKind::Plex
+                                && matches!(e, fp_sources::Error::Unsupported(_)) =>
+                        {
+                            log::info!("{label}: {e}; asking Plex to transcode");
+                            Ok(Err(t.clone()))
+                        }
+                        _ => Err(OpenError::from(&e)),
+                    },
                 },
                 _ => match &download {
                     Some((_, d)) => opener.open_video(None, &d.video_location()),
                     None => opener.open_video(req.source_id.as_deref(), &location),
                 }
-                .map(Some),
+                .map(Ok),
             }
             .map_err(failed)?;
-            streams = src.as_ref().is_none_or(|s| s.remote());
+            streams = src.as_ref().map_or(true, |s| s.remote());
             let config = player_config(settings, start_at, user_format);
-            match src.map(|src| open_player(src, config, None)) {
-                Some(Ok((p, pick))) => (p, pick, None),
-                Some(Err(e))
-                    if e.cannot_play_here()
-                        && req.quality == Quality::Automatic
-                        && !targets.is_empty() =>
-                {
-                    let t = targets[0].clone();
-                    log::warn!("{label}: {e}; the server transcodes it to {}", t.label);
-                    let (p, pick) = transcoded(&t).map_err(failed)?;
+            let mut instead = |t: TranscodeTarget| {
+                transcoded(&t).map(|(p, pick)| {
                     notice = Some(Notice::new(
                         tr!("notice-pill-transcoding"),
                         tr!("transcode-cannot-play", quality = t.label.as_str()),
                     ));
                     (p, pick, Some(t))
-                }
-                Some(Err(e)) => {
-                    let e = format!("{label}: {}", crate::ui::errors::media(&e));
-                    return Err(failed(e.into()));
-                }
-                None => {
-                    let t = targets[0].clone();
-                    let (p, pick) = transcoded(&t).map_err(failed)?;
-                    notice = Some(Notice::new(
-                        tr!("notice-pill-transcoding"),
-                        tr!("transcode-cannot-play", quality = t.label.as_str()),
-                    ));
-                    (p, pick, Some(t))
-                }
+                })
+            };
+            match src {
+                Ok(src) => match (open_player(src, config, None), automatic) {
+                    (Ok((p, pick)), _) => (p, pick, None),
+                    (Err(e), Some(t)) if e.cannot_play_here() => {
+                        log::warn!("{label}: {e}; the server transcodes it to {}", t.label);
+                        instead(t).map_err(failed)?
+                    }
+                    (Err(e), _) => {
+                        let e = format!("{label}: {}", crate::ui::errors::media(&e));
+                        return Err(failed(e.into()));
+                    }
+                },
+                Err(t) => instead(t).map_err(failed)?,
             }
         }
     };
@@ -3144,6 +3142,8 @@ mod tests {
                     id: h.to_string(),
                     label: format!("{h}p"),
                     height: Some(h),
+                    bitrate: None,
+                    automatic: true,
                     seekable: true,
                 })
                 .to_vec()

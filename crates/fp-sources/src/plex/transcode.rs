@@ -11,6 +11,13 @@ use fp_core::sync::lock;
 use serde_json::Value;
 use std::sync::Arc;
 
+/// Relay passes on 2 Mbit/s, sound included.
+const RELAY_BITRATE: u64 = 1_800_000;
+
+/// What Plex is asked for above 1080p. It sends 20 Mbit/s at most, but less
+/// than half of that, or only 1080p, when asked for no more.
+const WIDE_BITRATE: u64 = 200_000_000;
+
 impl PlexSource {
     pub(super) fn targets(&self, video: &Entry) -> Result<Vec<TranscodeTarget>> {
         let location = self.parse_location(&video.location)?;
@@ -22,37 +29,37 @@ impl PlexSource {
         let height = uint(media, "height").unwrap_or(1080);
         let width = uint(media, "width").unwrap_or(height.saturating_mul(16) / 9);
         let media_id = text(media, "id").ok_or_else(|| Error::parse("Plex media", "missing id"))?;
-        let endpoint = self.client()?;
-        let heights = if endpoint.relay {
-            vec![height.min(720)]
-        } else {
-            transcode::heights_below(height)
-        };
-        let all = heights
+        let file = num(media, "bitrate").map(|b| (b.max(0.0) * 1000.0) as u64);
+        let mut choices = transcode::PLEX.choices(width, height, 30.0, file);
+        if self.client()?.relay {
+            let Some(&smallest) = choices.last() else {
+                return Ok(Vec::new());
+            };
+            choices = vec![transcode::Choice {
+                bitrate: smallest.bitrate.min(RELAY_BITRATE),
+                automatic: true,
+                ..smallest
+            }];
+        }
+        let all = choices
             .into_iter()
-            .map(|h| {
-                let w = ((u64::from(width) * u64::from(h) / u64::from(height.max(1))) as u32)
-                    .max(2)
-                    & !1;
-                let bitrate = if endpoint.relay {
-                    1_800_000
+            .map(|c| {
+                let asked = if c.usual_width() > 1920 {
+                    WIDE_BITRATE
                 } else {
-                    transcode::bitrate(
-                        w,
-                        h,
-                        30.0,
-                        num(media, "bitrate").map(|b| ((b.max(0.0) * 1000.0) as u64, height)),
-                    )
+                    c.bitrate
                 };
                 let mut id = url::form_urlencoded::Serializer::new(String::new());
                 id.append_pair("media", &media_id)
-                    .append_pair("width", &w.to_string())
-                    .append_pair("height", &h.to_string())
-                    .append_pair("bitrate", &bitrate.to_string());
+                    .append_pair("width", &c.width.to_string())
+                    .append_pair("height", &c.height.to_string())
+                    .append_pair("bitrate", &asked.to_string());
                 TranscodeTarget {
                     id: id.finish(),
-                    label: format!("{h}p"),
-                    height: Some(h),
+                    label: transcode::height_label(Some(c.height)),
+                    height: Some(c.height),
+                    bitrate: Some(c.bitrate),
+                    automatic: c.automatic,
                     seekable: true,
                 }
             })

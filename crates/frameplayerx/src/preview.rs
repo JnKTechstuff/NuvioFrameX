@@ -683,10 +683,20 @@ impl Sim {
                 let quality = match *name {
                     "automatic" => Quality::Automatic,
                     "original" => Quality::Original,
-                    label => {
+                    // "1080p", or "1080p@20" for the one at 20 Mbit/s.
+                    name => {
                         let p = self.app.playback.as_ref().ok_or("no video open")?;
-                        let t = p.targets.iter().find(|t| t.label == label);
-                        Quality::Transcode(t.ok_or(format!("no transcode {label}"))?.id.clone())
+                        let (label, rate) = match name.split_once('@') {
+                            Some((label, rate)) => (label, Some(rate)),
+                            None => (name, None),
+                        };
+                        let t = p.targets.iter().find(|t| {
+                            t.label == label
+                                && rate.is_none_or(|r| {
+                                    t.bitrate.is_some_and(|b| r == (b / 1_000_000).to_string())
+                                })
+                        });
+                        Quality::Transcode(t.ok_or(format!("no transcode {name}"))?.id.clone())
                     }
                 };
                 self.app.apply(crate::ui::Action::SelectQuality(quality));

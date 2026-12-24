@@ -178,10 +178,11 @@ pub(crate) fn pick_media_source<'a>(
         .or_else(|| best_media_source(media_sources, max_height))
 }
 
-/// The sizes media source `ms` can be transcoded to: its own, then the
-/// usual heights below it, the width kept in proportion. Their ids are
+/// The sizes and data rates media source `ms` of item `item` can be
+/// transcoded to: its own size, then the usual heights below it, the width
+/// kept in proportion. Their ids are
 /// `<media source>/<width>x<height>/<bits a second>`.
-pub(crate) fn targets_of(ms: &Value) -> Vec<TranscodeTarget> {
+pub(crate) fn targets_of(item: &str, ms: &Value) -> Vec<TranscodeTarget> {
     let Some(source) = text(ms, "Id") else {
         return Vec::new();
     };
@@ -202,17 +203,23 @@ pub(crate) fn targets_of(ms: &Value) -> Vec<TranscodeTarget> {
     let file = video
         .and_then(|v| num(v, "BitRate"))
         .or_else(|| num(ms, "Bitrate"))
-        .map(|b| (b as u64, height));
-    transcode::heights_below(height)
+        .map(|b| b as u64);
+    // Emby numbers its items, where Jellyfin gives them GUIDs.
+    let server = if item.bytes().all(|b| b.is_ascii_digit()) {
+        transcode::EMBY
+    } else {
+        transcode::JELLYFIN
+    };
+    server
+        .choices(width, height, fps, file)
         .into_iter()
-        .map(|h| {
-            let w = ((width as f64 * h as f64 / height as f64 / 2.0).round() as u32 * 2).max(2);
-            TranscodeTarget {
-                id: format!("{source}/{w}x{h}/{}", transcode::bitrate(w, h, fps, file)),
-                label: transcode::height_label(Some(h)),
-                height: Some(h),
-                seekable: true,
-            }
+        .map(|c| TranscodeTarget {
+            id: format!("{source}/{}x{}/{}", c.width, c.height, c.bitrate),
+            label: transcode::height_label(Some(c.height)),
+            height: Some(c.height),
+            bitrate: Some(c.bitrate),
+            automatic: c.automatic,
+            seekable: true,
         })
         .collect()
 }
@@ -1764,13 +1771,16 @@ impl Source for MediaBrowserSource {
         self.api_post_json(path, &body)
     }
 
-    /// The sizes the playing version can be transcoded to: its own and the
-    /// usual heights below, none above the maximum height.
+    /// The sizes and data rates the playing version can be transcoded to, no
+    /// size above the maximum height.
     fn transcode_targets(&self, video: &Entry) -> Vec<TranscodeTarget> {
         match self.with_media_sources(&video.location) {
             Ok(item) => self
                 .playing_version(&video.location, &item)
-                .map(|ms| transcode::within(self.max_height, targets_of(&ms)))
+                .map(|ms| {
+                    let id = text(&item, "Id").unwrap_or_default();
+                    transcode::within(self.max_height, targets_of(&id, &ms))
+                })
                 .unwrap_or_default(),
             Err(e) => {
                 log::warn!("transcode targets of {}: {e}", redact(&video.location));
@@ -2800,19 +2810,27 @@ mod tests {
             {"Type": "Audio"},
             {"Type": "Video", "Width": 7680, "Height": 3840, "RealFrameRate": 59.94, "BitRate": 80000000}
         ]});
-        let t = targets_of(&ms);
-        let labels: Vec<&str> = t.iter().map(|t| t.label.as_str()).collect();
+        let jellyfin = "1179265010567aea9fe79a7bb9648d15";
+        let t = targets_of(jellyfin, &ms);
+        let mut labels: Vec<&str> = t.iter().map(|t| t.label.as_str()).collect();
+        labels.dedup();
         assert_eq!(
             labels,
-            ["3840p", "2880p", "2160p", "1440p", "1080p", "720p"]
+            ["3840p", "2880p", "2160p", "1440p", "1080p", "720p", "480p"]
         );
         assert!(t.iter().all(|t| t.seekable));
         assert_eq!(
             parse_transcode_id(&t[2].id),
-            Some(("ms8k", 4320, 2160, 25_312_500))
+            Some(("ms8k", 4320, 2160, 28_100_000))
+        );
+        assert_eq!(t[2].bitrate, Some(28_100_000));
+        assert_eq!(
+            targets_of("107", &ms)[2].bitrate,
+            Some(60_000_000),
+            "Emby's own list"
         );
         assert_eq!(parse_transcode_id("ms/1x2"), None);
-        assert!(targets_of(&json!({"Id": "a", "MediaStreams": []})).is_empty());
+        assert!(targets_of("1", &json!({"Id": "a", "MediaStreams": []})).is_empty());
 
         let url = transcode_url(
             "http://jf:8096",

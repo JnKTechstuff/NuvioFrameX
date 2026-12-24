@@ -493,6 +493,7 @@ tracks-quality-original = Originale
 tracks-quality-file = Le fichier
 tracks-quality-transcode = Transcodé en direct
 tracks-quality-no-seek = En direct, sans saut
+tracks-quality-rate = { $rate } Mbit/s
 tracks-quality-playing = Transcodage en { $quality }
 haptics-stroke-bottom = Bas du mouvement
 haptics-stroke-top = Haut du mouvement
