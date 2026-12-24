@@ -124,6 +124,7 @@ impl App {
         b.location = location.clone();
         b.loading = true;
         b.error = None;
+        b.new_key = None;
         let lib = self.services.library.clone();
         self.jobs.spawn("list", move || {
             let result = src.list(location.as_deref()).map(|mut e| {
@@ -162,7 +163,17 @@ impl App {
                 }
                 e
             });
+            let mut new_key = None;
             let result = result.map_err(|e| {
+                if let fp_sources::Error::HostKeyChanged {
+                    key, fingerprint, ..
+                } = &e
+                {
+                    new_key = Some(ui::ServerKey {
+                        key: key.clone(),
+                        fingerprint: fingerprint.clone(),
+                    });
+                }
                 let removable = source == crate::services::REMOVABLE_SOURCE;
                 match e {
                     fp_sources::Error::NotInserted => tr!("source-not-inserted").to_string(),
@@ -176,8 +187,40 @@ impl App {
                 source,
                 location,
                 result,
+                new_key,
             }
         });
+    }
+
+    /// Trusts `key` for SFTP source `source` in place of the one it had, and
+    /// lists the folder on screen again.
+    pub(super) fn trust_key(&mut self, source: String, key: String) {
+        if self.source_locked(&source) {
+            self.ask_pin(&source);
+            return;
+        }
+        let mut list = self.services.source_configs.clone();
+        let Some(fp_sources::SourceConfig::Sftp(c)) = list.iter_mut().find(|c| c.id() == source)
+        else {
+            return;
+        };
+        c.host_key = Some(key);
+        let name = c.name.clone();
+        log::info!("trusting another key for {source}");
+        let change = self.services.set_sources(list);
+        if let Some(e) = change.save_error {
+            self.ui.toast(tr!(
+                "source-changed-unsaved",
+                name = name.as_str(),
+                error = e
+            ));
+        }
+        let location = self
+            .ui
+            .folder_mut()
+            .filter(|b| b.source == source)
+            .and_then(|b| b.location.clone());
+        self.browse(source, location);
     }
 
     /// Opens a source at its top in the browser its kind gets: the

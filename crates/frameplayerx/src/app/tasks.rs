@@ -13,6 +13,7 @@ pub(super) enum Job {
         source: String,
         location: Option<String>,
         result: Result<Vec<fp_core::source::Entry>, String>,
+        new_key: Option<ui::ServerKey>,
     },
     /// How far scanning library `source` got.
     ScanStatus {
@@ -435,7 +436,8 @@ impl App {
                 source,
                 location,
                 result,
-            } => self.listed(&source, location.as_deref(), result),
+                new_key,
+            } => self.listed(&source, location.as_deref(), result, new_key),
             Job::ScanStatus { source, status } => {
                 if let Some(s) = self.ui.scans.get_mut(&source) {
                     *s = status;
@@ -944,6 +946,7 @@ impl App {
         source: &str,
         location: Option<&str>,
         result: Result<Vec<fp_core::source::Entry>, String>,
+        new_key: Option<ui::ServerKey>,
     ) {
         let Some(b) = self
             .ui
@@ -953,6 +956,7 @@ impl App {
             return;
         };
         b.loading = false;
+        b.new_key = new_key;
         match result {
             Ok(mut e) => {
                 fp_sources::sort_entries_by(&mut e, self.settings.browse_sort);

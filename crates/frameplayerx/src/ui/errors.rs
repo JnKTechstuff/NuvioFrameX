@@ -36,7 +36,7 @@ pub fn source(e: &fp_sources::Error) -> String {
         E::SmbUnavailable(message) => tr!("error-smb-unavailable", error = message.as_str()),
         E::Sftp(message) => tr!("error-sftp", error = message.as_str()),
         E::SftpUnavailable(message) => tr!("error-sftp-unavailable", error = message.as_str()),
-        E::HostKeyChanged(server) => tr!("error-host-key-changed", server = server.as_str()),
+        E::HostKeyChanged { server, .. } => tr!("error-new-host-key", server = server.as_str()),
         E::KeyPassphrase(file) => tr!("error-key-passphrase", file = file.as_str()),
         E::Nfs(message) => tr!("error-nfs", error = message.as_str()),
         E::NfsUnavailable(message) => tr!("error-nfs-unavailable", error = message.as_str()),

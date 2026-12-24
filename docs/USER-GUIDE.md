@@ -332,10 +332,16 @@ password-protected, a **Key passphrase** row appears: enter the passphrase
 you set when you made the key, not your account password.
 
 The first time it connects, FramePlayerX remembers the server's identity
-key. If the server later answers with a different key, the source stops
-with an error instead of signing in. If you reinstalled the server or gave
-it a new key, remove the source and add it again; otherwise another
-machine may be answering in its place.
+key. If the server later answers with a different key, it doesn't sign in:
+the source's page says so and shows the new key's fingerprint. If you
+reinstalled the server or gave it new keys, press **Trust new key** there,
+and the source works again with its videos' history as it was. If you did
+neither, another machine may be answering in its place. To compare the
+fingerprint, run this on the server; one of its lines should match:
+
+```sh
+for key in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$key"; done
+```
 
 ### WebDAV servers
 

@@ -864,6 +864,13 @@ source-kind-webdav-desc = WebDAV share URL (Nextcloud, NAS), e.g. https://nas.lo
 source-kind-http-desc = Web server folder listing, e.g. http://192.168.1.10:8080/videos/
 source-kind-smb-desc = Windows / Samba server or share, e.g. smb://nas.local/ or smb://nas.local/videos
 source-kind-sftp-desc = A folder on any computer with SSH (Linux, macOS, many NAS), e.g. sftp://pc.local/~/Videos
+# A question on an SFTP source's page: the server shows another identity key than the one trusted for it.
+source-new-key = The server's key has changed
+source-new-key-desc = This is normal after the server was reinstalled or given new keys. If neither happened, another machine may be answering in its place, and it would be sent your sign-in.
+# $key is the new key's fingerprint, such as SHA256:mVPwvezndPv/ARoIadVY98vAC0g+P/5633yTC4d/wXE.
+source-new-key-print = New key: { $key }
+# Short: a button.
+source-new-key-trust = Trust new key
 source-kind-nfs-desc = Linux / NAS NFS export, e.g. nfs://nas.local or nfs://nas.local/volume1/videos
 source-kind-dlna-desc = DLNA media server on your network (Plex, Jellyfin, Emby, Serviio)
 # A name field's hint.
@@ -1649,7 +1656,7 @@ error-smb = SMB error: { $error }
 error-smb-unavailable = SMB unavailable: { $error }
 error-sftp = SFTP error: { $error }
 error-sftp-unavailable = SFTP unavailable: { $error }
-error-host-key-changed = { $server } answered with a different identity key than when it was added. If the server was reinstalled, remove the source and add it again; otherwise another machine may be answering in its place.
+error-new-host-key = { $server } answered with a different identity key than the one trusted for it. If the server was reinstalled, open it in Sources and trust the new key; otherwise another machine may be answering in its place.
 error-key-passphrase = { $file } is password-protected and the saved passphrase doesn't unlock it. Edit the source and enter the key's passphrase.
 error-nfs = NFS error: { $error }
 error-nfs-unavailable = NFS unavailable: { $error }

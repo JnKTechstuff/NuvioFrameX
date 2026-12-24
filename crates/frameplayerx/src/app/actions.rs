@@ -248,6 +248,7 @@ impl App {
             Action::SetSourcePin { source, pin } => self.set_source_pin(&source, pin),
             Action::OpenSource(source) => self.open_source(source),
             Action::Browse { source, location } => self.browse(source, location),
+            Action::TrustKey { source, key } => self.trust_key(source, key),
             Action::Catalog { source, seq, load } => {
                 self.catalog_job(source, seq, load, Duration::ZERO);
             }
