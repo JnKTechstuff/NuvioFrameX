@@ -1104,9 +1104,10 @@ with a chroma key.
 The adjust panel's **Picture** tab changes the colours of the video that is
 playing, and Settings › **Picture** where every video starts:
 
-- **Exposure** gives more or less light, as on a camera: 1 doubles it, -1
-  halves it. Black stays black and bright parts keep their detail, so it
-  suits a video that is too dark or too bright as a whole.
+- **Exposure** gives more or less light, as on a camera: each 1 up doubles
+  it, each 1 down halves it. Black stays black and bright parts keep their
+  detail, so it suits a video that is too dark or too bright as a whole. An
+  HDR film with very dark scenes may need 4 or 5.
 - **Brightness** lifts or lowers everything by the same amount, black too.
 - **Contrast** spreads dark and bright further apart, and **Saturation**
   makes colours stronger or weaker, down to black and white at 0.
