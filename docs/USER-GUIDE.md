@@ -1576,7 +1576,7 @@ picture. Play/pause and seeking are under either thumb.
 
 | Control | Right hand | Left hand |
 |---|---|---|
-| Thumbstick left / right | Seek back / forward 10 s (adjustable; hold to repeat). Pointing at a list: previous / next page. Pointing at a slider: one fine step | The same |
+| Thumbstick left / right | Seek back / forward 10 s (adjustable); held, moves [along the seek bar](#the-control-bar). Pointing at a list: previous / next page. Pointing at a slider: one fine step | The same |
 | Thumbstick up / down | Volume (or scroll a menu you point at) | Tilt the picture (or scroll a menu you point at) |
 | Thumbstick press | Mute | Reset the picture |
 | A / D-pad down | Play / pause | Play / pause |
@@ -1585,7 +1585,7 @@ picture. Play/pause and seeking are under either thumb.
 | Y / D-pad up | Next video | Show or hide the controls |
 | Menu / View | Browse | Recenter |
 | Bumper | Forward 1 minute | Back 1 minute |
-| Grip + thumbstick | Up / down raises or lowers you, or a flat screen | Left / right turns the picture, down zooms in, up zooms out |
+| Grip + thumbstick | Left / right goes one [frame](#one-frame-at-a-time) back or forward (hold to repeat), up / down raises or lowers you, or a flat screen | Left / right turns the picture, down zooms in, up zooms out |
 | Grip + X / Y | Previous / next [chapter or bookmark](#chapters-and-bookmarks) (back within 3 s of one's start goes to the one before) | Grip + D-pad left: the next [preset](#presets); D-pad up as without the grip |
 | Grip + A | Bookmark where you are | As without the grip |
 | Grip + thumbstick press | Subtitles off, or back on: the ones you had, else those in your language | As without the grip |
@@ -1646,6 +1646,12 @@ take a moment; a video the server transcodes has none. **Settings › Playback �
 Seek bar previews** turns the pictures off. Press the video's length after the
 seek bar to show how much is left instead, and again for the length;
 FramePlayerX keeps your choice.
+
+Holding the thumbstick left or right moves along the seek bar without
+pointing at it, with the same time and picture: faster the further you push
+it, and back again if you push it the other way. The video plays on
+meanwhile, and jumps there when you let go. If the controls were hidden, they
+show only until then.
 
 Above the bar's left end are the time of day, when the video ends at the speed
 playing (unless it loops) and how full the headset's battery is: amber once it
@@ -1732,6 +1738,14 @@ at the video's beginning or lasts to its end. Press either again to move
 it. Seek past the part to watch on from there, back into it to repeat it
 again, and press ✕ to stop. The part is forgotten when the video closes.
 
+### One frame at a time
+
+To stop on an exact moment, hold the right grip and push the thumbstick
+left or right: the video pauses and goes one frame back or forward, and
+keeps stepping while you hold it. **Frame by frame** on the adjust panel's
+**Chapters** tab has a button for each direction, and a keyboard has
+`Ctrl + ←` and `Ctrl + →`.
+
 ### Skipping intros, recaps and credits
 
 Where Jellyfin, Emby or Plex marks a video's intro, recap or credits,
@@ -1792,6 +1806,7 @@ To begin with:
 |---|---|
 | `Space`, `K` or Media Play | Play / pause |
 | `←` / `→`, or `J` / `L` | Seek back / forward (uses Thumbstick seek; hold to repeat) |
+| `Ctrl + ←` / `Ctrl + →` | One frame back / forward (hold to repeat) |
 | `Shift + ←` / `Shift + →`, or `,` / `.` | Back / forward 1 minute |
 | `<` / `>` (`Shift + ,` / `Shift + .`) | Slower / faster playback (`0.5×` to `2×`) |
 | `P` / `N`, or Media Previous / Next | Previous / next video |

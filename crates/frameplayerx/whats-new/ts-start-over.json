@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "Starting a .ts or .m2ts video over now begins at its very first moment, not a second or two in.",
+  "de": "Von vorn abgespielt beginnen .ts- und .m2ts-Videos jetzt ganz am Anfang statt ein, zwei Sekunden später.",
+  "es": "Al volver a empezar un vídeo .ts o .m2ts, ahora comienza en su primer instante y no uno o dos segundos después.",
+  "fr": "Une vidéo .ts ou .m2ts relancée depuis le début commence maintenant à son tout premier instant, et non une ou deux secondes plus loin.",
+  "pl": "Filmy .ts i .m2ts odtwarzane od nowa zaczynają się teraz od samego początku, a nie sekundę lub dwie dalej.",
+  "ja": ".ts や .m2ts の映像を最初から再生し直すと、1～2秒進んだところからではなく、本当の先頭から始まるようになりました。",
+  "zh-CN": "从头重新播放 .ts 或 .m2ts 视频时，现在会从最开始的画面播放，而不是从一两秒后开始。",
+  "zh-TW": "從頭重新播放 .ts 或 .m2ts 影片時，現在會從最開始的畫面播放，而不是從一兩秒後開始。"
+}

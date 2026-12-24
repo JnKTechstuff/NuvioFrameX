@@ -127,7 +127,7 @@ settings-reset-controls = Reset to defaults
 settings-resume = Resume where I left off
 settings-resume-desc = Videos start again from the last position.
 settings-seek-step = Thumbstick seek
-settings-seek-step-desc = How far one push of the thumbstick jumps.
+settings-seek-step-hold-desc = How far one push of the thumbstick jumps. Holding it moves along the seek bar instead.
 settings-auto-hide = Hide controls after
 settings-auto-hide-desc = While playing, without moving the pointer.
 settings-seek-previews = Seek bar previews
@@ -603,6 +603,7 @@ adjust-edge-trim = Edge trim
 # Cut-out: the person left when the background is made see-through.
 adjust-edge-trim-desc = Pulls the edge of the cut-out inwards, to take off a thin line of background.
 adjust-no-chapters = No chapters or bookmarks. Bookmark, on the control bar, marks where you are.
+adjust-frames-desc = Pauses, and steps one frame back or forward.
 # Part of the video repeats, between a start and an end the viewer marks.
 adjust-loop-part = Loop a part
 adjust-loop-part-desc = Repeats the video between a start and an end you mark.
@@ -1192,6 +1193,9 @@ action-previous-chapter = Previous chapter
 action-next-chapter = Next chapter
 action-seek-back = Seek back
 action-seek-forward = Seek forward
+# A frame is one still picture of the video.
+action-frame-back = Frame back
+action-frame-forward = Frame forward
 action-back-minute = Back 1 minute
 action-forward-minute = Forward 1 minute
 action-mute = Mute
@@ -1233,6 +1237,7 @@ action-short-next-preset = Next preset
 action-short-room = Room
 # What a thumbstick direction does.
 action-seek = Seek
+action-frames = Frame by frame
 action-tilt = Tilt the picture
 action-turn = Turn the picture
 action-height = Raise or lower yourself
@@ -1240,6 +1245,8 @@ action-height = Raise or lower yourself
 action-short-tilt = Tilt
 # Very short: a label beside the controller picture.
 action-short-turn = Turn
+# Very short: a label beside the controller picture. Steps single frames.
+action-short-frames = Frames
 # A controller button: use Steam's word for the D-pad.
 button-dpad-down = D-pad down
 button-dpad-right = D-pad right

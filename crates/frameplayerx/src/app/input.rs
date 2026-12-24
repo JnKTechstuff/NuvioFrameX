@@ -304,6 +304,12 @@ impl App {
                 self.apply(Action::SeekRelative(self.settings.seek_step * dir as f64));
                 buzz.push((self.pointer.active, 0.15, 10));
             }
+            Cmd::Scrub(push) => self.stick_scrub(push, input.dt, buzz),
+            Cmd::ScrubEnd => self.end_stick_scrub(),
+            Cmd::Frame(dir) => {
+                self.apply(Action::StepFrame(dir > 0));
+                buzz.push((self.pointer.active, 0.15, 10));
+            }
             Cmd::Skip(dir) => {
                 self.apply(Action::SeekRelative(60.0 * dir as f64));
                 self.ui.toast(if dir > 0 {
@@ -733,6 +739,50 @@ impl App {
         });
     }
 
+    /// Moves along the seek bar by a held thumbstick, showing it meanwhile.
+    fn stick_scrub(&mut self, push: f32, dt: f32, buzz: &mut Vec<(usize, f32, i64)>) {
+        let Some(p) = &self.playback else { return };
+        let duration = p.player.duration();
+        if !p.player.can_seek() || !(duration.is_finite() && duration > 0.0) {
+            return;
+        }
+        if self.stick_scrub.is_none() {
+            self.stick_scrub = Some(StickScrub {
+                open: self.open_seq,
+                controls: self.ui_visible,
+                browser: self.show_browser,
+            });
+            self.ui.scrub = Some(p.player.position());
+            buzz.push((self.pointer.active, 0.15, 10));
+        } else if self.stick_scrub.as_ref().map(|s| s.open) != Some(self.open_seq) {
+            // Another video began under it: that one plays on.
+            self.ui.scrub = None;
+            return;
+        }
+        let at = self.ui.scrub.unwrap_or_else(|| p.player.position());
+        let moved = scrub_speed(push, duration) * dt as f64;
+        self.ui.scrub = Some((at + moved).clamp(0.0, duration));
+        self.ui_visible = true;
+        self.show_browser = false;
+        self.panels[BAR].request_repaint();
+    }
+
+    /// The thumbstick was let go: plays from there, with what showed before
+    /// showing again.
+    fn end_stick_scrub(&mut self) {
+        let Some(s) = self.stick_scrub.take() else {
+            return;
+        };
+        let at = self.ui.scrub.take();
+        if s.open == self.open_seq && self.playback.is_some() {
+            self.ui_visible = s.controls;
+            self.show_browser = s.browser;
+            if let Some(at) = at {
+                self.apply(Action::Seek(at));
+            }
+        }
+    }
+
     /// Plays the next audio track, and names it.
     fn next_audio(&mut self) {
         let Some(p) = &self.playback else { return };
@@ -771,6 +821,19 @@ fn one_star_more(now: u8) -> u8 {
 /// Seconds into a chapter within which Previous chapter goes to the one
 /// before it rather than its start.
 const CHAPTER_GRACE: f64 = 3.0;
+
+/// Seconds of video a second that a held thumbstick moves by, pushed from 0
+/// to 1 (back when negative) in a video `duration` long: from slow enough to
+/// find a moment to the whole video in 15 seconds, or 4 minutes a second.
+fn scrub_speed(push: f32, duration: f64) -> f64 {
+    const SLOWEST: f64 = 2.0;
+    let fastest = (duration / 15.0).clamp(10.0, 240.0);
+    let push = push as f64;
+    if push == 0.0 {
+        return 0.0;
+    }
+    (SLOWEST * (fastest / SLOWEST).powf(push.abs())).copysign(push)
+}
 
 #[cfg(test)]
 mod tests {
@@ -1022,6 +1085,17 @@ mod tests {
             Some(KeyAction::Mute)
         );
         assert!(app.ui.toast.is_some(), "reassignment shows a toast");
+    }
+
+    #[test]
+    fn a_held_thumbstick_goes_faster_the_further_it_is_pushed() {
+        let film = 2.0 * 3600.0;
+        assert_eq!(scrub_speed(0.0, film), 0.0);
+        assert!((scrub_speed(1.0, film) - 240.0).abs() < 1e-6);
+        assert!((scrub_speed(-1.0, film) + 240.0).abs() < 1e-6);
+        assert!((scrub_speed(1.0, 600.0) - 40.0).abs() < 1e-6);
+        assert!(scrub_speed(0.2, film) < 6.0, "slow enough for a scene");
+        assert!((scrub_speed(1.0, 20.0) - 10.0).abs() < 1e-6);
     }
 
     #[test]

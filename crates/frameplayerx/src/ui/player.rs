@@ -1342,7 +1342,9 @@ fn seek_bar(
 ) -> Option<SeekHover> {
     let duration = pb.player.duration().max(0.001);
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 36.0), Sense::click_and_drag());
-    let active = resp.hovered() || resp.dragged();
+    // The held thumbstick is moving along it.
+    let by_stick = state.scrub.is_some() && !resp.dragged();
+    let active = resp.hovered() || resp.dragged() || by_stick;
     let t = ui.ctx().animate_bool_with_time(resp.id, active, 0.12);
     let painter = ui.painter();
     let h = 8.0 + t * 4.0;
@@ -1412,6 +1414,8 @@ fn seek_bar(
     let to_time = |x: f32| ((x - track.left()) / track.width()).clamp(0.0, 1.0) as f64 * duration;
     let shown = if resp.dragged() {
         resp.interact_pointer_pos().map(|p| p.x)
+    } else if by_stick {
+        Some(to_x(frac))
     } else {
         held
     };
@@ -2947,11 +2951,36 @@ fn loop_part_row(r: &mut widgets::Rows, pb: &crate::playback::Playback, actions:
     });
 }
 
-/// Chapters tab: a part of the video to repeat, its chapters and bookmarks
-/// to go to, and how playback is going.
+/// The row that goes through the video a frame at a time.
+fn frames_row(r: &mut widgets::Rows, actions: &mut Vec<Action>) {
+    r.row(
+        tr!("action-frames"),
+        Some(tr!("adjust-frames-desc")),
+        |ui| {
+            // Laid out right to left.
+            for (icon, tip, forward) in [
+                (icons::CARET_RIGHT, tr!("action-frame-forward"), true),
+                (icons::CARET_LEFT, tr!("action-frame-back"), false),
+            ] {
+                if widgets::icon_button(ui, icon, 44.0, false)
+                    .tip(tip)
+                    .clicked()
+                {
+                    actions.push(Action::StepFrame(forward));
+                }
+            }
+        },
+    );
+}
+
+/// Chapters tab: single frames, a part of the video to repeat, its chapters
+/// and bookmarks to go to, and how playback is going.
 fn chapters_tab(ui: &mut egui::Ui, pb: &crate::playback::Playback, actions: &mut Vec<Action>) {
     if pb.player.can_seek() {
-        widgets::rows(ui, |r| loop_part_row(r, pb, actions));
+        widgets::rows(ui, |r| {
+            frames_row(r, actions);
+            loop_part_row(r, pb, actions);
+        });
         ui.add_space(6.0);
     }
     if pb.markers.is_empty() {

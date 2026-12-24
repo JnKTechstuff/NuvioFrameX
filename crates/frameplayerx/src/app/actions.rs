@@ -81,6 +81,11 @@ impl App {
                     p.seek_relative(d);
                 }
             }
+            Action::StepFrame(forward) => {
+                if let Some(p) = self.player() {
+                    p.step_frame(forward);
+                }
+            }
             Action::SetSpeed(s) => {
                 if let Some(p) = self.player() {
                     p.set_speed(s.clamp(0.25, 3.0));
