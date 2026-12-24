@@ -2,9 +2,33 @@
 
 use super::*;
 use crate::folder_playback::{Incomplete, ScanOptions};
+use std::collections::HashMap;
 use std::sync::atomic::Ordering;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 pub(super) type FolderPlayAllResult = Result<(Vec<OpenRequest>, Incomplete), String>;
+
+/// Stars on their way to a feed's server. Several presses in a row are
+/// several jobs, any of which could get there last: they go one at a time,
+/// each with the stars the scene was given most recently.
+#[derive(Default)]
+pub(super) struct FeedRatings {
+    waiting: Mutex<HashMap<String, u8>>,
+    sending: Mutex<()>,
+}
+
+impl FeedRatings {
+    fn waiting(&self) -> MutexGuard<'_, HashMap<String, u8>> {
+        self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Hands `send` the scene's stars, unless an earlier call took them.
+    fn send<E>(&self, url: &str, send: impl FnOnce(u8) -> Result<(), E>) -> Result<(), E> {
+        let _one_at_a_time = self.sending.lock().unwrap_or_else(PoisonError::into_inner);
+        let rating = self.waiting().remove(url);
+        rating.map_or(Ok(()), send)
+    }
+}
 
 fn request_source(library: &Library, req: &OpenRequest) -> Option<String> {
     fp_sources::location_owner(&req.location)
@@ -1044,6 +1068,36 @@ impl App {
         });
     }
 
+    /// Gives a scene's stars to its server, when that is one that takes them.
+    pub(super) fn rate_feed(&mut self, source: &str, url: String, rating: u8) {
+        let Some(src) = self
+            .services
+            .opener
+            .source(source)
+            .filter(|s| s.kind() == fp_sources::SourceKind::HereSphere)
+        else {
+            return;
+        };
+        let ratings = self.feed_ratings.clone();
+        ratings.waiting().insert(url.clone(), rating);
+        self.jobs.spawn("feed-rating", move || {
+            let Some(feed) = src.as_scene_feed() else {
+                return Job::Done;
+            };
+            let given = ratings.send(&url, |rating| {
+                if feed.scene(&url, false)?.write_rating {
+                    feed.set_rating(&url, rating)
+                } else {
+                    Ok(())
+                }
+            });
+            match given {
+                Ok(()) => Job::Done,
+                Err(e) => Job::Toast(tr!("server-refused", error = ui::errors::source(&e))),
+            }
+        });
+    }
+
     /// Lists a feed's scenes: the last listing at once, then the server's,
     /// then (HereSphere) its scan.
     pub(super) fn load_feed(&mut self, source: String) {
@@ -1209,6 +1263,25 @@ mod tests {
         assert_eq!(found_around(true, &added, &found, "b"), None);
         // Deleted while the walk ran.
         assert_eq!(found_around(true, &alone, &found[..1], "b"), None);
+    }
+
+    #[test]
+    fn a_server_gets_the_last_stars_given_and_only_once() {
+        let ratings = FeedRatings::default();
+        let mut sent = Vec::new();
+        for n in [1, 2, 3] {
+            ratings.waiting().insert("a".into(), n);
+        }
+        ratings.waiting().insert("b".into(), 5);
+        // One job for each press.
+        for url in ["a", "a", "b", "a"] {
+            let send = |n| {
+                sent.push((url, n));
+                Ok::<_, ()>(())
+            };
+            ratings.send(url, send).unwrap();
+        }
+        assert_eq!(sent, [("a", 3), ("b", 5)]);
     }
 
     #[test]

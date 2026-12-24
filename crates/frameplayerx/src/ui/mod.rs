@@ -410,6 +410,12 @@ pub enum Action {
         url: String,
         on: bool,
     },
+    /// Gives a feed scene stars on the server, or takes them away (0).
+    FeedRating {
+        source: String,
+        url: String,
+        rating: u8,
+    },
     /// Plays a feed scene from this file wherever it is opened (`None`:
     /// the tallest that fits).
     FeedVersion {

@@ -378,6 +378,7 @@ pub struct App {
     /// are being fetched.
     feed_queue: std::collections::VecDeque<(String, String)>,
     feed_busy: usize,
+    feed_ratings: Arc<sources::FeedRatings>,
     /// The downloads' generation last shown.
     downloads_seen: u64,
     quit: bool,
@@ -604,6 +605,7 @@ impl App {
             feed_queue: Default::default(),
             downloads_seen: 0,
             feed_busy: 0,
+            feed_ratings: Arc::default(),
             quit: false,
             restart: false,
         };

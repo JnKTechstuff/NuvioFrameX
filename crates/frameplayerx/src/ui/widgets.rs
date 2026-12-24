@@ -731,6 +731,40 @@ pub fn section_label(ui: &mut Ui, text: &str) {
     ui.label(job);
 }
 
+/// Five stars, lit up to `rating`; the rating the one pressed gives, or 0
+/// for the one already given.
+pub fn stars(ui: &mut Ui, rating: f32) -> Option<u8> {
+    let mut given = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        for n in 1..=5u8 {
+            let on = f32::from(n) <= rating;
+            let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
+            let t = anim(ui, resp.id, resp.hovered());
+            let size = 28.0 + t * 3.0;
+            ui.painter().text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                super::icons::STAR,
+                if on {
+                    theme::icon_fill(size)
+                } else {
+                    theme::icon(size)
+                },
+                if on {
+                    theme::WARN
+                } else {
+                    theme::TEXT_3.lerp_to_gamma(theme::WARN, t)
+                },
+            );
+            if resp.tip(&format!("{n}/5")).clicked() {
+                given = Some(if f32::from(n) == rating { 0 } else { n });
+            }
+        }
+    });
+    given
+}
+
 /// A raised group of rows.
 pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     if dimensional(ui) {

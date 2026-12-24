@@ -201,9 +201,11 @@ impl App {
                 let r = self.services.library.set_favorite(id, f);
                 self.library_changed("the favorite", |e| tr!("error-save-favorite", error = e), r);
             }
-            Action::SetRating(id, r) => {
-                let r = self.services.library.set_rating(id, r);
-                self.library_changed("the rating", |e| tr!("error-save-rating", error = e), r);
+            Action::SetRating(id, rating) => {
+                self.save_rating(id, rating);
+                if let Ok(Some(r)) = self.services.library.get(id) {
+                    self.rate_feed(&r.source_id, r.location, rating);
+                }
             }
             Action::SetUserFormat(id, f) => {
                 let r = self.services.library.set_user_format(id, f);
@@ -291,6 +293,16 @@ impl App {
             } => self.queue_feed_scenes(&source, urls, front),
             Action::FeedScene { source, url } => self.load_feed_scene(source, url),
             Action::FeedFavorite { source, url, on } => self.mark_feed_favorite(&source, url, on),
+            Action::FeedRating {
+                source,
+                url,
+                rating,
+            } => {
+                if let Ok(Some(r)) = self.services.library.get_by_location(&url) {
+                    self.save_rating(r.id, rating);
+                }
+                self.rate_feed(&source, url, rating);
+            }
             Action::FeedVersion {
                 source,
                 url,
@@ -729,6 +741,11 @@ impl App {
         self.ui.invalidate();
         // The frames where videos were left off go.
         self.services.wake_worker();
+    }
+
+    fn save_rating(&mut self, id: fp_library::MediaId, rating: u8) {
+        let r = self.services.library.set_rating(id, rating);
+        self.library_changed("the rating", |e| tr!("error-save-rating", error = e), r);
     }
 
     /// After a change to the library: re-query what shows it, and say so

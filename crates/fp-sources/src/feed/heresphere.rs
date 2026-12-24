@@ -93,6 +93,7 @@ pub fn parse_heresphere_video(v: &Value, base: &str) -> SceneInfo {
         favorite: boolean(v, "isFavorite"),
         event_server: url_field(v, "eventServer", base),
         write_favorite: boolean(v, "writeFavorite").unwrap_or(false),
+        write_rating: boolean(v, "writeRating").unwrap_or(false),
         version: None,
     }
 }

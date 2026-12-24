@@ -186,8 +186,9 @@ A source is where videos come from: a folder on the headset, a share or
 server on your network, or a media server. Add one under **Sources › Add
 source**, then open it from Home. Each kind below is described the same
 way: how to add it, what browsing it offers, and where it keeps your watch
-state (resume points, watched marks and favorites; ratings always stay on
-the headset).
+state (resume points, watched marks and favorites; ratings stay on the
+headset, except on a [HereSphere API](#deovr-feeds-and-heresphere-apis) that
+takes them).
 
 | Source | Videos from | Watch state |
 |---|---|---|
@@ -544,7 +545,9 @@ heights it [transcodes](#server-transcoding) to.
   ones HereSphere itself sends (open, play, pause and close, with the
   position), from which the server counts plays and keeps resume points;
   ♡ on a scene's page makes it a favourite on a server that takes
-  favourites. A DeoVR feed keeps none, so it stays on the headset.
+  favourites, and the stars you give it, there or in the watch history, are
+  saved on one that takes ratings. A DeoVR feed takes none of this, so it
+  stays on the headset.
 
 The server's scene groups are chips over a grid of scenes. Search the
 chosen group (or *All*) across titles, studios, performers and tags; order
