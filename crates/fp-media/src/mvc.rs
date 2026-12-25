@@ -19,27 +19,21 @@
 //!   apart in what the rewrite allows (spatial direct prediction's
 //!   colZeroFlag), as an inter-view one does in MVC; when the inter-view
 //!   reference is also a short-term reference of the base view, a copy of
-//!   it (all macroblocks skipped) stands in, decoded but not shown;
-//! - temporal direct prediction and implicit weights go by picture order
-//!   count distances: a stream they'd come out differently for is rewritten
-//!   again from the last keyframe shown with picture order counts closer to
-//!   its views' own ([`Rewriter::retry_closer`]);
-//! - where the views' scaling lists differ, the second view's are written
-//!   out in picture parameter sets of its own.
+//!   it (all macroblocks skipped) stands in, decoded but not shown.
 //!
-//! The rewrite gives up, and the left eye plays alone, on long-term
-//! references, MMCO 5, fields, more than two views, views that differ in
-//! size or sample format, and distances that leave no room between them for
-//! the pictures the rewrite adds. None of that was seen on 3D Blu-ray:
-//! Blu-ray 3D is progressive, and every disc tried decoded bit-exactly (each
-//! view compared with edge264-mvc's) through FFmpeg's H.264 decoder.
+//! The rewrite gives up, and the left eye plays alone, on what makes the
+//! pictures depend on picture order counts or long-term references (temporal
+//! direct prediction, implicit weighted prediction, long-term references,
+//! MMCO 5), on fields, on more than two views and on views that decode
+//! their samples differently. None of that was seen on 3D Blu-ray: Blu-ray
+//! 3D is progressive, and every disc tried decoded bit-exactly (each view
+//! compared with edge264-mvc's) through FFmpeg's H.264 decoder.
 //!
 //! Both eyes are put side by side into one picture twice as wide, which the
 //! renderer shows as full side-by-side 3D.
 
 pub(crate) mod bits;
 mod rewrite;
-mod scaling;
 pub(crate) mod syntax;
 
 use crate::decode::{Decoder, Frame, Packet, Skip};
@@ -222,14 +216,11 @@ pub(crate) struct MvcDecoder {
     aus: u64,
     /// The access unit being gathered.
     unit: Option<Unit>,
-    /// The access units from the last keyframe shown on, to decode again
-    /// when the rewrite changes or gives up. A later keyframe won't do, as
-    /// frames from before it can still be in the decoder.
+    /// The access units since the last keyframe, to decode again in 2D
+    /// when the rewrite gives up.
     history: Vec<Unit>,
-    /// The pts of the last frame shown, and whether pictures up to it are
-    /// being decoded again, not to be shown twice.
+    /// After going 2D, the frames shown up to this pts are not shown again.
     shown: Option<i64>,
-    again: bool,
     /// A base view frame waiting for its second view.
     left: Option<(Frame, Tag)>,
     scratch: Frame,
@@ -281,7 +272,6 @@ impl MvcDecoder {
             unit: None,
             history: Vec::new(),
             shown: None,
-            again: false,
             left: None,
             scratch: Frame::new(),
             skip: None,
@@ -366,7 +356,9 @@ impl MvcDecoder {
     /// base view), queued for the decoder.
     fn access_unit(&mut self, unit: Unit) -> Result<()> {
         if self.two_d.is_none() {
-            self.trim_history();
+            if unit.key || self.history.len() >= 600 {
+                self.history.clear();
+            }
             self.history.push(unit.clone());
         }
         let au = self.aus;
@@ -394,14 +386,21 @@ impl MvcDecoder {
                     return Ok(());
                 }
                 Err(Bad::Unsupported(why)) => {
-                    if self.rewriter.retry_closer() {
-                        log::debug!("MVC: {why}; starting again with them closer");
-                    } else {
-                        log::warn!("3D Blu-ray video (MVC): {why}; playing its left eye alone");
-                        self.two_d = Some(why);
-                        self.wait_key = true;
+                    log::warn!("3D Blu-ray video (MVC): {why}; playing its left eye alone");
+                    self.two_d = Some(why);
+                    self.inner.flush();
+                    self.queue.clear();
+                    self.tags.clear();
+                    self.left = None;
+                    self.wait_key = true;
+                    // Again from the last keyframe, base view alone.
+                    let history = std::mem::take(&mut self.history);
+                    if let Some((current, earlier)) = history.split_last() {
+                        for u in earlier {
+                            self.access_unit(u.clone())?;
+                        }
+                        return self.access_unit(current.clone());
                     }
-                    return self.decode_again();
                 }
             }
         }
@@ -423,31 +422,6 @@ impl MvcDecoder {
         self.queue_picture(out, tag(None), unit.key)
     }
 
-    fn trim_history(&mut self) {
-        let shown = |u: &Unit| u.key && self.shown.is_some_and(|t| u.pts <= t);
-        let mut from = self.history.iter().rposition(shown).unwrap_or(0);
-        if self.history.len() - from >= 600 {
-            // Too much to keep: from the last keyframe, or the next one.
-            let key = self.history.iter().rposition(|u| u.key);
-            from = key.filter(|&k| k > from).unwrap_or(self.history.len());
-        }
-        self.history.drain(..from);
-    }
-
-    /// Starts the decoder again from the last keyframe shown, after a change
-    /// in how the stream is rewritten.
-    fn decode_again(&mut self) -> Result<()> {
-        self.inner.flush();
-        self.queue.clear();
-        self.tags.clear();
-        self.left = None;
-        self.again = self.shown.is_some();
-        for unit in std::mem::take(&mut self.history) {
-            self.access_unit(unit)?;
-        }
-        Ok(())
-    }
-
     fn queue_picture(&mut self, data: Vec<u8>, tag: Tag, key: bool) -> Result<()> {
         let pkt = Packet::new();
         let t = self.next_tag;
@@ -466,9 +440,8 @@ impl MvcDecoder {
         }
         self.tags.insert(t, tag);
         // Tags of pictures the decoder never gave back (damaged ones).
-        let queued = self.queue.len();
-        if self.tags.len() > 512 + queued {
-            self.tags.retain(|&k, _| k > t - queued as i64 - 256);
+        if self.tags.len() > 512 {
+            self.tags.retain(|&k, _| k > t - 256);
         }
         self.queue.push_back(pkt);
         Ok(())
@@ -543,11 +516,10 @@ impl MvcDecoder {
             }
             self.skip = None;
         }
-        if self.again && self.shown.is_some_and(|t| tag.pts <= t) {
-            return Ok(false);
+        match self.shown {
+            Some(t) if self.two_d.is_some() && tag.pts <= t => return Ok(false),
+            _ => self.shown = Some(tag.pts),
         }
-        self.again = false;
-        self.shown = Some(tag.pts);
         // SAFETY: both are decoded frames of the same size and format; out
         // is ours to fill.
         unsafe { side_by_side(out.as_ptr(), left.as_ptr(), right.as_ptr())? };
@@ -566,7 +538,6 @@ impl MvcDecoder {
         self.unit = None;
         self.history.clear();
         self.shown = None;
-        self.again = false;
         self.queue.clear();
         self.tags.clear();
         self.left = None;

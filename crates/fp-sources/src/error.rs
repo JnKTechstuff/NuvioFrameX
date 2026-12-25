@@ -70,13 +70,8 @@ pub enum Error {
     SftpUnavailable(String),
     /// The server's key isn't the one trusted for the source: another
     /// machine answers at its address, or the server was reinstalled.
-    /// `key` is the one it showed, in OpenSSH form.
-    #[error("{server}: the server's key changed to {fingerprint}")]
-    HostKeyChanged {
-        server: String,
-        key: String,
-        fingerprint: String,
-    },
+    #[error("{0}: the server's key changed")]
+    HostKeyChanged(String),
     /// The key file is password-protected and the passphrase is missing or
     /// doesn't unlock it.
     #[error("{0}: the key file's passphrase is missing or wrong")]

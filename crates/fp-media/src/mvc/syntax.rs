@@ -3,7 +3,6 @@
 
 use super::Bad;
 use super::bits::{Reader, Writer, stop_bit};
-use super::scaling;
 use std::sync::Arc;
 
 /// Profiles whose SPS carries chroma format, bit depths and scaling lists.
@@ -22,7 +21,7 @@ pub(crate) struct Sps {
     pub transform_bypass: bool,
     /// Each scaling list's delta_scale codes as read (None when the list is
     /// absent); None without seq_scaling_matrix_present_flag.
-    pub scaling: Option<scaling::Coded>,
+    pub scaling: Option<Vec<Option<Vec<i32>>>>,
     pub log2_max_frame_num: u32,
     pub poc_type: u32,
     pub log2_max_poc_lsb: u32,
@@ -107,8 +106,7 @@ impl Sps {
     }
 
     /// Whether a view coded with `other` decodes its samples the same way:
-    /// everything but the numbering of frames and pictures, and the scaling
-    /// lists, which a PPS can carry too.
+    /// everything but the numbering of frames and pictures.
     pub(crate) fn decodes_like(&self, other: &Sps) -> Result<(), Bad> {
         let same = [
             ("chroma format", self.chroma_format == other.chroma_format),
@@ -122,6 +120,7 @@ impl Sps {
                     == (other.bit_depth_luma_minus8, other.bit_depth_chroma_minus8),
             ),
             ("lossless", self.transform_bypass == other.transform_bypass),
+            ("scaling lists", self.scaling == other.scaling),
             (
                 "picture size",
                 (self.width_mbs, self.height_map_units)
@@ -141,6 +140,22 @@ impl Sps {
             None => Ok(()),
         }
     }
+}
+
+fn scaling_list(r: &mut Reader, size: usize) -> Result<Vec<i32>, Bad> {
+    let mut codes = Vec::new();
+    let (mut last, mut next) = (8i32, 8i32);
+    for _ in 0..size {
+        if next != 0 {
+            let delta = r.se()?;
+            codes.push(delta);
+            next = (last + delta + 256).rem_euclid(256);
+        }
+        if next != 0 {
+            last = next;
+        }
+    }
+    Ok(codes)
 }
 
 fn skip_hrd(r: &mut Reader) -> Result<(), Bad> {
@@ -257,7 +272,16 @@ fn sps_data(r: &mut Reader) -> Result<Sps, Bad> {
         s.bit_depth_chroma_minus8 = r.ue()?;
         s.transform_bypass = r.flag()?;
         if r.flag()? {
-            s.scaling = Some(scaling::read(r, if s.chroma_format == 3 { 12 } else { 8 })?);
+            let lists = if s.chroma_format == 3 { 12 } else { 8 };
+            let mut all = Vec::with_capacity(lists);
+            for i in 0..lists {
+                all.push(if r.flag()? {
+                    Some(scaling_list(r, if i < 6 { 16 } else { 64 })?)
+                } else {
+                    None
+                });
+            }
+            s.scaling = Some(all);
         }
     }
     s.log2_max_frame_num = r.ue()? + 4;
@@ -467,11 +491,8 @@ pub(crate) struct Pps {
     pub weighted_bipred_idc: u32,
     pub deblocking_control: bool,
     pub redundant_pic_cnt_present: bool,
-    chroma_qp_offset: i32,
     /// Where entropy_coding_mode_flag starts.
     rest: usize,
-    /// Where transform_8x8_mode_flag is, or would be.
-    extension: usize,
     rbsp: Vec<u8>,
 }
 
@@ -490,11 +511,10 @@ pub(crate) fn parse_pps(rbsp: Vec<u8>) -> Result<Pps, Bad> {
     let weighted_bipred_idc = r.u(2)?;
     r.se()?;
     r.se()?;
-    let chroma_qp_offset = r.se()?;
+    r.se()?;
     let deblocking_control = r.flag()?;
     r.u(1)?; // constrained_intra_pred_flag
     let redundant_pic_cnt_present = r.flag()?;
-    let extension = r.pos();
     if id > 255 || sps_id > 31 || num_ref_idx_default.iter().any(|&n| n > 32) {
         return Err(Bad::Broken("PPS"));
     }
@@ -508,9 +528,7 @@ pub(crate) fn parse_pps(rbsp: Vec<u8>) -> Result<Pps, Bad> {
         weighted_bipred_idc,
         deblocking_control,
         redundant_pic_cnt_present,
-        chroma_qp_offset,
         rest,
-        extension,
         rbsp,
     })
 }
@@ -529,48 +547,6 @@ impl Pps {
         w.copy(&self.rbsp, self.rest + 2, end.max(self.rest + 2));
         w.trailing();
         w.into_bytes()
-    }
-
-    /// This PPS as pictures of `own` decode with it, for a stream whose SPS
-    /// is `merged`: with its scaling lists written out where the two SPS
-    /// make them differ, None where they don't.
-    pub(crate) fn for_sps(&self, own: &Sps, merged: &Sps) -> Result<Option<Pps>, Bad> {
-        if own.scaling == merged.scaling {
-            return Ok(None);
-        }
-        let mut r = Reader::new(&self.rbsp, self.extension);
-        let extended = stop_bit(&self.rbsp).is_some_and(|end| self.extension < end);
-        let transform_8x8 = extended && r.flag()?;
-        let count = match (transform_8x8, own.chroma_format) {
-            (false, _) => 6,
-            (true, 3) => 12,
-            (true, _) => 8,
-        };
-        let picture = if extended && r.flag()? {
-            Some(scaling::read(&mut r, count)?)
-        } else {
-            None
-        };
-        let chroma_qp_offset_2 = if extended {
-            r.se()?
-        } else {
-            self.chroma_qp_offset
-        };
-        let lists = scaling::in_force(own.scaling.as_ref(), picture.as_ref(), count);
-        if lists == scaling::in_force(merged.scaling.as_ref(), picture.as_ref(), count) {
-            return Ok(None);
-        }
-        if !HIGH_PROFILES.contains(&merged.profile) {
-            return Err(Bad::Unsupported("the views differ in scaling lists".into()));
-        }
-        let mut w = Writer::new();
-        w.copy(&self.rbsp, 0, self.extension);
-        w.flag(transform_8x8);
-        w.flag(true); // pic_scaling_matrix_present_flag
-        scaling::write(&mut w, &lists);
-        w.se(chroma_qp_offset_2);
-        w.trailing();
-        parse_pps(w.into_bytes()).map(Some)
     }
 }
 
@@ -734,6 +710,12 @@ pub(crate) fn parse_slice(
         }
     }
     let pred_weights = (at, r.pos());
+    if kind == SliceKind::B && pps.weighted_bipred_idc == 2 {
+        return Err(Bad::Unsupported("implicit weighted prediction".into()));
+    }
+    if kind == SliceKind::B && !direct_spatial {
+        return Err(Bad::Unsupported("temporal direct prediction".into()));
+    }
     let (mut no_output_of_prior_pics, mut long_term_reference, mut mmco) = (false, false, None);
     if ref_idc != 0 {
         if idr {

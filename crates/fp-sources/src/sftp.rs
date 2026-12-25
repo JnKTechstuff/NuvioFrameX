@@ -721,23 +721,24 @@ mod imp {
             let mut ssh = match connected {
                 Ok(ssh) => ssh,
                 Err(e) => {
+                    let shown = lock(&shown).clone();
                     let changed = trusted
-                        .zip(lock(&shown).clone())
-                        .filter(|(t, s)| t.key_data() != s.key_data());
-                    return Err(match changed {
-                        Some((trusted, shown)) => {
-                            let fingerprint = shown.fingerprint(Default::default()).to_string();
-                            log::warn!(
-                                "{url}: server key {fingerprint} isn't the trusted {}",
-                                trusted.fingerprint(Default::default())
-                            );
-                            Error::HostKeyChanged {
-                                server: url,
-                                key: shown.to_openssh().unwrap_or_default(),
-                                fingerprint,
-                            }
-                        }
-                        None => Error::Sftp(format!("{url}: {e}")),
+                        .as_ref()
+                        .zip(shown.as_ref())
+                        .is_some_and(|(t, s)| t.key_data() != s.key_data());
+                    return Err(if changed {
+                        log::warn!(
+                            "{url}: server key {} isn't the trusted {}",
+                            shown
+                                .map(|k| k.fingerprint(Default::default()).to_string())
+                                .unwrap_or_default(),
+                            trusted
+                                .map(|k| k.fingerprint(Default::default()).to_string())
+                                .unwrap_or_default()
+                        );
+                        Error::HostKeyChanged(url)
+                    } else {
+                        Error::Sftp(format!("{url}: {e}"))
                     });
                 }
             };
@@ -1812,28 +1813,15 @@ mod server_tests {
     }
 
     #[test]
-    fn a_server_with_another_key_is_refused_until_that_key_is_trusted() {
+    fn a_server_with_another_key_is_refused() {
         let (dir, _) = home();
         let password = new_password();
         let server = serve(dir.path(), accepts(&password, None));
         let mut cfg = config(&server, "", "viewer", &password);
         cfg.host_key = new_key().public_key().to_openssh().ok();
         let source = SftpSource::new(&cfg).unwrap();
-        let Err(Error::HostKeyChanged {
-            key, fingerprint, ..
-        }) = source.list(None)
-        else {
-            panic!("listed with a key that isn't trusted");
-        };
+        assert!(matches!(source.list(None), Err(Error::HostKeyChanged(_))));
         assert!(source.updated_config().is_none(), "the trusted key stays");
-        assert_eq!(
-            fingerprint,
-            server.key.fingerprint(Default::default()).to_string()
-        );
-
-        cfg.host_key = Some(key);
-        let source = SftpSource::new(&cfg).unwrap();
-        assert_eq!(source.list(None).unwrap().len(), 4);
     }
 
     #[test]

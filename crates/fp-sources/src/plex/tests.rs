@@ -95,68 +95,6 @@ fn rejected_saved_credentials_renew_at_handshake_or_on_a_later_request() {
 }
 
 #[test]
-fn actors_are_found_once_and_open_what_they_are_in() {
-    use crate::catalog::{Catalog, CatalogKind, CatalogQuery};
-
-    let server = TestServer::start(|r| {
-        let actor = |id: u32, name: &str, library: &str, thumb: &str| json!({"id": id, "tag": name, "librarySectionTitle": library, "thumb": thumb});
-        let body = match r.path() {
-            "/identity" => json!({"MediaContainer":{"machineIdentifier":"machine"}}),
-            "/hubs/search" => json!({"MediaContainer":{"Hub":[
-                {"type":"actor","Directory":[
-                    actor(7, "Ana Rivera", "Films", "https://metadata-static.plex.tv/ana.jpg"),
-                    actor(9, "Ana Costa", "Films", "/:/resources/actor-icon.png?t=1"),
-                    actor(7, "Ana Rivera", "Shows", "https://metadata-static.plex.tv/ana.jpg"),
-                ]},
-                {"type":"movie","Metadata":[{"ratingKey":"1","type":"movie","title":"Ana"}]},
-            ]}}),
-            "/library/all" => json!({"MediaContainer":{"totalSize":2,"offset":0,"Metadata":[
-                {"ratingKey":"1","type":"movie","title":"Ana"},
-                {"ratingKey":"2","type":"episode","title":"Pilot"},
-            ]}}),
-            _ => json!({"MediaContainer":{}}),
-        };
-        resp(
-            200,
-            serde_json::to_vec(&body).unwrap(),
-            &[("Content-Type", "application/json")],
-        )
-    });
-    let source = PlexSource::new(&PlexConfig {
-        id: "source".into(),
-        name: "Plex".into(),
-        url: server.base.clone(),
-        machine_identifier: "machine".into(),
-        access_token: std::process::id().to_string(),
-        connections: Vec::new(),
-        auth: None,
-        insecure_tls: false,
-        parallel_downloads: false,
-        folders_library: false,
-        max_height: None,
-        local_only: false,
-        allow_relay: false,
-    })
-    .unwrap();
-
-    let found = source.search("ana", 10).unwrap();
-    let rows: Vec<&str> = found.iter().map(|(row, _)| *row).collect();
-    assert_eq!(rows, ["Movies", "People"]);
-    let people = &found[1].1;
-    let names: Vec<&str> = people.iter().map(|p| p.name.as_str()).collect();
-    assert_eq!(names, ["Ana Rivera", "Ana Costa"]);
-    assert!(people.iter().all(|p| p.kind == CatalogKind::Person));
-    assert!(people[0].poster.is_some() && people[1].poster.is_none());
-
-    let page = source.items(&CatalogQuery::children(&people[0])).unwrap();
-    assert_eq!(page.total, 2);
-    let requests = server.requests();
-    let asked = &requests.last().unwrap().url;
-    assert!(asked.contains("actor=7"), "{asked}");
-    assert!(!asked.contains("&type="), "{asked}");
-}
-
-#[test]
 fn a_listed_remote_address_has_to_be_encrypted() {
     let listed = |uri: &str| PlexConnection {
         uri: uri.into(),

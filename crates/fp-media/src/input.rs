@@ -402,25 +402,17 @@ impl Input {
                     .any(|(pid, _)| pid == BASE_PID)
     }
 
-    /// Plays video stream `index`, and reads no other until
-    /// [`Input::read_only`] asks for more.
+    /// Plays video stream `index`: FFmpeg skips the file's others, which an
+    /// MP4 would otherwise be read for too.
     pub(crate) fn play_video(&mut self, index: usize) {
         self.video = Some(index);
-        self.read_only(&[index]);
-    }
-
-    /// Reads the streams in `kept` and has FFmpeg skip the rest. An MP4 can
-    /// store each stream far from the others, and going to one for every line
-    /// of dozens of subtitle languages stops a network video.
-    pub(crate) fn read_only(&mut self, kept: &[usize]) {
         for (i, &st) in self.streams().iter().enumerate() {
-            let discard = if kept.contains(&i) {
-                ff::AVDISCARD_DEFAULT
-            } else {
-                ff::AVDISCARD_ALL
-            };
-            // SAFETY: streams are valid while the input is open.
-            unsafe { (*st).discard = discard };
+            // SAFETY: streams and their parameters are valid while open.
+            unsafe {
+                if i != index && (*(*st).codecpar).codec_type == ff::AVMEDIA_TYPE_VIDEO {
+                    (*st).discard = ff::AVDISCARD_ALL;
+                }
+            }
         }
     }
 
@@ -836,17 +828,7 @@ impl Input {
 
     fn seek_file(&mut self, seconds: f64) -> Result<()> {
         self.peeked.clear();
-        // Looking for its first timestamp, a transport stream ends up past
-        // the keyframe there: one from before it finds the beginning.
-        // SAFETY: fmt is open, and its format's name a C string.
-        let transport =
-            unsafe { CStr::from_ptr((*(*self.fmt).iformat).name) }.to_bytes() == b"mpegts";
-        let early = if transport && seconds <= 0.0 {
-            1.0
-        } else {
-            0.0
-        };
-        let ts = ((seconds.max(0.0) - early + self.origin) * ff::AV_TIME_BASE as f64) as i64;
+        let ts = ((seconds.max(0.0) + self.origin) * ff::AV_TIME_BASE as f64) as i64;
         let (stream, ts) = self.seek_stream(ts);
         // SAFETY: fmt is open.
         unsafe {
@@ -1283,29 +1265,21 @@ mod tests {
     }
 
     #[test]
-    fn only_the_tracks_playing_are_read() {
+    fn only_the_video_track_playing_is_read() {
         for file in ["two_videos.mkv", "two_videos.mp4"] {
             for video in [0, 1] {
                 let (mut input, _) = open_counted(file);
-                let packets = |input: &mut Input| {
-                    // Back to the start: opening read some of every track.
-                    input.seek(0.0).unwrap();
-                    let mut read = [0; 3];
-                    let mut pkt = Packet::new();
-                    while input.read(pkt.as_ptr()).unwrap() {
-                        read[pkt.stream_index()] += 1;
-                        pkt.unref();
-                    }
-                    read
-                };
                 input.play_video(video);
-                let read = packets(&mut input);
+                // Back to the start: opening read some of both.
+                input.seek(0.0).unwrap();
+                let mut read = [0; 3];
+                let mut pkt = Packet::new();
+                while input.read(pkt.as_ptr()).unwrap() {
+                    read[pkt.stream_index()] += 1;
+                    pkt.unref();
+                }
                 assert_eq!(read[video], 20, "{file}: its 20 pictures");
                 assert_eq!(read[1 - video], 0, "{file}: not the other's");
-                assert_eq!(read[2], 0, "{file}: no sound before it is asked for");
-                input.read_only(&[video, 2]);
-                let read = packets(&mut input);
-                assert_eq!((read[video], read[1 - video]), (20, 0), "{file}");
                 assert!(read[2] > 0, "{file}: the sound");
             }
         }

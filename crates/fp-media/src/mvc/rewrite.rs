@@ -94,8 +94,6 @@ struct Pic {
     force_idr: bool,
     /// Its frame_num in the merged stream, unwrapped.
     counter: u64,
-    /// Its picture order count in the merged stream.
-    merged_poc: i32,
     /// A long-term reference of the merged stream standing in for an
     /// inter-view reference.
     helper: bool,
@@ -148,12 +146,8 @@ pub(crate) struct Rewriter {
     sps: HashMap<u32, Arc<Sps>>,
     subset: HashMap<u32, Arc<SubsetSps>>,
     pps: HashMap<u32, Arc<Pps>>,
-    /// The second view's own version of a PPS, where its SPS gives it other
-    /// scaling lists than the merged one's.
-    second_pps: HashMap<u32, Arc<Pps>>,
-    /// The place of each PPS id (and of its second view's own version)
-    /// among those seen, for its copies' ids.
-    pps_index: HashMap<(u32, bool), u32>,
+    /// Each PPS id's place among those seen, for its copies' ids.
+    pps_index: HashMap<u32, u32>,
     merged: Option<Merged>,
     /// Parameter sets (Annex B) to go ahead of the next picture.
     pending: Vec<u8>,
@@ -170,11 +164,6 @@ pub(crate) struct Rewriter {
     max_long_term_set: bool,
     last_ref: u64,
     idr_poc: i32,
-    /// How many times further apart than in their view the merged stream's
-    /// picture order counts are: 4, 2 or 1 (see [`Rewriter::retry_closer`]).
-    spread: i32,
-    /// Gave up on a slice that needs them closer.
-    too_spread: bool,
 }
 
 impl Rewriter {
@@ -183,7 +172,6 @@ impl Rewriter {
             sps: HashMap::new(),
             subset: HashMap::new(),
             pps: HashMap::new(),
-            second_pps: HashMap::new(),
             pps_index: HashMap::new(),
             merged: None,
             pending: Vec::new(),
@@ -198,27 +186,7 @@ impl Rewriter {
             max_long_term_set: false,
             last_ref: 0,
             idr_poc: 0,
-            spread: 4,
-            too_spread: false,
         }
-    }
-
-    /// After giving up on a stream, whether it can be rewritten again from
-    /// an intra picture with picture order counts closer to its views' own.
-    ///
-    /// Temporal direct prediction and implicit weights scale by ratios of
-    /// their distances, whose rounding changes when they are spread out to
-    /// make room for the second view and the copies. Four times as far
-    /// always leaves room, and mostly gives the same values where counts go
-    /// up by 1 a frame; where they go up by 2, twice as far does both. The
-    /// distances as they are leave no room for copies.
-    pub(crate) fn retry_closer(&mut self) -> bool {
-        if !std::mem::take(&mut self.too_spread) || self.spread == 1 {
-            return false;
-        }
-        self.spread /= 2;
-        self.restart();
-        true
     }
 
     /// Starts again at the next intra picture, as after a seek, with every
@@ -242,10 +210,7 @@ impl Rewriter {
         ids.sort_unstable();
         for id in ids {
             let p = self.pps[&id].clone();
-            self.emit_pps(&p, false);
-            if let Some(p) = self.second_pps.get(&id).cloned() {
-                self.emit_pps(&p, true);
-            }
+            self.emit_pps(&p);
         }
     }
 
@@ -275,7 +240,6 @@ impl Rewriter {
                 let s = Arc::new(s);
                 self.sps.insert(s.id, s.clone());
                 self.emit_sps(&s);
-                self.update_second_pps(None)?;
             }
             15 => {
                 let s = parse_subset_sps(&unescape(nal))?;
@@ -283,54 +247,19 @@ impl Rewriter {
                     base.decodes_like(&s.sps)?;
                 }
                 self.subset.insert(s.sps.id, Arc::new(s));
-                self.update_second_pps(None)?;
             }
             8 => {
                 let p = parse_pps(unescape(nal))?;
-                let id = p.id;
-                self.place_pps(id, false)?;
+                let next = self.pps_index.len() as u32;
+                let k = *self.pps_index.entry(p.id).or_insert(next);
+                if k >= MAX_PPS {
+                    return Err(Bad::Unsupported("more than 8 PPS".into()));
+                }
                 let p = Arc::new(p);
-                self.pps.insert(id, p.clone());
-                self.emit_pps(&p, false);
-                self.update_second_pps(Some(id))?;
+                self.pps.insert(p.id, p.clone());
+                self.emit_pps(&p);
             }
             _ => {}
-        }
-        Ok(())
-    }
-
-    fn place_pps(&mut self, id: u32, second: bool) -> Result<(), Bad> {
-        let next = self.pps_index.len() as u32;
-        if *self.pps_index.entry((id, second)).or_insert(next) >= MAX_PPS {
-            return Err(Bad::Unsupported("more than 8 PPS".into()));
-        }
-        Ok(())
-    }
-
-    /// Works out the second view's own version of PPS `id` (None: of every
-    /// PPS, as an SPS came), and sends it when it is new.
-    fn update_second_pps(&mut self, id: Option<u32>) -> Result<(), Bad> {
-        let mut ids: Vec<u32> = match id {
-            Some(id) => vec![id],
-            None => self.pps.keys().copied().collect(),
-        };
-        ids.sort_unstable();
-        for i in ids {
-            let p = &self.pps[&i];
-            let own = match (self.subset.get(&p.sps_id), self.sps.values().next()) {
-                (Some(second), Some(merged)) => p.for_sps(&second.sps, merged)?,
-                _ => None,
-            };
-            let Some(own) = own else {
-                self.second_pps.remove(&i);
-                continue;
-            };
-            if id.is_none() && self.second_pps.get(&i).is_some_and(|p| **p == own) {
-                continue;
-            }
-            self.place_pps(i, true)?;
-            self.emit_pps(&own, true);
-            self.second_pps.insert(i, Arc::new(own));
         }
         Ok(())
     }
@@ -366,8 +295,8 @@ impl Rewriter {
         self.emit(&copy_pps(s.id));
     }
 
-    fn emit_pps(&mut self, p: &Pps, second: bool) {
-        let k = self.pps_index[&(p.id, second)];
+    fn emit_pps(&mut self, p: &Pps) {
+        let k = self.pps_index[&p.id];
         let sps_id = self.sps.keys().next().copied().unwrap_or(p.sps_id);
         if p.cabac {
             let pps = p.write(clone_id(k, 1, 0), sps_id, false);
@@ -652,7 +581,6 @@ impl Rewriter {
                 dropped: false,
                 force_idr: false,
                 counter: 0,
-                merged_poc: 0,
                 helper: false,
             },
         );
@@ -966,7 +894,6 @@ impl Rewriter {
                 Some(c) => {
                     data.extend_from_slice(&c.before);
                     for (slice, lists) in &c.slices {
-                        self.check_distances(id, slice, lists)?;
                         self.write_slice(&mut data, &m, slice, lists)?;
                     }
                 }
@@ -992,53 +919,6 @@ impl Rewriter {
         Ok(())
     }
 
-    /// Whether a slice's temporal direct prediction and implicit weights,
-    /// which go by picture order count distances, come out of the merged
-    /// stream's counts as they do of its view's own.
-    fn check_distances(
-        &mut self,
-        id: PicId,
-        slice: &Slice,
-        [l0, l1]: &[Vec<Option<PicId>>; 2],
-    ) -> Result<(), Bad> {
-        let temporal = slice.kind == SliceKind::B && !slice.direct_spatial;
-        let implicit = slice.kind == SliceKind::B && slice.pps.weighted_bipred_idc == 2;
-        if !temporal && !implicit {
-            return Ok(());
-        }
-        let cur = &self.pics[&id];
-        let other_view = |p: &Option<PicId>| p.is_some_and(|p| self.pics[&p].view != cur.view);
-        // MVC allows neither (H.7.4.2.2, H.7.4.3).
-        if implicit && l0.iter().chain(l1).any(other_view) {
-            return Err(Bad::Unsupported(
-                "implicit weights between the views".into(),
-            ));
-        }
-        if temporal && l1.first().is_some_and(other_view) {
-            return Err(Bad::Unsupported(
-                "temporal direct prediction between the views".into(),
-            ));
-        }
-        // Temporal direct prediction goes by RefPicList1[0] alone, and never
-        // reaches a picture of the other view.
-        let l1 = &l1[..if implicit { l1.len() } else { l1.len().min(1) }];
-        let kept = l0.iter().filter(|p| !other_view(p)).flatten().all(|p0| {
-            l1.iter().flatten().all(|p1| {
-                let (p0, p1) = (&self.pics[p0], &self.pics[p1]);
-                let own = dist_scale(cur.poc, p0.poc, p1.poc);
-                let merged = dist_scale(cur.merged_poc, p0.merged_poc, p1.merged_poc);
-                own == merged || (!temporal && weight(own) == weight(merged))
-            })
-        });
-        if !kept {
-            self.too_spread = true;
-            return Err(Bad::Unsupported(
-                "prediction by picture order count distances".into(),
-            ));
-        }
-        Ok(())
-    }
-
     /// Numbers a merged picture (frame_num, and a POC from its access unit's
     /// base picture's, `base_poc`) and works out the marking that keeps the
     /// merged stream's references those of both views (with the stand-in for
@@ -1056,23 +936,7 @@ impl Rewriter {
         if idr {
             self.idr_poc = base_poc;
         }
-        let own_poc = base_poc - self.idr_poc;
-        let room = match self.spread {
-            4 => true,
-            2 => own_poc % 2 == 0,
-            _ => own_poc % 2 == 0 && slot != Slot::Copy,
-        };
-        if !room {
-            return Err(Bad::Unsupported(
-                "no room between picture order counts".into(),
-            ));
-        }
-        let offset = match (self.spread, slot) {
-            (1, Slot::Dependent) => 1,
-            _ => slot.offset(),
-        };
-        let poc = self.spread * own_poc + offset;
-        self.pics.get_mut(&id).expect("decoded").merged_poc = poc;
+        let poc = 4 * (base_poc - self.idr_poc) + slot.offset();
         let mut ops = Vec::new();
         if idr {
             self.short.clear();
@@ -1167,8 +1031,7 @@ impl Rewriter {
             write_marking(&mut rest, m, slice.no_output_of_prior_pics);
         }
         rest.copy(&slice.rbsp, slice.tail, slice.end);
-        let second = pic.view == 1 && self.second_pps.contains_key(&slice.pps.id);
-        let k = self.pps_index[&(slice.pps.id, second)];
+        let k = self.pps_index[&slice.pps.id];
         let mut w = Writer::new();
         w.append(&head);
         if slice.pps.cabac {
@@ -1277,26 +1140,6 @@ impl Rewriter {
     }
 }
 
-/// DistScaleFactor (8.4.1.2.3) of a picture at `cur` between its references
-/// at `p0` and `p1`; None when those are as far.
-fn dist_scale(cur: i32, p0: i32, p1: i32) -> Option<i32> {
-    if p0 == p1 {
-        return None;
-    }
-    let tb = (cur - p0).clamp(-128, 127);
-    let td = (p1 - p0).clamp(-128, 127);
-    let tx = (16384 + (td / 2).abs()) / td;
-    Some(((tb * tx + 32) >> 6).clamp(-1024, 1023))
-}
-
-/// The implicit weight of the list 1 reference (8.4.2.3.1).
-fn weight(dist_scale: Option<i32>) -> i32 {
-    dist_scale
-        .map(|d| d >> 2)
-        .filter(|w| (-64..=128).contains(w))
-        .unwrap_or(32)
-}
-
 /// dec_ref_pic_marking of a merged reference picture.
 fn write_marking(w: &mut Writer, m: &Out, no_output_of_prior_pics: bool) {
     if m.idr {
@@ -1336,23 +1179,4 @@ fn copy_pps(sps_id: u32) -> Vec<u8> {
     w.flag(false);
     w.trailing();
     w.into_bytes()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn spreading_distances_out_changes_what_they_scale_to() {
-        // Two and five frames apart, order counts going up by 2 a frame.
-        assert_eq!(dist_scale(4, 0, 10), Some(102));
-        assert_eq!(dist_scale(8, 0, 20), Some(102));
-        assert_eq!(dist_scale(16, 0, 40), Some(103));
-        // As far: motion isn't scaled, and both references weigh the same.
-        assert_eq!(dist_scale(4, 8, 8), None);
-        assert_eq!(weight(None), 32);
-        assert_eq!(weight(dist_scale(4, 0, 10)), 25);
-        // Out of the weights' range.
-        assert_eq!(weight(dist_scale(20, 0, 4)), 32);
-    }
 }

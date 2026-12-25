@@ -1126,13 +1126,6 @@ impl Decoder {
             unsafe { ff::avcodec_parameters_free(&mut par) };
             return Err(Error::Unsupported("codec parameters copy".into()));
         }
-        let holders = match why {
-            Error::HardwareBusy(_, h) => Some(h.clone()),
-            _ if why.to_string().to_ascii_lowercase().contains("memory") => {
-                Some(native.dec.memory_holders())
-            }
-            _ => None,
-        };
         drop(native);
         if restart {
             std::thread::sleep(RESTART_WAIT);
@@ -1160,18 +1153,13 @@ impl Decoder {
         self.name = std::mem::take(&mut next.name);
         self.hardware = next.hardware;
         self.hardware_error = (!next.hardware).then(|| why.to_string());
-        self.hardware_holders = if next.hardware {
-            Default::default()
-        } else {
-            let mut h = holders.unwrap_or_else(|| std::mem::take(&mut next.hardware_holders));
-            if start {
-                h.nobody_else = others.is_empty();
-                if h.programs.is_empty() {
-                    h.programs = others;
-                }
-            }
-            h
-        };
+        if start && !next.hardware {
+            self.hardware_holders = crate::SessionHolders {
+                nobody_else: others.is_empty(),
+                programs: others,
+                recording_blocks: false,
+            };
+        }
         self.replay = startup;
         log::info!("now decoding with {}", self.name);
         Ok(())

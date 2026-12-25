@@ -4,10 +4,9 @@
 use crate::error::{Error, Result};
 use crate::transcode::TranscodeTarget;
 use fp_core::format::{VideoFormat, detect_from_name};
-use fp_core::source::{ByteSource, Entry, EntryKind, ServerView, SubtitleFile};
+use fp_core::source::{Entry, EntryKind, SubtitleFile};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use std::sync::Arc;
 
 /// One encoding of a scene.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -36,27 +35,6 @@ impl MediaSource {
     pub fn takes_start(&self) -> bool {
         self.is_transcode() && takes_start(&self.url)
     }
-
-    /// Which file it is, the same however the server signs its address:
-    /// the address without its query.
-    pub fn version_id(&self) -> &str {
-        self.url
-            .split_once('?')
-            .map_or(self.url.as_str(), |(path, _)| path)
-    }
-
-    /// It as a version of the scene, as a details page offers it.
-    pub fn version(&self) -> crate::CatalogVersion {
-        crate::CatalogVersion {
-            id: self.version_id().to_string(),
-            name: String::new(),
-            height: self.height,
-            codec: Some(self.label.clone()).filter(|l| !l.is_empty()),
-            range: None,
-            size: self.size,
-            format: detect_from_name(&crate::urlutil::last_segment(&self.url)),
-        }
-    }
 }
 
 /// A transcoding address the server starts encoding at a time given as
@@ -80,13 +58,8 @@ pub struct SceneInfo {
     pub thumbnail_url: Option<String>,
     /// DeoVR's seek preview sheet, when published by the feed.
     pub trickplay_url: Option<String>,
-    /// A short clip of the scene, for its card (DeoVR's `videoPreview`,
-    /// HereSphere's `thumbnailVideo`).
-    pub preview_url: Option<String>,
     /// Projection and stereo layout the feed declares.
     pub format: Option<VideoFormat>,
-    /// How else the server says to show it.
-    pub view: ServerView,
     /// Available encodings.
     pub sources: Vec<MediaSource>,
     /// Haptic script URLs.
@@ -113,12 +86,6 @@ pub struct SceneInfo {
     /// The server takes changes to [`Self::favorite`] (HereSphere's
     /// `writeFavorite`).
     pub write_favorite: bool,
-    /// The server takes changes to [`Self::rating`] (HereSphere's
-    /// `writeRating`).
-    pub write_rating: bool,
-    /// The file chosen to play it from, by [`MediaSource::version_id`];
-    /// `None` plays the tallest that fits the source's maximum height.
-    pub version: Option<String>,
 }
 
 impl SceneInfo {
@@ -146,37 +113,6 @@ impl SceneInfo {
         pick(false).or_else(|| pick(true))
     }
 
-    /// The files it can be played from, tallest first, once each: the
-    /// versions a details page offers when there is more than one.
-    pub fn files(&self) -> Vec<&MediaSource> {
-        let mut files: Vec<&MediaSource> =
-            self.sources.iter().filter(|s| !s.is_transcode()).collect();
-        files.sort_by_key(|s| std::cmp::Reverse(s.height.unwrap_or(0)));
-        let mut seen = Vec::new();
-        files.retain(|s| {
-            let new = !seen.contains(&s.version_id());
-            seen.push(s.version_id());
-            new
-        });
-        files
-    }
-
-    /// The file `version` names while the scene still has it, else the one
-    /// [`Self::best_source`] picks.
-    pub fn chosen_source(
-        &self,
-        version: Option<&str>,
-        max_height: Option<u32>,
-    ) -> Option<&MediaSource> {
-        version
-            .and_then(|id| {
-                self.sources
-                    .iter()
-                    .find(|s| !s.is_transcode() && s.version_id() == id)
-            })
-            .or_else(|| self.best_source(max_height))
-    }
-
     /// What the server can transcode the scene to, tallest first, one per
     /// height (the first listed of an MP4 and a WebM, which takes servers
     /// far longer to encode).
@@ -192,8 +128,6 @@ impl SceneInfo {
                 id: s.url.clone(),
                 label: crate::transcode::height_label(s.height),
                 height: s.height,
-                bitrate: None,
-                automatic: true,
                 seekable: s.takes_start(),
             })
             .collect()
@@ -217,7 +151,6 @@ impl SceneInfo {
             .format
             .or_else(|| detect_from_name(&entry.name))
             .or(entry.format);
-        entry.view = self.view;
         if entry.size.is_none() {
             entry.size = self.best_source(None).and_then(|s| s.size);
         }
@@ -230,18 +163,7 @@ impl SceneInfo {
         if !self.tags.is_empty() {
             entry.tags = self.tags.clone();
         }
-        let rating = self.rating.filter(|_| self.write_rating);
-        entry.rating = rating.map(|r| r.clamp(0.0, 5.0) as u8);
     }
-}
-
-/// The short clip a server keeps of a scene, opened.
-pub struct PreviewClip {
-    pub name: String,
-    pub media: Arc<dyn ByteSource>,
-    /// The scene's own format, which the clip may or may not be in: servers
-    /// make them of the whole frame or of one eye.
-    pub format: Option<VideoFormat>,
 }
 
 /// A group of scenes in a feed's root.

@@ -95,8 +95,6 @@ pub struct PlexSource {
     allow_sync: Mutex<Option<bool>>,
     facets: Mutex<HashMap<String, String>>,
     encoding: Arc<Mutex<Option<String>>>,
-    /// The server said it would transcode to HEVC, and sent nothing.
-    hevc_fails: AtomicBool,
     id: String,
     name: String,
 }
@@ -128,7 +126,6 @@ impl PlexSource {
             allow_sync: Default::default(),
             facets: Default::default(),
             encoding: Default::default(),
-            hevc_fails: Default::default(),
         })
     }
 
@@ -458,7 +455,7 @@ impl PlexSource {
             return Ok(item.clone());
         }
         let v = self.json(&format!(
-            "/library/metadata/{}?includeChapters=1&includeMarkers=1&includeGuids=1",
+            "/library/metadata/{}?includeChapters=1&includeMarkers=1",
             encode_form_value(id)
         ))?;
         let item = crate::json::array(container(&v), "Metadata")
@@ -503,29 +500,16 @@ impl PlexSource {
 
     /// A picture as the server scales it to fit `(width, height)`: the
     /// originals can be larger than the image cache takes.
-    fn image(&self, path: &str, size: (u32, u32)) -> Option<String> {
-        safe_resource(path)
-            .then(|| self.scaled(path, size))
-            .flatten()
-    }
-
-    /// Someone's picture, which is on plex.tv: the server fetches it and
-    /// sends it on, as it does its own.
-    fn portrait(&self, url: &str, size: (u32, u32)) -> Option<String> {
-        if url.starts_with("https://") {
-            self.scaled(url, size)
-        } else {
-            self.image(url, size)
+    fn image(&self, path: &str, (width, height): (u32, u32)) -> Option<String> {
+        if !safe_resource(path) {
+            return None;
         }
-    }
-
-    fn scaled(&self, picture: &str, (width, height): (u32, u32)) -> Option<String> {
         let mut query = url::form_urlencoded::Serializer::new(String::new());
         query
             .append_pair("width", &width.to_string())
             .append_pair("height", &height.to_string())
             .append_pair("upscale", "0")
-            .append_pair("url", picture);
+            .append_pair("url", path);
         self.asset("image", &format!("/photo/:/transcode?{}", query.finish()))
     }
 

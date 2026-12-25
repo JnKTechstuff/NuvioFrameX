@@ -19,7 +19,7 @@ mod deovr;
 mod heresphere;
 mod scene;
 
-pub use scene::{FeedLibrary, FeedScene, MediaSource, PreviewClip, SceneGroup, SceneInfo};
+pub use scene::{FeedLibrary, FeedScene, MediaSource, SceneGroup, SceneInfo};
 
 use crate::config::{Credentials, FeedConfig, SourceKind};
 use crate::error::{Error, Result};
@@ -33,7 +33,7 @@ use crate::urlutil::{
 };
 use crate::watch::{WatchEvent, WatchKind, WatchSession};
 use crate::{Source, dir_entry};
-use fp_core::format::{StereoLayout, detect_from_name};
+use fp_core::format::StereoLayout;
 use fp_core::source::{
     ByteSource, Entry, EntryKind, SubtitleFile, is_script_name, is_subtitle_name, is_video_name,
 };
@@ -168,9 +168,6 @@ pub trait SceneFeed: Send + Sync {
     /// which is slower on some servers.
     fn scene(&self, url: &str, with_media: bool) -> Result<SceneInfo>;
 
-    /// The short clip the server keeps of a scene, `None` when it keeps none.
-    fn preview_clip(&self, url: &str) -> Result<Option<PreviewClip>>;
-
     /// Titles, dates and tags of every scene at once, from servers that
     /// answer a scan (`<url>/scan`); `None` from those that don't.
     /// Slower than the library: seconds, and megabytes, for a large one.
@@ -180,15 +177,6 @@ pub trait SceneFeed: Send + Sync {
     /// Marks or unmarks a scene as a favourite on the server, for scenes
     /// whose details say it takes that ([`SceneInfo::write_favorite`]).
     fn set_favorite(&self, url: &str, favorite: bool) -> Result<()>;
-
-    /// Gives a scene 1 to 5 stars on the server, or none (0), for scenes
-    /// whose details say it takes that ([`SceneInfo::write_rating`]).
-    fn set_rating(&self, url: &str, rating: u8) -> Result<()>;
-
-    /// Plays the scene from the file `version` names
-    /// ([`MediaSource::version_id`]) wherever it is opened, until the app
-    /// closes; `None` plays the tallest that fits the maximum height.
-    fn set_version(&self, url: &str, version: Option<&str>);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -198,9 +186,7 @@ enum Protocol {
     /// login); otherwise with `GET`.
     DeoVr,
     /// The HereSphere JSON API. Every request is a `POST` with a JSON body,
-    /// carrying `username` and `password` when credentials are configured,
-    /// and the `auth-token` header from a server that gives one at
-    /// `<api>/auth`.
+    /// carrying `username` and `password` when credentials are configured.
     HereSphere,
 }
 
@@ -228,26 +214,6 @@ pub struct FeedSource {
     /// Held while asking the feed for a scene's address, so workers filling
     /// in details don't all download it at once.
     resolving: Mutex<()>,
-    /// What a HereSphere server gave for the login, held while signing in so
-    /// that workers filling in details sign in once.
-    token: Mutex<Token>,
-    /// The file chosen for each scene, by its location.
-    versions: Mutex<HashMap<String, String>>,
-}
-
-/// What a HereSphere server answered to the login posted to `<api>/auth`.
-#[derive(Clone, Debug, Default, PartialEq)]
-enum Token {
-    /// Not asked yet, or the token it gave was refused.
-    #[default]
-    Unknown,
-    /// Sent as `auth-token` with every request to the server.
-    Given(String),
-    /// No token: the login goes only in each request's body.
-    NoneGiven,
-    /// It refused the login (`"access": -1`), which isn't tried again until
-    /// the source is opened.
-    Refused,
 }
 
 #[derive(Default)]
@@ -306,8 +272,6 @@ impl FeedSource {
             event_servers: Mutex::new(HashMap::new()),
             scene_links: Mutex::new(SceneLinks::default()),
             resolving: Mutex::new(()),
-            token: Mutex::new(Token::Unknown),
-            versions: Mutex::new(HashMap::new()),
         })
     }
 
@@ -358,14 +322,6 @@ impl FeedSource {
         ))
     }
 
-    /// The file chosen for the scene at `location`, however it is named.
-    fn chosen_version(&self, location: &str) -> Option<String> {
-        let key = self.canonical_location(location);
-        lock(&self.versions)
-            .get(key.as_deref().unwrap_or(location))
-            .cloned()
-    }
-
     fn stable_entry(&self, entry: &mut Entry) {
         if let Some(stable) = self.canonical_location(&entry.location) {
             entry.location = stable;
@@ -395,10 +351,9 @@ impl FeedSource {
                         url,
                         Some("application/x-www-form-urlencoded"),
                         Some(form.as_bytes()),
-                        &[],
                     )
                 }
-                None => self.json("GET", url, None, None, &[]),
+                None => self.json("GET", url, None, None),
             },
             Protocol::HereSphere => {
                 let mut body = self.heresphere_body(url);
@@ -406,111 +361,9 @@ impl FeedSource {
                     body.insert("needsMediaSource".into(), Value::Bool(m));
                 }
                 let bytes = serde_json::to_vec(&Value::Object(body))?;
-                self.heresphere_post(url, &bytes)
+                self.json("POST", url, Some("application/json"), Some(&bytes))
             }
         }
-    }
-
-    /// `body` posted to a HereSphere `url`, with the server's token.
-    fn heresphere_post(&self, url: &str, body: &[u8]) -> Result<Option<Value>> {
-        self.with_token(
-            url,
-            |token| self.json("POST", url, Some("application/json"), Some(body), token),
-            |answer| answer.as_ref().is_some_and(no_access),
-        )
-    }
-
-    /// What `send` gets from `url`, sending the server's token when it gave
-    /// one. A token it refuses (HTTP 401 or 403, or an answer `refused`
-    /// says is one) is replaced by signing in again, once.
-    fn with_token<T>(
-        &self,
-        url: &str,
-        send: impl Fn(&[(&str, &str)]) -> Result<T>,
-        refused: impl Fn(&T) -> bool,
-    ) -> Result<T> {
-        let Some(token) = self.token_for(url)? else {
-            return send(&[]);
-        };
-        let answer = send(&[("auth-token", token.as_str())]);
-        let expired = match &answer {
-            Ok(a) => refused(a),
-            Err(e) => matches!(e, Error::Auth(_)),
-        };
-        if !expired {
-            return answer;
-        }
-        log::info!("{}: the server refused its sign-in token", self.name);
-        {
-            let mut held = lock(&self.token);
-            if *held == Token::Given(token) {
-                *held = Token::Unknown;
-            }
-        }
-        match self.token_for(url)? {
-            Some(token) => send(&[("auth-token", token.as_str())]),
-            None => send(&[]),
-        }
-    }
-
-    /// The token for a request to `url`, signing in the first time as
-    /// HereSphere does: the login posted to `<api>/auth`. `None` without a
-    /// login, for another server, or from a server that gives none.
-    fn token_for(&self, url: &str) -> Result<Option<String>> {
-        if self.protocol != Protocol::HereSphere {
-            return Ok(None);
-        }
-        let Some(c) = self.creds_for(url) else {
-            return Ok(None);
-        };
-        let mut held = lock(&self.token);
-        match &*held {
-            Token::Given(token) => return Ok(Some(token.clone())),
-            Token::NoneGiven => return Ok(None),
-            Token::Refused => return Err(Error::Auth(redact(&self.url))),
-            Token::Unknown => {}
-        }
-        let auth = heresphere::auth_url(&self.url);
-        let login = serde_json::to_vec(&serde_json::json!({
-            "username": c.username,
-            "password": c.password,
-        }))?;
-        let answer = match self.json("POST", &auth, Some("application/json"), Some(&login), &[]) {
-            Ok(answer) => answer,
-            // A refused login, or a server out of reach or failing: asked
-            // again next time.
-            Err(
-                e @ (Error::Auth(_) | Error::SignInRefused(_) | Error::Http { .. } | Error::Io(_)),
-            ) => {
-                return Err(e);
-            }
-            Err(e @ Error::HttpStatus { status: 500.., .. }) => return Err(e),
-            // No such address, or one the server takes for something else,
-            // such as a scene's ID.
-            Err(e) => {
-                log::debug!("{}: no sign-in token at {}: {e}", self.name, redact(&auth));
-                None
-            }
-        };
-        if answer.as_ref().is_some_and(no_access) {
-            *held = Token::Refused;
-            return Err(Error::Auth(redact(&self.url)));
-        }
-        let token = answer
-            .as_ref()
-            .and_then(|v| text(v, "auth-token"))
-            .filter(|t| !t.is_empty());
-        log::info!(
-            "{}: {}",
-            self.name,
-            if token.is_some() {
-                "signed in with a token"
-            } else {
-                "no sign-in token, so the login goes with each request"
-            }
-        );
-        *held = token.clone().map_or(Token::NoneGiven, Token::Given);
-        Ok(token)
     }
 
     /// The login, for the feed's own server only: a document it links to
@@ -545,13 +398,11 @@ impl FeedSource {
         url: &str,
         content_type: Option<&str>,
         body: Option<&[u8]>,
-        extra: &[(&str, &str)],
     ) -> Result<Option<Value>> {
         let mut headers = vec![("Accept", "application/json")];
         if let Some(ct) = content_type {
             headers.push(("Content-Type", ct));
         }
-        headers.extend_from_slice(extra);
         let (reply, read) =
             self.client
                 .request_if(method, url, &headers, body, JSON_LIMIT, is_json_reply)?;
@@ -707,12 +558,9 @@ impl SceneFeed for FeedSource {
         let info = match document {
             Some(v) => {
                 let mut info = self.parse_scene(&v, &resolved);
-                if self.protocol == Protocol::DeoVr
-                    && (info.trickplay_url.is_none() || info.preview_url.is_none())
-                    && let Some(listed) = self.listed_entry(url)
-                {
-                    info.trickplay_url = info.trickplay_url.or(listed.trickplay_url);
-                    info.preview_url = info.preview_url.or(listed.preview_url);
+                if self.protocol == Protocol::DeoVr && info.trickplay_url.is_none() {
+                    info.trickplay_url =
+                        self.listed_entry(url).and_then(|entry| entry.trickplay_url);
                 }
                 info
             }
@@ -725,8 +573,7 @@ impl SceneFeed for FeedSource {
                         .unwrap_or_default(),
                     duration: entry.as_ref().and_then(|entry| entry.duration),
                     thumbnail_url: entry.as_ref().and_then(|entry| entry.thumbnail_url.clone()),
-                    trickplay_url: entry.as_ref().and_then(|entry| entry.trickplay_url.clone()),
-                    preview_url: entry.and_then(|entry| entry.preview_url),
+                    trickplay_url: entry.and_then(|entry| entry.trickplay_url),
                     sources: vec![MediaSource {
                         url: resolved.clone(),
                         ..Default::default()
@@ -738,43 +585,25 @@ impl SceneFeed for FeedSource {
         if let Some(events) = &info.event_server {
             lock(&self.event_servers).insert(url.to_string(), events.clone());
         }
-        let mut info = info;
-        info.version = self
-            .chosen_version(url)
-            .filter(|id| info.files().iter().any(|f| f.version_id() == id));
         Ok(info)
     }
 
-    fn preview_clip(&self, url: &str) -> Result<Option<PreviewClip>> {
-        // Its address is read anew each time, as it may expire.
-        let info = self.scene(url, false)?;
-        let Some(clip) = info.preview_url else {
-            return Ok(None);
-        };
-        Ok(Some(PreviewClip {
-            name: last_segment(&clip),
-            media: Arc::new(self.client.open(&clip)?),
-            format: info.format.or_else(|| detect_from_name(&info.title)),
-        }))
-    }
-
+    /// HereSphere posts the change to the video's own URL, as it does
+    /// when the favourite is toggled in the player.
     fn set_favorite(&self, url: &str, favorite: bool) -> Result<()> {
-        self.change(url, "isFavorite", favorite.into())
-    }
-
-    fn set_rating(&self, url: &str, rating: u8) -> Result<()> {
-        self.change(url, "rating", f64::from(rating).into())
-    }
-
-    fn set_version(&self, url: &str, version: Option<&str>) {
-        let key = self
-            .canonical_location(url)
-            .unwrap_or_else(|| url.to_string());
-        let mut versions = lock(&self.versions);
-        match version {
-            Some(id) => versions.insert(key, id.to_string()),
-            None => versions.remove(&key),
-        };
+        let resolved = self.resolved_location(url)?;
+        let url = resolved.as_str();
+        if self.protocol != Protocol::HereSphere {
+            return Err(Error::Unsupported(
+                "a DeoVR feed takes no favourites".into(),
+            ));
+        }
+        let mut body = self.heresphere_body(url);
+        body.insert("isFavorite".into(), Value::Bool(favorite));
+        body.insert("needsMediaSource".into(), Value::Bool(false));
+        let bytes = serde_json::to_vec(&Value::Object(body))?;
+        self.json("POST", url, Some("application/json"), Some(&bytes))?;
+        Ok(())
     }
 
     fn scan(&self) -> Option<Vec<FeedScene>> {
@@ -793,22 +622,6 @@ impl SceneFeed for FeedSource {
 }
 
 impl FeedSource {
-    /// Changes `field` of a scene on the server: HereSphere posts it to the
-    /// video's own URL, as when it is changed in the player.
-    fn change(&self, url: &str, field: &str, value: Value) -> Result<()> {
-        let resolved = self.resolved_location(url)?;
-        let url = resolved.as_str();
-        if self.protocol != Protocol::HereSphere {
-            return Err(Error::Unsupported("a DeoVR feed takes no changes".into()));
-        }
-        let mut body = self.heresphere_body(url);
-        body.insert(field.into(), value);
-        body.insert("needsMediaSource".into(), Value::Bool(false));
-        let bytes = serde_json::to_vec(&Value::Object(body))?;
-        self.heresphere_post(url, &bytes)?;
-        Ok(())
-    }
-
     /// HereSphere asks for a video's files to be deleted with `"deleteFile":
     /// true` posted to its own URL. A server that doesn't let players delete
     /// may still answer as usual, so the video is asked for again: it is
@@ -828,20 +641,18 @@ impl FeedSource {
         body.insert("deleteFile".into(), Value::Bool(true));
         body.insert("needsMediaSource".into(), Value::Bool(false));
         let bytes = serde_json::to_vec(&Value::Object(body))?;
-        self.with_token(
-            scene_url,
-            |token| {
-                let mut headers = vec![
+        self.client
+            .request_no_status_retry(
+                "POST",
+                scene_url,
+                &[
                     ("Accept", "application/json"),
                     ("Content-Type", "application/json"),
-                ];
-                headers.extend_from_slice(token);
-                self.client
-                    .request_no_status_retry("POST", scene_url, &headers, Some(&bytes), JSON_LIMIT)?
-                    .error_for_status(scene_url)
-            },
-            reply_refuses_token,
-        )?;
+                ],
+                Some(&bytes),
+                JSON_LIMIT,
+            )?
+            .error_for_status(scene_url)?;
         match self.scene(url, true) {
             Ok(info) if !info.sources.is_empty() => {
                 return Err(Error::Auth(format!("{} kept the file", redact(scene_url))));
@@ -924,10 +735,6 @@ impl Source for FeedSource {
     fn list(&self, location: Option<&str>) -> Result<Vec<Entry>> {
         if location.is_none() {
             self.client.ask_again();
-            let mut held = lock(&self.token);
-            if *held == Token::Refused {
-                *held = Token::Unknown;
-            }
         }
         let resolved = location
             .map(|location| self.resolved_location(location))
@@ -944,7 +751,6 @@ impl Source for FeedSource {
     }
 
     fn open(&self, location: &str) -> Result<Arc<dyn ByteSource>> {
-        let version = self.chosen_version(location);
         let resolved = self.resolved_location(location)?;
         let location = resolved.as_str();
         let url = if is_direct_file(location) {
@@ -953,7 +759,7 @@ impl Source for FeedSource {
             match self.fetch(location, Some(true))? {
                 Some(v) => self
                     .parse_scene(&v, location)
-                    .chosen_source(version.as_deref(), self.max_height)
+                    .best_source(self.max_height)
                     .map(|s| s.url.clone())
                     .ok_or_else(|| {
                         Error::NotFound(format!("no playable source in {}", redact(location)))
@@ -1152,17 +958,15 @@ impl Source for FeedSource {
                 "utc": crate::watch::now_ms(),
                 "connectionKey": "",
             }))?;
-            self.with_token(
-                endpoint,
-                |token| {
-                    let mut headers = vec![("Content-Type", "application/json")];
-                    headers.extend_from_slice(token);
-                    self.client
-                        .request("POST", endpoint, &headers, Some(&body), JSON_LIMIT)?
-                        .error_for_status(endpoint)
-                },
-                reply_refuses_token,
-            )?;
+            self.client
+                .request(
+                    "POST",
+                    endpoint,
+                    &[("Content-Type", "application/json")],
+                    Some(&body),
+                    JSON_LIMIT,
+                )?
+                .error_for_status(endpoint)?;
         }
         Ok(())
     }
@@ -1180,17 +984,6 @@ impl Source for FeedSource {
     }
 }
 
-/// Whether a HereSphere server refuses the login or token, which it says in
-/// an answer with HTTP status 200.
-fn no_access(answer: &Value) -> bool {
-    num(answer, "access").is_some_and(|a| a < 0.0)
-}
-
-/// [`no_access`] for a reply that needn't be JSON.
-fn reply_refuses_token(reply: &HttpReply) -> bool {
-    serde_json::from_slice(&reply.body).is_ok_and(|v| no_access(&v))
-}
-
 fn find_group(groups: Vec<SceneGroup>, name: &str, location: &str) -> Result<Vec<Entry>> {
     groups
         .into_iter()
@@ -1203,7 +996,6 @@ fn find_group(groups: Vec<SceneGroup>, name: &str, location: &str) -> Result<Vec
 mod tests {
     use super::*;
     use crate::test_server;
-    use fp_core::format::{Projection, VideoFormat};
     use serde_json::json;
 
     #[test]
@@ -1293,82 +1085,6 @@ mod tests {
     }
 
     #[test]
-    fn preview_clips_come_from_the_scene_or_else_the_listing() {
-        let password = std::process::id().to_string();
-        let answer = |v: Value| {
-            test_server::resp(200, v.to_string(), &[("Content-Type", "application/json")])
-        };
-        let clip = |bytes: &[u8]| test_server::resp(200, bytes, &[("Content-Type", "video/mp4")]);
-        let cdn = test_server::TestServer::start(move |_| clip(b"elsewhere"));
-        let elsewhere = cdn.url("/2.mp4");
-        let server = test_server::TestServer::start(move |r| match r.path() {
-            "/deovr" => answer(json!({"scenes": [{"name": "All", "list": [
-                {"title": "One", "video_url": "/deovr/1"},
-                {"title": "Two", "video_url": "/deovr/2", "videoPreview": elsewhere},
-                {"title": "Three", "video_url": "/deovr/3"}
-            ]}]})),
-            "/deovr/1" => answer(json!({"title": "One", "screenType": "dome",
-                "stereoMode": "sbs", "videoPreview": "/clips/1.mp4?key=1"})),
-            "/deovr/2" => answer(json!({"title": "Two_360_TB"})),
-            "/deovr/3" => answer(json!({"title": "Three", "videoPreview": ""})),
-            "/heresphere/1" => answer(json!({"title": "One", "projection": "equirectangular",
-                "stereo": "sbs", "thumbnailVideo": "/clips/1.mp4?key=1"})),
-            "/clips/1.mp4" => clip(b"a clip"),
-            _ => test_server::resp(404, Vec::new(), &[]),
-        });
-        let config = |path: &str| FeedConfig {
-            id: "feed".into(),
-            name: "Scenes".into(),
-            url: server.url(path),
-            credentials: Some(Credentials::new("test", password.clone())),
-            insecure_tls: false,
-            parallel_downloads: false,
-            max_height: None,
-        };
-        let bytes = |c: &PreviewClip| {
-            let mut b = vec![0; c.media.size().unwrap() as usize];
-            c.media.read_at(0, &mut b).unwrap();
-            b
-        };
-        let half_dome = VideoFormat::new(Projection::EQUIRECT_180, StereoLayout::SideBySide);
-
-        let deovr = FeedSource::deovr(&config("/deovr")).unwrap();
-        deovr.library().unwrap();
-        let one = deovr
-            .preview_clip(&server.url("/deovr/1"))
-            .unwrap()
-            .unwrap();
-        assert_eq!((one.name.as_str(), one.format), ("1.mp4", Some(half_dome)));
-        assert_eq!(bytes(&one), b"a clip");
-        let two = deovr
-            .preview_clip(&server.url("/deovr/2"))
-            .unwrap()
-            .unwrap();
-        assert_eq!(two.format.unwrap().stereo, StereoLayout::TopBottom);
-        assert_eq!(bytes(&two), b"elsewhere");
-        assert!(
-            cdn.requests()
-                .iter()
-                .all(|r| r.header("Authorization").is_none()),
-            "the login stays with its own server"
-        );
-        assert!(
-            deovr
-                .preview_clip(&server.url("/deovr/3"))
-                .unwrap()
-                .is_none()
-        );
-
-        let heresphere = FeedSource::heresphere(&config("/heresphere")).unwrap();
-        let one = heresphere
-            .preview_clip(&server.url("/heresphere/1"))
-            .unwrap()
-            .unwrap();
-        assert_eq!(one.format, Some(half_dome));
-        assert_eq!(bytes(&one), b"a clip");
-    }
-
-    #[test]
     fn a_scenes_address_is_asked_for_again_once_it_may_have_expired() {
         let server = test_server::TestServer::start(|_| {
             test_server::resp(
@@ -1408,76 +1124,6 @@ mod tests {
             3,
             "one the list doesn't have may be new"
         );
-    }
-
-    #[test]
-    fn a_scene_plays_from_the_file_chosen_wherever_it_opens() {
-        // Signed addresses: each answer gives the files another query.
-        let answers = Arc::new(AtomicUsize::new(0));
-        let asked = Arc::new(Mutex::new(Vec::<String>::new()));
-        let (count, seen) = (answers.clone(), asked.clone());
-        let server = test_server::TestServer::start(move |r| {
-            if r.path().starts_with("/files/") {
-                lock(&seen).push(r.path().to_string());
-                return test_server::resp(200, b"video".to_vec(), &[("Content-Type", "video/mp4")]);
-            }
-            let n = count.fetch_add(1, Ordering::Relaxed);
-            let file = |name: &str, height: u32| {
-                json!({"resolution": height, "height": height,
-                    "url": format!("/files/{name}.mp4?sig={n}")})
-            };
-            let scene = json!({"title": "Beach", "encodings": [
-                {"name": "h265", "videoSources": [file("8k", 4096), file("6k", 2880)]},
-                {"name": "h264", "videoSources": [file("4k", 1920)]},
-                {"name": "transcoding", "videoSources": [
-                    {"resolution": 1080, "url": "/scene/1/stream.mp4?resolution=FULL_HD"}]}
-            ]});
-            test_server::resp(
-                200,
-                scene.to_string().into_bytes(),
-                &[("Content-Type", "application/json")],
-            )
-        });
-        let feed = FeedSource::deovr(&FeedConfig {
-            id: "deo".into(),
-            name: "DeoVR".into(),
-            url: server.url("/deovr"),
-            credentials: None,
-            insecure_tls: false,
-            parallel_downloads: false,
-            max_height: Some(2880),
-        })
-        .unwrap();
-        let scene = server.url("/deovr/1");
-        let info = feed.scene(&scene, true).unwrap();
-        let files: Vec<_> = info.files().iter().map(|f| f.height).collect();
-        assert_eq!(files, [Some(4096), Some(2880), Some(1920)], "no transcode");
-        assert_eq!(info.version, None);
-        let read = |feed: &FeedSource| {
-            let file = feed.open(&scene).unwrap();
-            let mut buf = [0u8; 5];
-            file.read_at(0, &mut buf).unwrap();
-            lock(&asked).last().cloned().unwrap()
-        };
-        assert_eq!(read(&feed), "/files/6k.mp4", "the tallest within 2880");
-
-        let four_k = info.files()[2].version_id().to_string();
-        feed.set_version(&scene, Some(&four_k));
-        assert_eq!(
-            read(&feed),
-            "/files/4k.mp4",
-            "chosen, under another signature"
-        );
-        assert_eq!(feed.scene(&scene, true).unwrap().version, Some(four_k));
-        // The maximum height doesn't stop a file chosen.
-        feed.set_version(&scene, Some(info.files()[0].version_id()));
-        assert_eq!(read(&feed), "/files/8k.mp4");
-        feed.set_version(&scene, None);
-        assert_eq!(read(&feed), "/files/6k.mp4");
-        // A file the scene no longer has: the tallest that fits again.
-        feed.set_version(&scene, Some("/files/gone.mp4"));
-        assert_eq!(read(&feed), "/files/6k.mp4");
-        assert_eq!(feed.scene(&scene, true).unwrap().version, None);
     }
 
     #[test]
@@ -1730,12 +1376,8 @@ mod tests {
         ));
 
         let posted = lock(&requests);
-        assert!(
-            posted[0].starts_with("POST /heresphere/auth "),
-            "a token asked for once: {posted:?}"
-        );
         let delete: Value = serde_json::from_str(
-            posted[1]
+            posted[0]
                 .strip_prefix("POST /heresphere/gone ")
                 .expect("POST path prefix"),
         )
@@ -1744,12 +1386,12 @@ mod tests {
         assert_eq!(delete["needsMediaSource"], Value::Bool(false));
         assert_eq!(delete["username"], Value::String("alice".into()));
         let check: Value =
-            serde_json::from_str(posted[2].strip_prefix("POST /heresphere/gone ").unwrap())
+            serde_json::from_str(posted[1].strip_prefix("POST /heresphere/gone ").unwrap())
                 .unwrap();
         assert_eq!(check.get("deleteFile"), None, "the check deletes nothing");
         assert_eq!(check["needsMediaSource"], Value::Bool(true));
         // Two requests for each of the three deletes, one refused at once.
-        assert_eq!(posted.len(), 8, "{posted:?}");
+        assert_eq!(posted.len(), 7, "{posted:?}");
         drop(posted);
         assert!(hs.delete(&server.url("/heresphere/unsure")).is_err());
 
@@ -1768,193 +1410,5 @@ mod tests {
             deo.delete(&server.url("/heresphere/gone")),
             Err(Error::Unsupported(_))
         ));
-    }
-
-    fn hs_config(url: String, password: String) -> FeedConfig {
-        FeedConfig {
-            id: "hs".into(),
-            name: "HS".into(),
-            url,
-            credentials: Some(Credentials::new("alice", password)),
-            insecure_tls: false,
-            parallel_downloads: false,
-            max_height: None,
-        }
-    }
-
-    /// As HereSphere's API document has it: the login posted to
-    /// `<api>/auth` gives a token, sent as `auth-token` from then on.
-    #[test]
-    fn heresphere_signs_in_for_a_token_and_again_once_it_expires() {
-        // Made at run time from no string literal, so code scanning doesn't
-        // take it for a real password.
-        let password = std::process::id().to_string();
-        let right = password.clone();
-        let tokens = Arc::new(Mutex::new(Vec::<String>::new()));
-        let log = Arc::new(Mutex::new(Vec::<String>::new()));
-        let (given, seen) = (tokens.clone(), log.clone());
-        let server = test_server::TestServer::start(move |r| {
-            let token = r.header("auth-token").unwrap_or("-").to_string();
-            lock(&seen).push(format!("{} {token}", r.path()));
-            let json = |v: Value| {
-                test_server::resp(
-                    200,
-                    v.to_string().into_bytes(),
-                    &[("Content-Type", "application/json")],
-                )
-            };
-            let body: Value = serde_json::from_str(&r.body).unwrap_or_default();
-            match r.path() {
-                "/heresphere/auth" if body["password"] == Value::String(right.clone()) => {
-                    let mut given = lock(&given);
-                    let token = format!("t{}", given.len() + 1);
-                    given.push(token.clone());
-                    json(json!({"auth-token": token, "access": 1}))
-                }
-                "/heresphere/auth" => json(json!({"access": -1})),
-                // Only the newest token is good: an older one has expired.
-                _ if lock(&given).last() != Some(&token) => {
-                    json(json!({"access": -1, "library": []}))
-                }
-                "/heresphere" => json(json!({"access": 1, "library": [
-                    {"name": "All", "list": ["/heresphere/1"]}
-                ]})),
-                "/heresphere/1" => json(json!({"access": 1, "title": "Members only"})),
-                _ => test_server::resp(404, Vec::new(), &[]),
-            }
-        });
-
-        let hs = FeedSource::heresphere(&hs_config(server.url("/heresphere"), password)).unwrap();
-        let listed = hs.list(None).unwrap();
-        assert_eq!(listed.len(), 1);
-        let all = hs.list(Some(&listed[0].location)).unwrap();
-        assert_eq!(all[0].name, "Members only");
-        // The server moves on to another token: t1 has expired.
-        lock(&tokens).push(std::process::id().to_string());
-        assert_eq!(hs.list(None).unwrap().len(), 1);
-        assert_eq!(
-            *lock(&log),
-            [
-                "/heresphere/auth -",
-                "/heresphere t1",
-                "/heresphere t1",
-                "/heresphere/1 t1",
-                "/heresphere t1",
-                "/heresphere/auth -",
-                "/heresphere t3",
-            ],
-            "signed in once, and once more when the token was refused"
-        );
-
-        let wrong = FeedSource::heresphere(&hs_config(
-            server.url("/heresphere"),
-            format!("{}0", std::process::id()),
-        ))
-        .unwrap();
-        assert!(matches!(wrong.list(None), Err(Error::Auth(_))));
-        let before = lock(&log).len();
-        assert!(matches!(
-            wrong.scene(&server.url("/heresphere/1"), false),
-            Err(Error::Auth(_))
-        ));
-        assert_eq!(lock(&log).len(), before, "a refused login isn't sent again");
-        assert!(matches!(wrong.list(None), Err(Error::Auth(_))));
-        assert_eq!(lock(&log).len(), before + 1, "until the source is opened");
-    }
-
-    #[test]
-    fn heresphere_deletes_and_hears_of_plays_after_its_token_expired() {
-        let tokens = Arc::new(Mutex::new(0));
-        let events = Arc::new(Mutex::new(Vec::<u64>::new()));
-        let (given, heard) = (tokens.clone(), events.clone());
-        let deleted = Mutex::new(false);
-        let server = test_server::TestServer::start(move |r| {
-            let json = |v: Value| {
-                test_server::resp(
-                    200,
-                    v.to_string().into_bytes(),
-                    &[("Content-Type", "application/json")],
-                )
-            };
-            let mut newest = lock(&given);
-            if r.path() == "/heresphere/auth" {
-                *newest += 1;
-                return json(json!({"auth-token": format!("t{newest}"), "access": 1}));
-            }
-            if r.header("auth-token") != Some(format!("t{newest}").as_str()) {
-                return json(json!({"access": -1}));
-            }
-            let body: Value = serde_json::from_str(&r.body).unwrap_or_default();
-            if r.path() == "/events" {
-                lock(&heard).push(body["event"].as_u64().unwrap());
-                // Answered with nothing.
-                return test_server::resp(200, Vec::new(), &[]);
-            }
-            let mut deleted = lock(&deleted);
-            if body["deleteFile"] == Value::Bool(true) {
-                *deleted = true;
-            } else if *deleted {
-                return test_server::resp(404, Vec::new(), &[]);
-            }
-            json(
-                json!({"access": 1, "title": "Clip", "library": [], "media": [
-                    {"name": "h264", "sources": [{"resolution": 1080, "url": "/clip.mp4"}]}
-                ]}),
-            )
-        });
-        let login = std::process::id().to_string();
-        let hs = FeedSource::heresphere(&hs_config(server.url("/heresphere"), login)).unwrap();
-        hs.list(None).unwrap();
-
-        *lock(&tokens) += 1;
-        let scene = server.url("/heresphere/1");
-        let session = WatchSession::new(scene.clone(), "Clip".into(), Some(server.url("/events")));
-        let start = WatchEvent {
-            kind: WatchKind::Start,
-            position: 0.0,
-            paused: false,
-            speed: 1.0,
-        };
-        hs.report_watch(&session, start).unwrap();
-        assert_eq!(*lock(&events), [0, 1], "opened and played, each once");
-
-        *lock(&tokens) += 1;
-        hs.delete(&scene).unwrap();
-        assert_eq!(*lock(&tokens), 5, "signed in again after each");
-    }
-
-    /// A server without the sign-in address keeps the login in each body.
-    #[test]
-    fn heresphere_without_a_token_sends_the_login_as_before() {
-        let password = std::process::id().to_string();
-        let right = password.clone();
-        let log = Arc::new(Mutex::new(Vec::<String>::new()));
-        let seen = log.clone();
-        let server = test_server::TestServer::start(move |r| {
-            lock(&seen).push(r.path().to_string());
-            let body: Value = serde_json::from_str(&r.body).unwrap_or_default();
-            let member = body["password"] == Value::String(right.clone())
-                && r.header("auth-token").is_none();
-            match r.path() {
-                // Taken for a scene's ID, answered with nothing.
-                "/heresphere/auth" => test_server::resp(200, Vec::new(), &[]),
-                "/heresphere" if member => test_server::resp(
-                    200,
-                    json!({"access": 1, "library": [{"name": "All", "list": []}]})
-                        .to_string()
-                        .into_bytes(),
-                    &[("Content-Type", "application/json")],
-                ),
-                _ => test_server::resp(401, Vec::new(), &[]),
-            }
-        });
-        let hs = FeedSource::heresphere(&hs_config(server.url("/heresphere"), password)).unwrap();
-        assert_eq!(hs.list(None).unwrap().len(), 1);
-        assert_eq!(hs.list(None).unwrap().len(), 1);
-        assert_eq!(
-            *lock(&log),
-            ["/heresphere/auth", "/heresphere", "/heresphere"],
-            "asked for a token once"
-        );
     }
 }
