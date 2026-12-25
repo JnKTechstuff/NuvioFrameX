@@ -40,8 +40,6 @@ pub struct Panel {
     /// 0 hidden → 1 shown, following `visible` over a short fade.
     fade: f32,
     events: Vec<Event>,
-    /// Text copied or cut in it, for the clipboard to take.
-    pub copied: Option<String>,
     hovered: bool,
     last_paint: Option<Instant>,
     /// Repaint at least this often while visible (live content).
@@ -75,7 +73,6 @@ impl Panel {
             dot_apart: false,
             fade: 0.0,
             events: Vec::new(),
-            copied: None,
             hovered: false,
             last_paint: None,
             refresh: None,
@@ -197,12 +194,6 @@ impl Panel {
         }
     }
 
-    /// Nothing is waiting to be put into it.
-    #[cfg(test)]
-    pub fn idle(&self) -> bool {
-        self.events.is_empty()
-    }
-
     /// egui's input for one pass: the queued events, over the whole panel.
     pub(crate) fn input(&mut self, time: f64) -> egui::RawInput {
         egui::RawInput {
@@ -259,11 +250,6 @@ impl Panel {
                 }
             }
         });
-        for command in out.platform_output.commands {
-            if let egui::OutputCommand::CopyText(text) = command {
-                self.copied = Some(text);
-            }
-        }
         let delay = out
             .viewport_output
             .get(&egui::ViewportId::ROOT)

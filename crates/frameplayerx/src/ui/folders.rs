@@ -5,9 +5,9 @@
 use super::page;
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
-use super::{Action, Browse, ServerKey, View, fmt_date, fmt_size, fmt_time, icons};
+use super::{Action, Browse, View, fmt_date, fmt_size, fmt_time, icons};
 use crate::playback::OpenRequest;
-use egui::{Align2, Color32, RichText, Sense, Vec2};
+use egui::{Align2, Color32, Sense, Vec2};
 use fp_core::source::{Entry, EntryKind};
 use fp_sources::EntrySort;
 
@@ -18,53 +18,6 @@ pub enum PlayAllStatus {
     Partial {
         count: usize,
     },
-}
-
-/// Asks whether to trust the key an SFTP server showed in place of the one
-/// it had.
-fn new_key_card(ui: &mut egui::Ui, v: &mut View, source: &str, new: &ServerKey) {
-    widgets::card(ui, |ui| {
-        egui::Frame::new()
-            .inner_margin(egui::Margin::symmetric(16, 14))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = 16.0;
-                    super::sources::icon_tile(ui, icons::KEY, 52.0, theme::WARN);
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 6.0;
-                        ui.label(
-                            RichText::new(tr!("source-new-key"))
-                                .font(theme::font(Weight::SemiBold, 19.0))
-                                .color(theme::TEXT),
-                        );
-                        let text = |text: String, color| {
-                            RichText::new(text)
-                                .font(theme::font(Weight::Regular, 16.0))
-                                .color(color)
-                        };
-                        ui.label(text(tr!("source-new-key-desc").into(), theme::TEXT_2));
-                        let print = tr!("source-new-key-print", key = new.fingerprint.as_str());
-                        ui.label(text(print, theme::TEXT_3));
-                        ui.add_space(6.0);
-                        if widgets::button_sized(
-                            ui,
-                            Some(icons::CHECK),
-                            tr!("source-new-key-trust"),
-                            Kind::Secondary,
-                            48.0,
-                        )
-                        .clicked()
-                        {
-                            v.actions.push(Action::TrustKey {
-                                source: source.to_string(),
-                                key: new.key.clone(),
-                            });
-                        }
-                    });
-                });
-            });
-    });
 }
 
 /// A folder listing of `b` under the way to it, `trail`; what was pressed
@@ -153,10 +106,7 @@ pub fn page(ui: &mut egui::Ui, v: &mut View, trail: &[String], b: &mut Browse) -
         page::count_label(ui, &counts(&shown));
     });
     ui.add_space(6.0);
-    match &b.new_key {
-        Some(k) => new_key_card(ui, v, &b.source, k),
-        None => page::status(ui, b.loading, b.error.as_deref()),
-    }
+    page::status(ui, b.loading, b.error.as_deref());
     if let Some(status) = v.folder_play_all {
         play_all_status(ui, v, status);
     }
@@ -223,7 +173,7 @@ pub fn page(ui: &mut egui::Ui, v: &mut View, trail: &[String], b: &mut Browse) -
                 } else {
                     tr!("folders-no-match")
                 };
-                ui.label(RichText::new(text).color(theme::TEXT_2));
+                ui.label(egui::RichText::new(text).color(theme::TEXT_2));
             });
         }
         for e in &shown {
@@ -257,11 +207,15 @@ fn play_all_status(ui: &mut egui::Ui, v: &mut View, status: PlayAllStatus) {
         let dismiss = match status {
             PlayAllStatus::Scanning => {
                 ui.spinner();
-                ui.label(RichText::new(tr!("folders-play-all-scanning")).color(theme::TEXT_2));
+                ui.label(
+                    egui::RichText::new(tr!("folders-play-all-scanning")).color(theme::TEXT_2),
+                );
                 tr!("common-cancel")
             }
             PlayAllStatus::Partial { count } => {
-                ui.label(RichText::new(tr!("folders-play-all-unavailable")).color(theme::TEXT_2));
+                ui.label(
+                    egui::RichText::new(tr!("folders-play-all-unavailable")).color(theme::TEXT_2),
+                );
                 if count > 0 {
                     let label = tr!("folders-play-all-found", count = count);
                     if widgets::button_sized(ui, Some(icons::PLAY), &label, Kind::Secondary, 40.0)
@@ -271,7 +225,9 @@ fn play_all_status(ui: &mut egui::Ui, v: &mut View, status: PlayAllStatus) {
                     }
                     tr!("common-cancel")
                 } else {
-                    ui.label(RichText::new(tr!("toast-nothing-to-play")).color(theme::TEXT_2));
+                    ui.label(
+                        egui::RichText::new(tr!("toast-nothing-to-play")).color(theme::TEXT_2),
+                    );
                     tr!("library-dismiss")
                 }
             }

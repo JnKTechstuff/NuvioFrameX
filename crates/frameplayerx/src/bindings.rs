@@ -27,15 +27,11 @@ pub enum ButtonAction {
     NextChapter,
     SeekBack,
     SeekForward,
-    FrameBack,
-    FrameForward,
     BackOneMinute,
     ForwardOneMinute,
     Mute,
     Subtitles,
-    NextAudio,
     Bookmark,
-    AddStar,
     ResetPicture,
     ShowHideControls,
     AdjustPanel,
@@ -45,7 +41,7 @@ pub enum ButtonAction {
 }
 
 impl ButtonAction {
-    pub const ALL: [ButtonAction; 26] = [
+    pub const ALL: [ButtonAction; 22] = [
         ButtonAction::Click,
         ButtonAction::PlayPause,
         ButtonAction::Back,
@@ -56,15 +52,11 @@ impl ButtonAction {
         ButtonAction::NextChapter,
         ButtonAction::SeekBack,
         ButtonAction::SeekForward,
-        ButtonAction::FrameBack,
-        ButtonAction::FrameForward,
         ButtonAction::BackOneMinute,
         ButtonAction::ForwardOneMinute,
         ButtonAction::Mute,
         ButtonAction::Subtitles,
-        ButtonAction::NextAudio,
         ButtonAction::Bookmark,
-        ButtonAction::AddStar,
         ButtonAction::ResetPicture,
         ButtonAction::ShowHideControls,
         ButtonAction::AdjustPanel,
@@ -87,15 +79,11 @@ impl ButtonAction {
             ButtonAction::NextChapter => tr!("action-next-chapter"),
             ButtonAction::SeekBack => tr!("action-seek-back"),
             ButtonAction::SeekForward => tr!("action-seek-forward"),
-            ButtonAction::FrameBack => tr!("action-frame-back"),
-            ButtonAction::FrameForward => tr!("action-frame-forward"),
             ButtonAction::BackOneMinute => tr!("action-back-minute"),
             ButtonAction::ForwardOneMinute => tr!("action-forward-minute"),
             ButtonAction::Mute => tr!("action-mute"),
             ButtonAction::Subtitles => tr!("action-subtitles"),
-            ButtonAction::NextAudio => tr!("action-next-audio"),
             ButtonAction::Bookmark => tr!("action-bookmark"),
-            ButtonAction::AddStar => tr!("action-add-star"),
             ButtonAction::ResetPicture => tr!("action-reset-picture"),
             ButtonAction::ShowHideControls => tr!("action-show-hide"),
             ButtonAction::AdjustPanel => tr!("action-adjust"),
@@ -113,7 +101,6 @@ impl ButtonAction {
             ButtonAction::NextVideo => tr!("action-short-next"),
             ButtonAction::PreviousChapter => tr!("action-short-previous-chapter"),
             ButtonAction::Subtitles => tr!("action-short-subtitles"),
-            ButtonAction::NextAudio => tr!("action-short-next-audio"),
             ButtonAction::BackOneMinute => tr!("toast-minus-minute"),
             ButtonAction::ForwardOneMinute => tr!("toast-plus-minute"),
             ButtonAction::ResetPicture => tr!("action-short-reset"),
@@ -134,7 +121,6 @@ pub enum AxisAction {
     #[default]
     Nothing,
     Seek,
-    Frames,
     Volume,
     Tilt,
     Turn,
@@ -143,9 +129,8 @@ pub enum AxisAction {
 }
 
 impl AxisAction {
-    pub const ALL: [AxisAction; 8] = [
+    pub const ALL: [AxisAction; 7] = [
         AxisAction::Seek,
-        AxisAction::Frames,
         AxisAction::Volume,
         AxisAction::Tilt,
         AxisAction::Turn,
@@ -158,7 +143,6 @@ impl AxisAction {
         match self {
             AxisAction::Nothing => tr!("action-nothing"),
             AxisAction::Seek => tr!("action-seek"),
-            AxisAction::Frames => tr!("action-frames"),
             AxisAction::Volume => tr!("settings-volume"),
             AxisAction::Tilt => tr!("action-tilt"),
             AxisAction::Turn => tr!("action-turn"),
@@ -170,7 +154,6 @@ impl AxisAction {
     /// A shorter label, for the controller picture.
     pub fn short_label(self) -> &'static str {
         match self {
-            AxisAction::Frames => tr!("action-short-frames"),
             AxisAction::Tilt => tr!("action-short-tilt"),
             AxisAction::Turn => tr!("action-short-turn"),
             AxisAction::Height => tr!("settings-height"),
@@ -359,33 +342,12 @@ impl HandBindings {
 
 /// Both controllers. The default: the right hand runs playback, the left
 /// the picture, with play/pause and seeking under either thumb; the right
-/// grip makes X/Y chapters, A a bookmark, the thumbstick press subtitles and
-/// its left / right single frames, and the left grip makes D-pad left (the
-/// adjust panel) the next preset.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// grip makes X/Y chapters, A a bookmark and the thumbstick press subtitles,
+/// and the left grip makes D-pad left (the adjust panel) the next preset.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Bindings {
     pub left: HandBindings,
     pub right: HandBindings,
-}
-
-impl Serialize for Bindings {
-    /// A version from before frames could be stepped drops every setting
-    /// over an action it can't read, so the default that steps them is saved
-    /// as the Nothing it replaced. `steps_frames` tells it from a Nothing
-    /// that was chosen.
-    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::SerializeStruct;
-        let mut right = self.right.clone();
-        let steps_frames = right.grip_x == AxisAction::Frames;
-        if steps_frames {
-            right.grip_x = AxisAction::Nothing;
-        }
-        let mut b = s.serialize_struct("Bindings", 3)?;
-        b.serialize_field("left", &self.left)?;
-        b.serialize_field("right", &right)?;
-        b.serialize_field("steps_frames", &steps_frames)?;
-        b.end()
-    }
 }
 
 impl<'de> Deserialize<'de> for Bindings {
@@ -403,16 +365,10 @@ impl<'de> Deserialize<'de> for Bindings {
             }
             serde_json::from_value(v).map_err(D::Error::custom)
         };
-        let mut b = Bindings {
+        Ok(Bindings {
             left: hand("left", &defaults.left)?,
             right: hand("right", &defaults.right)?,
-        };
-        // Not there in a file from before frames could be stepped.
-        let chosen = saved.get("steps_frames") == Some(&serde_json::Value::Bool(false));
-        if b.right.grip_x == AxisAction::Nothing && !chosen {
-            b.right.grip_x = AxisAction::Frames;
-        }
-        Ok(b)
+        })
     }
 }
 
@@ -465,7 +421,7 @@ impl Default for Bindings {
                 stick_click: B::Mute,
                 stick_x: X::Seek,
                 stick_y: X::Volume,
-                grip_x: X::Frames,
+                grip_x: X::Nothing,
                 grip_y: X::Height,
                 grip: GripButtons {
                     south: B::Bookmark,
@@ -515,25 +471,6 @@ mod tests {
         assert_eq!(grip.west, ButtonAction::PreviousChapter);
         assert_eq!(partial.left, Bindings::default().left);
         assert!(json.contains("\"grip\":{"), "{json}");
-    }
-
-    #[test]
-    fn stepping_frames_takes_the_grip_direction_that_was_free() {
-        // Saved before frames could be stepped.
-        let before = r#"{"right":{"grip_x":"nothing"}}"#;
-        let b: Bindings = serde_json::from_str(before).unwrap();
-        assert_eq!(b.right.grip_x, AxisAction::Frames);
-        let before = r#"{"right":{"grip_x":"zoom"}}"#;
-        let b: Bindings = serde_json::from_str(before).unwrap();
-        assert_eq!(b.right.grip_x, AxisAction::Zoom);
-        // Set to Nothing since, it stays.
-        let mut b = Bindings::default();
-        b.right.grip_x = AxisAction::Nothing;
-        let json = serde_json::to_string(&b).unwrap();
-        assert_eq!(serde_json::from_str::<Bindings>(&json).unwrap(), b);
-        // An older version can read what is saved.
-        let json = serde_json::to_string(&Bindings::default()).unwrap();
-        assert!(!json.contains("\"frames\""), "{json}");
     }
 
     #[test]

@@ -4,10 +4,7 @@
 use super::page::{self, Card};
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
-use super::{
-    Action, FormatFilter, HomeRows, HomeServer, LibraryGrid, Screen, View, fmt_size, fmt_time,
-    icons,
-};
+use super::{Action, FormatFilter, HomeRows, LibraryGrid, Screen, View, fmt_size, fmt_time, icons};
 use crate::playback::OpenRequest;
 use egui::{Align, Align2, Color32, Layout, RichText, Sense, Vec2};
 use fp_core::format::{DetectedFormat, Evidence, VideoFormat};
@@ -49,10 +46,6 @@ pub fn browser(ctx: &egui::Context, v: &mut View) {
                 r.top() - 8.0,
                 egui::Stroke::new(1.0_f32, theme::STROKE),
             );
-            if v.state.outdated {
-                super::settings::outdated(ui, v);
-                return;
-            }
             if v.state.crash.is_some() {
                 super::crash::prompt(ui, v);
                 return;
@@ -236,9 +229,6 @@ fn nav(ui: &mut egui::Ui, v: &mut View) {
         ];
         if !v.settings.watch_history {
             tabs.retain(|&(s, ..)| s != Screen::History);
-        }
-        if v.state.outdated {
-            tabs.clear();
         }
         // At a large interface size the labels would run into the buttons
         // on the right: the tabs then show their icons alone.
@@ -551,48 +541,6 @@ fn hero(ui: &mut egui::Ui, v: &mut View, rows: &HomeRows) {
     ui.add_space(26.0);
 }
 
-/// The server chosen for Home and its name, unless a watch history is kept
-/// or the server is locked.
-fn server_on_home(v: &View) -> Option<(String, String)> {
-    let id = v.settings.home_server.as_deref()?;
-    if v.settings.watch_history
-        || crate::pin::locked(&v.settings.source_pins, &v.state.unlocked_sources, id)
-    {
-        return None;
-    }
-    let source = v.services.opener.source(id)?;
-    source.as_catalog()?;
-    Some((id.to_string(), source.name().to_string()))
-}
-
-/// The rows of the server chosen for Home, which is asked for them the first
-/// time and whenever they are stale.
-fn home_server(ui: &mut egui::Ui, v: &mut View) {
-    let shown = v.state.home_server.take();
-    let Some((source, name)) = server_on_home(v) else {
-        return;
-    };
-    let mut h = match shown.filter(|h| h.source == source) {
-        Some(h) => h,
-        None => HomeServer {
-            view: super::catalog::CatalogView::new(v.state.next_seq()),
-            source,
-            stale: true,
-        },
-    };
-    if std::mem::take(&mut h.stale)
-        && let Some(p) = h.view.pages.first()
-    {
-        v.actions.push(Action::Catalog {
-            source: h.source.clone(),
-            seq: p.seq,
-            load: super::catalog::Load::Front { retry: false },
-        });
-    }
-    super::catalog::home_server(ui, v, &h.source, &name, &mut h.view);
-    v.state.home_server = Some(h);
-}
-
 fn home(ui: &mut egui::Ui, v: &mut View) {
     let history = v.settings.watch_history;
     if v.state.home.is_none() {
@@ -648,7 +596,6 @@ fn home(ui: &mut egui::Ui, v: &mut View) {
             hero(ui, v, &rows);
         }
         record_row(ui, v, tr!("jf-continue"), &rows.continue_watching);
-        home_server(ui, v);
         record_row(ui, v, tr!("filter-favorites"), &rows.favorites);
         // Without a history the page is the sources': a grid rather than a
         // row to scroll through sideways.
@@ -809,35 +756,8 @@ fn history(ui: &mut egui::Ui, v: &mut View) {
                 ui.ctx()
                     .request_repaint_after(std::time::Duration::from_millis(500));
             }
-            let paused = v.settings.history_paused;
-            let (icon, label) = if paused {
-                (icons::PLAY, tr!("library-resume-history"))
-            } else {
-                (icons::PAUSE, tr!("library-pause-history"))
-            };
-            let button = widgets::button_sized(ui, Some(icon), label, Kind::Secondary, 44.0);
-            let button = if paused {
-                button
-            } else {
-                button.tip(tr!("library-pause-history-tip"))
-            };
-            if button.clicked() {
-                v.settings.history_paused = !paused;
-            }
         });
     });
-    if v.settings.history_paused {
-        ui.add_space(4.0);
-        ui.label(
-            RichText::new(format!(
-                "{}  {}",
-                icons::PAUSE,
-                tr!("library-history-paused")
-            ))
-            .font(theme::font(Weight::Regular, 16.0))
-            .color(theme::TEXT_2),
-        );
-    }
     let mut g = std::mem::replace(&mut v.state.history, LibraryGrid::history());
     grid_page(
         ui,
@@ -985,7 +905,6 @@ fn details(ui: &mut egui::Ui, v: &mut View, id: fp_library::MediaId) {
             &mut open,
             tr!("adjust-format"),
             |_| {},
-            false,
             |ui| {
                 ui.add_space(8.0);
                 // As detected, whatever was picked: what Automatic plays.
@@ -1080,9 +999,36 @@ fn details_side(ui: &mut egui::Ui, v: &mut View, r: &MediaRecord) {
         super::queue::buttons(ui, v, &request(r));
     });
     ui.add_space(4.0);
-    if let Some(stars) = widgets::stars(ui, f32::from(r.rating)) {
-        v.actions.push(Action::SetRating(r.id, stars));
-    }
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        for n in 1..=5u8 {
+            let on = n <= r.rating;
+            let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
+            let t = ui
+                .ctx()
+                .animate_bool_with_time(resp.id, resp.hovered(), 0.1);
+            let size = 28.0 + t * 3.0;
+            ui.painter().text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                icons::STAR,
+                if on {
+                    theme::icon_fill(size)
+                } else {
+                    theme::icon(size)
+                },
+                if on {
+                    theme::WARN
+                } else {
+                    theme::TEXT_3.lerp_to_gamma(theme::WARN, t)
+                },
+            );
+            if resp.tip(&format!("{n}/5")).clicked() {
+                v.actions
+                    .push(Action::SetRating(r.id, if r.rating == n { 0 } else { n }));
+            }
+        }
+    });
     if !r.tags.is_empty() {
         ui.label(RichText::new(r.tags.join("  ·  ")).color(theme::TEXT_2));
     }

@@ -13,7 +13,6 @@ use super::page::{self, Card};
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
 use super::{Action, FormatFilter, View, fmt_date, fmt_time, icons};
-use crate::card_clip::SceneRef;
 use crate::playback::OpenRequest;
 use crate::shuffle::{key as shuffle_key, new_seed};
 use egui::{RichText, Sense, Vec2};
@@ -147,7 +146,11 @@ impl FeedFilters {
         on
     }
 
-    /// The names of the filters that are on.
+    pub fn count(&self) -> usize {
+        self.on().len()
+    }
+
+    /// The chips of the filters that are on.
     fn labels(&self) -> Vec<String> {
         self.on()
             .into_iter()
@@ -163,7 +166,7 @@ impl FeedFilters {
             .collect()
     }
 
-    /// Takes off filter `i` of [`FeedFilters::labels`].
+    /// Takes off the filter of chip `i` (see [`FeedFilters::labels`]).
     fn take_off(&mut self, i: usize) {
         match self.on().into_iter().nth(i) {
             Some(On::Studio(s)) => {
@@ -265,9 +268,8 @@ pub struct FeedView {
     pub sort: FeedSort,
     /// Largest first.
     pub descending: bool,
-    /// The order of [`FeedSort::Shuffle`]: new each time it is picked and
-    /// each Shuffle again, so opening a scene's page and coming back keeps
-    /// it.
+    /// The order of [`FeedSort::Shuffle`]: new each visit and each Shuffle
+    /// again, so opening a scene's page and coming back keeps it.
     pub seed: u64,
     pub scripted_only: bool,
     pub favorites_only: bool,
@@ -345,14 +347,6 @@ impl FeedView {
         }
     }
 
-    /// The feed is being left: what is on its way to it is dropped, so it
-    /// must be asked for again when the feed is next opened.
-    pub fn left(&mut self) {
-        self.loading = false;
-        self.scanning = false;
-        self.requested.clear();
-    }
-
     /// Takes the feed's groups and scenes, keeping what is known already:
     /// details read, and titles a bare listing doesn't have. `cached`: the
     /// listing saved last time, shown while the server answers (only into
@@ -421,22 +415,6 @@ impl FeedView {
             .and_then(|d| d.info.as_mut())
         {
             info.favorite = Some(on);
-        }
-    }
-
-    /// [`Self::mark_favorite`] for stars; 0 takes them away.
-    pub fn mark_rating(&mut self, url: &str, rating: u8) {
-        let rating = (rating > 0).then_some(f32::from(rating));
-        if let Some(s) = self.scenes.get_mut(url) {
-            s.rating = rating;
-        }
-        if let Some(info) = self
-            .details
-            .as_mut()
-            .filter(|d| d.url == url)
-            .and_then(|d| d.info.as_mut())
-        {
-            info.rating = rating;
         }
     }
 
@@ -766,6 +744,17 @@ pub fn page(
         }
         page::count_and_view(ui, &count, &mut v.settings.list_view);
     });
+    match page::active_filters(ui, &f.filters.labels()) {
+        Some(page::FilterEdit::Remove(i)) => {
+            f.filters.take_off(i);
+            changed = true;
+        }
+        Some(page::FilterEdit::Clear) => {
+            f.filters = FeedFilters::default();
+            changed = true;
+        }
+        None => {}
+    }
     ui.add_space(10.0);
     page::status(ui, f.loading && f.order.is_empty(), f.error.as_deref());
 
@@ -778,16 +767,13 @@ pub fn page(
         let facets = f.facets();
         let mut open = true;
         let count = tr!("count-scenes", count = total);
-        let edit = page::filter_drawer(ui, &mut open, &count, &f.filters.labels(), |ui| {
+        let clear = page::filter_drawer(ui, &mut open, &count, |ui| {
             changed |= drawer(ui, f, &facets);
-            f.filters.labels()
         });
         f.filters_open = open;
-        changed |= edit.is_some();
-        match edit {
-            Some(page::FilterEdit::Remove(i)) => f.filters.take_off(i),
-            Some(page::FilterEdit::Clear) => f.filters = FeedFilters::default(),
-            None => {}
+        if clear {
+            f.filters = FeedFilters::default();
+            changed = true;
         }
     }
     if changed {
@@ -985,7 +971,7 @@ fn filters(ui: &mut egui::Ui, f: &mut FeedView, haptics: bool) -> bool {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         changed |= page::search_field(ui, &mut f.search, tr!("feed-search"), 300.0);
-        if page::filters_button(ui, &f.filters.labels()).clicked() {
+        if page::filters_button(ui, f.filters.count()).clicked() {
             f.filters_open = !f.filters_open;
         }
         ui.add_space(10.0);
@@ -1081,8 +1067,6 @@ fn scene_grid(
     top: bool,
 ) -> Picked {
     let haptics = v.settings.haptics_enabled;
-    // A video open or opening has the network and the GPU to itself.
-    let clips = v.playback.is_none() && v.state.opening.is_none();
     let mut picked = Picked::default();
     page::scroll_from(ui, ("feed", source), top, |ui| {
         if list.is_empty() && !f.loading && f.error.is_none() {
@@ -1107,10 +1091,6 @@ fn scene_grid(
                 v.thumbs,
                 &Card {
                     thumb: s.thumbnail_url.as_deref(),
-                    clip: clips.then_some(SceneRef {
-                        source,
-                        url: &s.url,
-                    }),
                     placeholder: icons::VIRTUAL_REALITY,
                     title: &title,
                     facts: &facts,
@@ -1183,13 +1163,10 @@ fn details(
     let back = page::trail_header(ui, trail, None, |_| {});
     page::status(ui, d.loading, d.error.as_deref());
     let info = d.info.clone();
-    // The server says whether it takes favourites and stars from players.
+    // The server says whether it takes favourites from players.
     let writable = info.as_ref().is_some_and(|i| i.write_favorite);
-    let takes_stars = info.as_ref().is_some_and(|i| i.write_rating);
     let (mut play_at, mut search, mut delete) = (None::<f64>, None::<String>, false);
     let mut favorite = None::<bool>;
-    let mut stars = None::<u8>;
-    let mut version = None::<Option<String>>;
     let can_delete = v
         .services
         .opener
@@ -1230,8 +1207,7 @@ fn details(
                     if let Some(fm) = scene.format {
                         facts.push(widgets::format_short(&fm));
                     }
-                    // The stars below show a whole rating.
-                    if let Some(r) = scene.rating.filter(|r| !takes_stars || r.fract() != 0.0) {
+                    if let Some(r) = scene.rating {
                         facts.push(page::rating(r));
                     }
                     if scene.favorite && !writable {
@@ -1263,9 +1239,6 @@ fn details(
                             favorite = Some(!scene.favorite);
                         }
                     }
-                    if takes_stars {
-                        stars = widgets::stars(ui, scene.rating.unwrap_or(0.0));
-                    }
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 12.0;
@@ -1279,10 +1252,8 @@ fn details(
                             delete = super::delete_button(ui, v.state, &scene.url);
                         }
                     });
-                    // With several files, the Version chips below name them.
                     if let Some(info) = &info
                         && !info.sources.is_empty()
-                        && info.files().len() < 2
                     {
                         let mut versions: Vec<String> = info
                             .sources
@@ -1307,13 +1278,6 @@ fn details(
             });
             ui.add_space(22.0);
             ui.set_max_width(1100.0);
-            if let Some(info) = &info {
-                let files: Vec<_> = info.files().iter().map(|f| f.version()).collect();
-                if files.len() > 1 {
-                    version = super::catalog::version_chips(ui, &files, info.version.as_deref());
-                    ui.add_space(14.0);
-                }
-            }
             if let Some(text) = info.as_ref().and_then(|i| i.description.as_deref()) {
                 page::prose(ui, text);
                 ui.add_space(16.0);
@@ -1355,30 +1319,12 @@ fn details(
         let req = scene_request(source, &scene, info.as_deref(), Some(t));
         v.actions.push(Action::Open(req));
     }
-    if let Some(chosen) = version {
-        if let Some(info) = f.details.as_mut().and_then(|d| d.info.as_mut()) {
-            info.version = chosen.clone();
-        }
-        v.actions.push(Action::FeedVersion {
-            source: source.to_string(),
-            url: scene.url.clone(),
-            version: chosen,
-        });
-    }
     if let Some(on) = favorite {
         f.mark_favorite(&scene.url, on);
         v.actions.push(Action::FeedFavorite {
             source: source.to_string(),
             url: scene.url.clone(),
             on,
-        });
-    }
-    if let Some(rating) = stars {
-        f.mark_rating(&scene.url, rating);
-        v.actions.push(Action::FeedRating {
-            source: source.to_string(),
-            url: scene.url.clone(),
-            rating,
         });
     }
     if let Some(s) = search {
@@ -1541,7 +1487,7 @@ mod tests {
         f.filters.rating = Some(20);
         assert_eq!(titles(&f), ["Scene 5"], "rated 2.5; Scene 3 1.5");
         f.filters.rating = Some(30);
-        // Each on by its name, taken off one by one.
+        // Each on as a chip, taken off one by one.
         assert_eq!(
             f.filters.labels(),
             [
@@ -1555,7 +1501,7 @@ mod tests {
         );
         f.filters.take_off(5);
         f.filters.take_off(1);
-        assert_eq!(f.filters.labels().len(), 4);
+        assert_eq!(f.filters.count(), 4);
         assert!(f.filters.people.is_empty() && f.filters.rating.is_none());
         // Each section counts within what the others keep: North's scenes of
         // 30 to 60 minutes. South has none there, and is left out.
@@ -1613,23 +1559,6 @@ mod tests {
         }
         f.scene_loaded("b", Ok(SceneInfo::default()), false);
         assert_eq!(f.reading(), Some((1, 3)));
-    }
-
-    #[test]
-    fn stars_show_at_once_and_can_be_taken_away() {
-        let mut f = view();
-        f.details = Some(Details {
-            url: "a".into(),
-            info: Some(Box::new(SceneInfo::default())),
-            loading: false,
-            error: None,
-        });
-        for (given, shown) in [(4, Some(4.0)), (0, None)] {
-            f.mark_rating("a", given);
-            assert_eq!(f.scenes["a"].rating, shown);
-            let info = f.details.as_ref().unwrap().info.as_ref().unwrap();
-            assert_eq!(info.rating, shown);
-        }
     }
 
     #[test]

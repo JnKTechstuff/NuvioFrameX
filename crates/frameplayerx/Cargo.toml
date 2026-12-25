@@ -43,8 +43,6 @@ ring = "0.17"
 rust-embed = "8"
 serde.workspace = true
 serde_json.workspace = true
-# The X clipboard, to copy and paste with the headset's other apps.
-x11rb = { version = "0.14", default-features = false }
 # The D-Bus messages IBus takes keys in, to type Chinese and Japanese: only
 # their format, sent over a socket of ours.
 zbus = { version = "6.6", default-features = false, features = ["core"] }

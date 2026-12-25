@@ -559,11 +559,6 @@ impl Modifiers {
         ctrl: false,
         alt: false,
     };
-    pub const CTRL: Self = Self {
-        shift: false,
-        ctrl: true,
-        alt: false,
-    };
 
     pub fn is_empty(&self) -> bool {
         !self.shift && !self.ctrl && !self.alt
@@ -629,13 +624,6 @@ impl InputBind {
         Self::Key {
             code,
             mods: Modifiers::SHIFT,
-        }
-    }
-
-    pub const fn ctrl(code: KeyCode) -> Self {
-        Self::Key {
-            code,
-            mods: Modifiers::CTRL,
         }
     }
 
@@ -772,8 +760,6 @@ pub enum KeyAction {
     PlayPause,
     SeekBack,
     SeekForward,
-    FrameBack,
-    FrameForward,
     BackOneMinute,
     ForwardOneMinute,
     PreviousVideo,
@@ -781,14 +767,12 @@ pub enum KeyAction {
     PreviousChapter,
     NextChapter,
     Bookmark,
-    AddStar,
     SpeedDown,
     SpeedUp,
     VolumeUp,
     VolumeDown,
     Mute,
     Subtitles,
-    NextAudio,
     TracksPanel,
     Back,
     Library,
@@ -810,12 +794,10 @@ pub enum KeyAction {
 }
 
 impl KeyAction {
-    pub const ALL: [Self; 38] = [
+    pub const ALL: [Self; 34] = [
         Self::PlayPause,
         Self::SeekBack,
         Self::SeekForward,
-        Self::FrameBack,
-        Self::FrameForward,
         Self::BackOneMinute,
         Self::ForwardOneMinute,
         Self::PreviousVideo,
@@ -823,14 +805,12 @@ impl KeyAction {
         Self::PreviousChapter,
         Self::NextChapter,
         Self::Bookmark,
-        Self::AddStar,
         Self::SpeedDown,
         Self::SpeedUp,
         Self::VolumeUp,
         Self::VolumeDown,
         Self::Mute,
         Self::Subtitles,
-        Self::NextAudio,
         Self::TracksPanel,
         Self::Back,
         Self::Library,
@@ -856,8 +836,6 @@ impl KeyAction {
             Self::PlayPause
             | Self::SeekBack
             | Self::SeekForward
-            | Self::FrameBack
-            | Self::FrameForward
             | Self::BackOneMinute
             | Self::ForwardOneMinute
             | Self::PreviousVideo
@@ -865,14 +843,12 @@ impl KeyAction {
             | Self::PreviousChapter
             | Self::NextChapter
             | Self::Bookmark
-            | Self::AddStar
             | Self::SpeedDown
             | Self::SpeedUp => Section::Playback,
             Self::VolumeUp
             | Self::VolumeDown
             | Self::Mute
             | Self::Subtitles
-            | Self::NextAudio
             | Self::TracksPanel => Section::Sound,
             Self::Back
             | Self::Library
@@ -899,8 +875,6 @@ impl KeyAction {
             Self::PlayPause => tr!("action-play-pause"),
             Self::SeekBack => tr!("action-seek-back"),
             Self::SeekForward => tr!("action-seek-forward"),
-            Self::FrameBack => tr!("action-frame-back"),
-            Self::FrameForward => tr!("action-frame-forward"),
             Self::BackOneMinute => tr!("action-back-minute"),
             Self::ForwardOneMinute => tr!("action-forward-minute"),
             Self::PreviousVideo => tr!("action-previous-video"),
@@ -908,14 +882,12 @@ impl KeyAction {
             Self::PreviousChapter => tr!("action-previous-chapter"),
             Self::NextChapter => tr!("action-next-chapter"),
             Self::Bookmark => tr!("action-bookmark"),
-            Self::AddStar => tr!("action-add-star"),
             Self::SpeedDown => tr!("action-speed-down"),
             Self::SpeedUp => tr!("action-speed-up"),
             Self::VolumeUp => tr!("action-volume-up"),
             Self::VolumeDown => tr!("action-volume-down"),
             Self::Mute => tr!("action-mute"),
             Self::Subtitles => tr!("action-subtitles"),
-            Self::NextAudio => tr!("action-next-audio"),
             Self::TracksPanel => tr!("action-tracks-panel"),
             Self::Back => tr!("action-back"),
             Self::Library => tr!("action-browse"),
@@ -944,8 +916,6 @@ impl KeyAction {
             self,
             Self::SeekBack
                 | Self::SeekForward
-                | Self::FrameBack
-                | Self::FrameForward
                 | Self::BackOneMinute
                 | Self::ForwardOneMinute
                 | Self::PreviousChapter
@@ -981,8 +951,6 @@ impl KeyAction {
             }
             Self::SeekBack => const { &[I::key(K::Left), I::key(K::J)] },
             Self::SeekForward => const { &[I::key(K::Right), I::key(K::L)] },
-            Self::FrameBack => const { &[I::ctrl(K::Left)] },
-            Self::FrameForward => const { &[I::ctrl(K::Right)] },
             Self::BackOneMinute => {
                 const {
                     &[
@@ -1006,7 +974,6 @@ impl KeyAction {
             Self::PreviousChapter => const { &[I::key(K::LeftBracket), I::key(K::PageUp)] },
             Self::NextChapter => const { &[I::key(K::RightBracket), I::key(K::PageDown)] },
             Self::Bookmark => const { &[I::key(K::B)] },
-            Self::AddStar => const { &[I::key(K::G)] },
             Self::SpeedDown => const { &[I::shifted(K::Comma)] },
             Self::SpeedUp => const { &[I::shifted(K::Period)] },
             // Not the keyboard's own volume keys: SteamOS may act on them
@@ -1015,7 +982,6 @@ impl KeyAction {
             Self::VolumeDown => const { &[I::key(K::Down)] },
             Self::Mute => const { &[I::key(K::M)] },
             Self::Subtitles => const { &[I::key(K::C)] },
-            Self::NextAudio => const { &[I::shifted(K::C)] },
             Self::TracksPanel => const { &[I::key(K::T)] },
             Self::Back => {
                 const {
@@ -1110,15 +1076,11 @@ impl KeyboardMouseSettings {
         }
     }
 
-    /// Which action `input` currently triggers, if any: the one it was given
-    /// to before one it is a default of, which a later version can add.
+    /// Which action `input` currently triggers, if any.
     pub fn action_for(&self, input: InputBind) -> Option<KeyAction> {
-        let given = self.overrides.iter().find(|(_, l)| l.contains(&input));
-        given.map(|(&a, _)| a).or_else(|| {
-            KeyAction::ALL
-                .into_iter()
-                .find(|&a| self.binds(a).contains(&input))
-        })
+        KeyAction::ALL
+            .into_iter()
+            .find(|&a| self.binds(a).contains(&input))
     }
 
     /// Assigns `input` to `action`. If another action already used `input`,
@@ -1224,16 +1186,6 @@ mod tests {
         km.set_binds(KeyAction::PlayPause, restored);
         assert!(km.overrides.is_empty());
         assert!(km.is_default());
-    }
-
-    #[test]
-    fn a_key_given_to_an_action_isnt_taken_by_a_new_default() {
-        let mut km = KeyboardMouseSettings::default();
-        let g = InputBind::key(KeyCode::G);
-        assert_eq!(km.action_for(g), Some(KeyAction::AddStar));
-        // Saved before Add a star had a key.
-        km.overrides.insert(KeyAction::Recenter, vec![g]);
-        assert_eq!(km.action_for(g), Some(KeyAction::Recenter));
     }
 
     #[test]

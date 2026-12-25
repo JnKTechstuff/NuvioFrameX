@@ -34,8 +34,7 @@ pub struct Sample {
     /// Share of the time the GPU spent on FramePlayerX's work, percent;
     /// None where the driver doesn't report it.
     pub gpu: Option<f32>,
-    /// The GPU's clock while it worked for FramePlayerX, MHz; where the
-    /// driver doesn't count the GPU's cycles, the clock asked of it.
+    /// The GPU's clock, MHz.
     pub gpu_mhz: Option<u32>,
     /// Its hottest sensor, °C.
     pub gpu_temp: Option<f32>,
@@ -358,9 +357,9 @@ struct Counters {
     at: Instant,
     /// Busy and total CPU time of all cores, in ticks.
     cpu: Option<(u64, u64)>,
-    gpu: Vec<(u64, GpuWork)>,
+    gpu_ns: Option<u64>,
     mem: Option<(u64, u64)>,
-    asked_mhz: Option<u32>,
+    gpu_mhz: Option<u32>,
     cpu_heat: (Option<f32>, bool),
     gpu_heat: (Option<f32>, bool),
 }
@@ -371,9 +370,9 @@ impl Counters {
         Counters {
             at: Instant::now(),
             cpu: file("/proc/stat").as_deref().and_then(cpu_times),
-            gpu: gpu_clients(),
+            gpu_ns: gpu_time(),
             mem: file("/proc/meminfo").as_deref().and_then(meminfo),
-            asked_mhz: asked_clock(),
+            gpu_mhz: gpu_clock(),
             cpu_heat: heat.read(Chip::Cpu),
             gpu_heat: heat.read(Chip::Gpu),
         }
@@ -388,7 +387,7 @@ impl Counters {
             }
             _ => None,
         };
-        let gpu = match (busy_ns(&self.gpu), busy_ns(&prev.gpu)) {
+        let gpu = match (self.gpu_ns, prev.gpu_ns) {
             (Some(g), Some(pg)) => {
                 pct(g.saturating_sub(pg) as f64, secs * 1e9).map(|p| p.min(100.0))
             }
@@ -402,7 +401,7 @@ impl Counters {
                 .mem
                 .map(|(total, available)| (total.saturating_sub(available), total)),
             gpu,
-            gpu_mhz: running_mhz(&prev.gpu, &self.gpu).or(self.asked_mhz),
+            gpu_mhz: self.gpu_mhz,
             gpu_temp: self.gpu_heat.0,
             gpu_held: self.gpu_heat.1,
         }
@@ -440,20 +439,11 @@ fn meminfo(text: &str) -> Option<(u64, u64)> {
     Some((kb_field(text, "MemTotal")?, kb_field(text, "MemAvailable")?))
 }
 
-/// What a DRM client had the GPU do: its time over all engines (ns), and
-/// the GPU's clock cycles in that time where the driver counts them.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct GpuWork {
-    ns: u64,
-    cycles: u64,
-}
-
-/// A DRM client's id and work, from the fdinfo of a file open on a
-/// /dev/dri node.
-fn drm_work(fdinfo: &str) -> Option<(u64, GpuWork)> {
+/// A DRM client's id and its GPU time over all engines (ns), from the
+/// fdinfo of a file open on a /dev/dri node.
+fn drm_engine_time(fdinfo: &str) -> Option<(u64, u64)> {
     let mut id = None;
     let mut ns = None;
-    let mut cycles = 0;
     for line in fdinfo.lines() {
         let Some((key, value)) = line.split_once(':') else {
             continue;
@@ -467,23 +457,17 @@ fn drm_work(fdinfo: &str) -> Option<(u64, GpuWork)> {
                 .and_then(|n| n.parse::<u64>().ok())
         {
             *ns.get_or_insert(0) += n;
-        } else if key.starts_with("drm-cycles-")
-            && let Ok(n) = value.parse::<u64>()
-        {
-            cycles += n;
         }
     }
-    Some((id?, GpuWork { ns: ns?, cycles }))
+    Some((id?, ns?))
 }
 
-/// This process's DRM clients and their work: each open /dev/dri file
-/// reports its client's, and several files can share one.
-fn gpu_clients() -> Vec<(u64, GpuWork)> {
-    let mut clients: Vec<(u64, GpuWork)> = Vec::new();
-    let Ok(fds) = std::fs::read_dir("/proc/self/fd") else {
-        return clients;
-    };
-    for entry in fds.flatten() {
+/// This process's GPU time over all its DRM clients (ns): each open
+/// /dev/dri file reports its client's, and several files can share one.
+fn gpu_time() -> Option<u64> {
+    let mut seen = Vec::new();
+    let mut total = None;
+    for entry in std::fs::read_dir("/proc/self/fd").ok()?.flatten() {
         let on_dri =
             std::fs::read_link(entry.path()).is_ok_and(|target| target.starts_with("/dev/dri/"));
         if !on_dri {
@@ -493,35 +477,17 @@ fn gpu_clients() -> Vec<(u64, GpuWork)> {
             "/proc/self/fdinfo/{}",
             entry.file_name().to_string_lossy()
         ));
-        if let Some((id, work)) = info.ok().as_deref().and_then(drm_work)
-            && !clients.iter().any(|c| c.0 == id)
+        if let Some((id, ns)) = info.ok().as_deref().and_then(drm_engine_time)
+            && !seen.contains(&id)
         {
-            clients.push((id, work));
+            seen.push(id);
+            *total.get_or_insert(0) += ns;
         }
     }
-    clients
+    total
 }
 
-/// The clients' GPU time together (ns); `None` without any.
-fn busy_ns(clients: &[(u64, GpuWork)]) -> Option<u64> {
-    (!clients.is_empty()).then(|| clients.iter().map(|c| c.1.ns).sum())
-}
-
-/// How fast the GPU ran while it worked for these clients between two
-/// readings (MHz): its cycles over its busy time, from the clients present
-/// in both. `None` when it did nothing for them or the driver counts no
-/// cycles.
-fn running_mhz(before: &[(u64, GpuWork)], after: &[(u64, GpuWork)]) -> Option<u32> {
-    let (mut ns, mut cycles) = (0u64, 0u64);
-    for (id, now) in after {
-        if let Some((_, then)) = before.iter().find(|c| c.0 == *id) {
-            ns += now.ns.saturating_sub(then.ns);
-            cycles += now.cycles.saturating_sub(then.cycles);
-        }
-    }
-    (ns > 0 && cycles > 0).then(|| (cycles as f64 * 1e3 / ns as f64).round() as u32)
-}
-
+/// The GPU's clock (MHz) from its devfreq node, the one named for a GPU.
 /// One part of a frame's GPU time.
 type Part = fn(&fp_render::GpuTimes) -> Option<f32>;
 
@@ -530,29 +496,17 @@ type Part = fn(&fp_render::GpuTimes) -> Option<f32>;
 #[derive(Default)]
 pub struct GpuWindow {
     frames: Vec<fp_render::GpuTimes>,
-    /// The DRM clients' work when the stretch began.
-    began: Option<Vec<(u64, GpuWork)>>,
 }
 
 impl GpuWindow {
     pub fn push(&mut self, times: Option<fp_render::GpuTimes>) {
-        if self.began.is_none() {
-            self.began = Some(gpu_clients());
-        }
         self.frames.extend(times);
     }
 
-    /// The frames since the last call as one line, with how fast the GPU
-    /// ran meanwhile (it decides how long the same work takes); `None`
-    /// without any.
+    /// The frames since the last call as one line, the GPU's clock at the
+    /// end (it decides how long the same work takes); `None` without any.
     pub fn take_line(&mut self) -> Option<String> {
         let frames = std::mem::take(&mut self.frames);
-        let now = gpu_clients();
-        let mhz = self
-            .began
-            .replace(now.clone())
-            .and_then(|began| running_mhz(&began, &now))
-            .or_else(asked_clock);
         let sorted = |part: Part| {
             let mut v: Vec<f32> = frames.iter().filter_map(part).collect();
             v.sort_by(f32::total_cmp);
@@ -584,17 +538,14 @@ impl GpuWindow {
             })
             .collect();
         line += &format!("; medians {}", medians.join(", "));
-        if let Some(mhz) = mhz {
+        if let Some(mhz) = gpu_clock() {
             line += &format!("; GPU at {mhz} MHz");
         }
         Some(line)
     }
 }
 
-/// The clock asked of the GPU (MHz), from its devfreq node, the one named
-/// for a GPU. Not the one it runs at: on a Steam Frame (SteamOS 0.5.12) it
-/// said 903 MHz while the GPU ran at about 460.
-fn asked_clock() -> Option<u32> {
+fn gpu_clock() -> Option<u32> {
     std::fs::read_dir("/sys/class/devfreq")
         .ok()?
         .flatten()
@@ -653,17 +604,12 @@ mod tests {
             meminfo(MEMINFO),
             Some((16_038_044 * 1024, 11_404_720 * 1024))
         );
+        assert_eq!(drm_engine_time(FDINFO), Some((281, 1_500_000)));
         assert_eq!(
-            drm_work(FDINFO),
-            Some((
-                281,
-                GpuWork {
-                    ns: 1_500_000,
-                    cycles: 0
-                }
-            ))
+            drm_engine_time("pos:\t0\nflags:\t0\n"),
+            None,
+            "not a DRM file"
         );
-        assert_eq!(drm_work("pos:\t0\nflags:\t0\n"), None, "not a DRM file");
         assert_eq!(cpu_times("garbage"), None);
         assert_eq!(millidegrees("38100\n"), Some(38.1));
         assert_eq!(millidegrees("n/a"), None);
@@ -691,24 +637,18 @@ mod tests {
         let prev = Counters {
             at,
             cpu: Some((100, 1000)),
-            gpu: vec![(7, GpuWork { ns: 0, cycles: 0 })],
+            gpu_ns: Some(0),
             mem: Some((16 << 30, 12 << 30)),
-            asked_mhz: Some(500),
+            gpu_mhz: Some(500),
             cpu_heat: (Some(40.0), false),
             gpu_heat: (Some(50.0), false),
         };
         let now = Counters {
             at: at + Duration::from_millis(500),
             cpu: Some((400, 2000)),
-            gpu: vec![(
-                7,
-                GpuWork {
-                    ns: 250_000_000,
-                    cycles: 115_000_000,
-                },
-            )],
+            gpu_ns: Some(250_000_000),
             mem: Some((16 << 30, 10 << 30)),
-            asked_mhz: Some(903),
+            gpu_mhz: Some(680),
             cpu_heat: (Some(61.0), false),
             gpu_heat: (Some(96.0), true),
         };
@@ -716,39 +656,15 @@ mod tests {
         assert_eq!(s.cpu, Some(30.0));
         assert_eq!(s.gpu, Some(50.0));
         assert_eq!(s.mem, Some((6 << 30, 16 << 30)));
-        assert_eq!(s.gpu_mhz, Some(460), "how fast it ran, not the 903 asked");
+        assert_eq!(s.gpu_mhz, Some(680));
         assert_eq!((s.cpu_temp, s.cpu_held), (Some(61.0), false));
         assert_eq!((s.gpu_temp, s.gpu_held), (Some(96.0), true));
         // A counter that can't be read gives no number, not a zero.
         let blind = Counters {
-            gpu: Vec::new(),
+            gpu_ns: None,
             ..now
         };
-        let s = blind.since(&prev);
-        assert_eq!(s.gpu, None);
-        assert_eq!(s.gpu_mhz, Some(903), "the clock asked, when nothing else");
-    }
-
-    #[test]
-    fn the_gpus_speed_is_its_cycles_over_its_busy_time() {
-        let work = |ns, cycles| GpuWork { ns, cycles };
-        let before = [(1, work(1_000_000, 400_000)), (2, work(50, 20))];
-        let after = [
-            (1, work(11_000_000, 4_400_000)),
-            (2, work(1_000_050, 500_020)),
-            // Opened since: what it did before the first reading is unknown.
-            (3, work(9_000_000, 9_000_000)),
-        ];
-        // 4.5 million cycles in 11 ms.
-        assert_eq!(running_mhz(&before, &after), Some(409));
-        assert_eq!(running_mhz(&after, &after), None, "no work, no speed");
-        // A driver that counts no cycles, as in the SteamOS 0.4.5 reading.
-        let uncounted = [(1, work(1_000_000, 0))];
-        let later = [(1, work(9_000_000, 0))];
-        assert_eq!(running_mhz(&uncounted, &later), None);
-        // Clients closed since drop out.
-        let closed = [(1, work(21_000_000, 8_400_000))];
-        assert_eq!(running_mhz(&after, &closed), Some(400));
+        assert_eq!(blind.since(&prev).gpu, None);
     }
 
     #[test]

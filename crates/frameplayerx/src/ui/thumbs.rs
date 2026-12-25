@@ -2,7 +2,6 @@
 //! context, kept in a small LRU. Server pictures come through the
 //! [`ImageCache`].
 
-use crate::card_clip::CardClips;
 use crate::image_cache::ImageCache;
 use crate::services::Opener;
 use crossbeam_channel::{Receiver, Sender, unbounded};
@@ -25,8 +24,6 @@ pub struct Thumbs {
     /// (texture key, path or URL, width)
     req: Sender<(String, String, u32)>,
     done: Receiver<(String, Option<ColorImage>)>,
-    /// The clip playing on the card pointed at.
-    pub clips: CardClips,
 }
 
 /// Decodes an image file into an egui image no wider than `max_width`.
@@ -48,7 +45,6 @@ pub fn decode(bytes: &[u8], max_width: u32) -> Option<ColorImage> {
 impl Thumbs {
     /// `key`s are local paths or URLs, decoded on `workers` threads.
     pub fn new(opener: Arc<Opener>, images: Arc<ImageCache>, workers: usize) -> Thumbs {
-        let clips = CardClips::new(opener.clone());
         let (req, rx) = unbounded::<(String, String, u32)>();
         let (tx, done) = unbounded();
         for i in 0..workers {
@@ -99,7 +95,6 @@ impl Thumbs {
             stale: HashSet::new(),
             req,
             done,
-            clips,
         }
     }
 
@@ -182,15 +177,13 @@ impl Thumbs {
         self.order.retain(|k| k != key && *k != wide);
     }
 
-    /// Drops every server picture, so each is fetched again, and what is
-    /// known of which scenes have a clip.
+    /// Drops every server picture, so each is fetched again.
     pub fn forget_remote(&mut self) {
         let remote =
             |k: &String| fp_sources::urlutil::is_http_url(k) || fp_sources::is_source_location(k);
         self.textures.retain(|k, _| !remote(k));
         self.failed.retain(|k| !remote(k));
         self.order.retain(|k| !remote(k));
-        self.clips.forget();
     }
 }
 
@@ -201,19 +194,8 @@ pub fn paint_cover_rounded(
     tex: &TextureHandle,
     radius: u8,
 ) {
-    paint_cover_tinted(painter, rect, tex, radius, egui::Color32::WHITE);
-}
-
-/// [`paint_cover_rounded`] in `tint`: a clear white shows through.
-pub fn paint_cover_tinted(
-    painter: &egui::Painter,
-    rect: egui::Rect,
-    tex: &TextureHandle,
-    radius: u8,
-    tint: egui::Color32,
-) {
     painter.add(
-        egui::epaint::RectShape::filled(rect, radius, tint)
+        egui::epaint::RectShape::filled(rect, radius, egui::Color32::WHITE)
             .with_texture(tex.id(), cover_uv(rect, tex)),
     );
 }

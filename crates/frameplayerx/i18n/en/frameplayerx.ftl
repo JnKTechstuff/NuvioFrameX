@@ -35,6 +35,12 @@ nav-settings = Settings
 settings-general = General
 # Short: a tab.
 settings-playback = Playback
+settings-preshow = Play a cinema pre-show
+settings-preshow-desc = Play direct trailer clips before a movie, then dim the theater for the feature.
+settings-preshow-count = Upcoming trailers
+settings-preshow-count-desc = Automatically choose theatrical releases in the next two months.
+settings-tmdb-key = TMDb API key
+settings-tmdb-key-hint = Optional; required for automatic upcoming trailers
 # Short: a tab.
 settings-video-position = Video position
 settings-picture = Picture
@@ -85,8 +91,6 @@ foveation-off = Off
 foveation-low = Low
 # Short: a chip.
 foveation-high = High
-settings-anti-shimmer = Anti-shimmer
-settings-anti-shimmer-desc = Fine detail and small text on a flat screen sparkle less as you move your head. A little softer, with more GPU work.
 settings-thumbnails = Thumbnails
 settings-make-thumbnails = Make thumbnails
 settings-make-thumbnails-desc = For videos whose server has no picture: a frame of the video, made on the headset while nothing plays.
@@ -97,9 +101,6 @@ settings-image-cache-desc = Pictures from your servers are kept on the headset u
 settings-diagnostics = Diagnostics
 settings-hardware-decoding = Hardware video decoding
 settings-hardware-decoding-desc = Recommended: smooth 8K. Turn off only to rule out a decoder problem.
-# A switch: does what the button Free decoder (decoder-pill-free) does.
-settings-free-decoder = Free decoder automatically
-settings-free-decoder-desc = When Steam's browser keeps a video from playing in hardware, restart that helper without a press. Steam redraws its window.
 settings-perf-overlay = Performance overlay
 settings-perf-panel-desc = Why a video might stutter: frames drawn and shown, the decoder, the buffer and network, CPU, GPU and memory. Squeeze a grip on it to move it.
 
@@ -127,13 +128,11 @@ settings-reset-controls = Reset to defaults
 settings-resume = Resume where I left off
 settings-resume-desc = Videos start again from the last position.
 settings-seek-step = Thumbstick seek
-settings-seek-step-hold-desc = How far one push of the thumbstick jumps. Holding it moves along the seek bar instead.
+settings-seek-step-desc = How far one push of the thumbstick jumps.
 settings-auto-hide = Hide controls after
 settings-auto-hide-desc = While playing, without moving the pointer.
 settings-seek-previews = Seek bar previews
 settings-seek-previews-live-desc = Pointing along the seek bar shows a picture of that moment: the server's own where Jellyfin, Emby, Plex or a DeoVR feed has made them, else one FramePlayerX takes from the video.
-settings-skip-intros = Skip intros automatically
-settings-skip-intros-desc = Where Jellyfin, Emby or Plex marks a video's intro. Go back into it to watch it.
 settings-default-format = Default format
 settings-default-format-desc = For videos whose file, name and shape say nothing about their format. 16:9, 4:3 and scope movies start flat on their own.
 settings-fisheye-presets = Fisheye presets
@@ -174,8 +173,6 @@ background-colour = Colour
 background-classic = Classic
 # Short: a chip. A modern cinema room with neon lights and leather recliners.
 background-luxe = Luxe
-background-den = Den
-background-park = Park
 # Short: a chip. A night sky with northern lights over a dark floor.
 background-aurora = Aurora
 background-aurora-desc = A tiled platform at your real floor's height, floating in a starry night sky with northern lights all round the horizon, round flat videos and the menus. A screen stays just above the floor. Your room replaces it while it shows.
@@ -197,35 +194,11 @@ background-grey = Grey
 background-navy = Navy
 settings-sound-heading = Sound
 settings-volume = Volume
-settings-clearer-dialogue = Clearer dialogue
-settings-clearer-dialogue-desc = Voices stand out more. High changes the mix more.
-# Short: one of Clearer dialogue's three keys.
-dialogue-off = Off
-# Short: one of Clearer dialogue's three keys.
-dialogue-low = Low
-# Short: one of Clearer dialogue's three keys.
-dialogue-high = High
-settings-softer-loud = Softer loud scenes
-settings-softer-loud-desc = Loud scenes play quieter while voices stay as loud.
-settings-virtual-surround = Virtual surround
-settings-virtual-surround-desc = 5.1 and 7.1 sound comes from speakers that stay in place as you turn your head.
-settings-cinema-speakers = Cinema speakers
-settings-cinema-speakers-desc = In a cinema, they stand behind the screen and along the walls, so each row sounds different.
-settings-bass = Bass
-settings-bass-desc = How loud the bass channel of 5.1 and 7.1 sound plays.
-settings-audio-language = Audio language
-# Short: a chip, the audio track the video starts with by itself.
-settings-audio-language-own = Video's default
-settings-audio-language-desc = The audio a video starts with, when it has a track in this language. Commentary and audio description are skipped.
-# Under the languages to pick for audio and for subtitles.
-settings-track-language-automatic-desc = Automatic follows the app's language, or Steam's when the app's is automatic too.
 settings-audio-device = Audio device
-settings-audio-device-desc = Automatic plays through the device SteamOS is using. Any other you pick is used whenever it's connected.
-# Under the audio devices while the one picked is not there. $device is its name.
-settings-audio-device-away = { $device } isn't connected, so the sound plays through the device SteamOS is using.
-# A slider: how much earlier or later the sound of every video plays.
-settings-audio-timing = Audio timing
-settings-audio-timing-desc = Move every video's sound earlier (−) or later (+). Bluetooth headphones that lag need it earlier.
+# "default" is the device's name: keep it as it is.
+settings-audio-device-desc = "default" follows the system output.
+settings-audio-language = Default audio language
+settings-audio-language-desc = Automatically selects a matching audio track when available. Saved and manually selected tracks take priority.
 settings-subtitles = Subtitles
 settings-subtitles-off-desc = Videos start without subtitles.
 settings-subtitles-automatic-desc = Subtitles in your language when a video's audio is in another one, forced subtitles for the parts in another language, and a subtitle file named like the video.
@@ -499,7 +472,7 @@ player-last-video = Last video in this list
 player-close = Close
 # A tooltip: hides the controls.
 player-hide = Hide
-# A key below the picture, shown when you look down to it, that brings
+# A key above the picture, shown when you look up to it, that brings
 # back the hidden controls with hands-free navigation.
 player-show-controls = Show controls
 # A tooltip: shows your room round the video.
@@ -534,15 +507,10 @@ adjust-screen = Screen
 # Short: a slider's name. Which row of the cinema you sit in.
 adjust-row = Row
 adjust-row-desc = Row 1 is the front row, { $rows } the back row.
+adjust-row-layout = Choose your seat row
 adjust-cinema-curvature-desc = 0 is flat. At 1 the screen's edges come 0.8 m towards you.
 adjust-distance = Distance
 adjust-width = Width
-adjust-screen-size = Screen size
-adjust-screen-size-desc = How big the screen on the wall is.
-adjust-seat-distance-desc = How far you sit from the screen.
-screen-size-small = Small
-screen-size-medium = Medium
-screen-size-large = Large
 adjust-curvature = Curvature
 adjust-decoder = Decoder
 adjust-resolution = Resolution
@@ -564,10 +532,24 @@ adjust-comfort-focus = Comfort focus
 adjust-comfort-focus-desc = Keeps what you look at in one piece when you tilt your head or lie down, and softens its depth when it's close.
 adjust-depth = Depth
 adjust-depth-desc = Eye separation; lower if it's hard to fuse.
+adjust-focus-strength = Comfort focus strength
+adjust-focus-strength-desc = Adjust how strongly automatic focus eases close-up depth.
+adjust-focus-min = Minimum focus distance
+adjust-focus-max = Maximum focus distance
+adjust-focus-range-desc = Ignore depth readings outside this range.
+adjust-focus-speed = Focus transition speed
+adjust-focus-speed-desc = Lower values make depth transitions slower.
+adjust-stereo-comfort = Stereo viewing
+adjust-stereo-comfort-desc = Show one source eye to both eyes to remove stereo depth.
+adjust-stereo-original = Stereo
+adjust-stereo-left = Left mono
+adjust-stereo-right = Right mono
+adjust-head-lean = Head-lean parallax
+adjust-head-lean-desc = Simulate small positional changes on the video sphere. Higher values can distort the image.
+adjust-comfort-vignette = Dynamic comfort vignette
+adjust-comfort-vignette-desc = Darken the edges during head movement or close-up focus correction.
 adjust-vertical-align = Vertical align
 adjust-rotation-align = Rotation align
-adjust-in-2d = Show in 2D
-adjust-in-2d-desc = Both eyes see the same picture.
 adjust-swap-eyes = Swap eyes
 adjust-swap-eyes-desc = For left/right swapped files.
 adjust-interlaced = Interlaced
@@ -615,21 +597,7 @@ adjust-similarity-desc = How close to the colour a pixel can be and still disapp
 adjust-edge-softness = Edge softness
 adjust-spill = Spill removal
 adjust-spill-desc = Takes the background's tint off hair and edges.
-adjust-edge-trim = Edge trim
-# Cut-out: the person left when the background is made see-through.
-adjust-edge-trim-desc = Pulls the edge of the cut-out inwards, to take off a thin line of background.
 adjust-no-chapters = No chapters or bookmarks. Bookmark, on the control bar, marks where you are.
-adjust-frames-desc = Pauses, and steps one frame back or forward.
-# Part of the video repeats, between a start and an end the viewer marks.
-adjust-loop-part = Loop a part
-adjust-loop-part-desc = Repeats the video between a start and an end you mark.
-# $start and $end are times in the video, such as 1:05 and 2:10.
-adjust-loop-part-range = Repeats { $start } to { $end }
-# Short: a button. The part that repeats starts at the moment playing.
-adjust-loop-part-start = Start here
-# Short: a button. The part that repeats ends at the moment playing.
-adjust-loop-part-end = End here
-adjust-loop-part-stop = Stop repeating
 adjust-chapters-heading = Chapters and bookmarks
 # A tooltip: plays from this chapter.
 adjust-chapter-go = Go
@@ -677,8 +645,6 @@ tracks-quality-file = The file
 tracks-quality-transcode = Transcoded live
 # Under a height the server can't start transcoding at a time.
 tracks-quality-no-seek = Live, can't skip
-# Under a height: the data rate the server transcodes it at. $rate is like 20 or 1.5.
-tracks-quality-rate = { $rate } Mbit/s
 # Under Automatic: the server is transcoding the file. $quality is like 1440p.
 tracks-quality-playing = Transcoding { $quality }
 haptics-stroke-bottom = Stroke bottom
@@ -709,10 +675,6 @@ adjust-position = Position
 adjust-vr = VR
 # Short: a tab.
 adjust-picture = Picture
-# Short: a tab, how the video sounds.
-adjust-sound = Sound
-# In place of what Virtual surround and Bass do, while they can't be used.
-adjust-sound-surround-only = Only when surround sound, such as 5.1 or 7.1, is playing
 # Short: a tab.
 adjust-chapters = Chapters
 # $format is a video format (180° SBS), $evidence what it was told by.
@@ -903,13 +865,6 @@ source-kind-webdav-desc = WebDAV share URL (Nextcloud, NAS), e.g. https://nas.lo
 source-kind-http-desc = Web server folder listing, e.g. http://192.168.1.10:8080/videos/
 source-kind-smb-desc = Windows / Samba server or share, e.g. smb://nas.local/ or smb://nas.local/videos
 source-kind-sftp-desc = A folder on any computer with SSH (Linux, macOS, many NAS), e.g. sftp://pc.local/~/Videos
-# A question on an SFTP source's page: the server shows another identity key than the one trusted for it.
-source-new-key = The server's key has changed
-source-new-key-desc = This is normal after the server was reinstalled or given new keys. If neither happened, another machine may be answering in its place, and it would be sent your sign-in.
-# $key is the new key's fingerprint, such as SHA256:mVPwvezndPv/ARoIadVY98vAC0g+P/5633yTC4d/wXE.
-source-new-key-print = New key: { $key }
-# Short: a button.
-source-new-key-trust = Trust new key
 source-kind-nfs-desc = Linux / NAS NFS export, e.g. nfs://nas.local or nfs://nas.local/volume1/videos
 source-kind-dlna-desc = DLNA media server on your network (Plex, Jellyfin, Emby, Serviio)
 # A name field's hint.
@@ -1060,14 +1015,8 @@ filter-find-genre = Find a genre
 # A filter section: by the decade a film came out.
 filter-released = Released
 filter-studios = Studios
-# The kind of video file: 3D, HDR, DVD, Blu-ray, ISO.
+# The kind of video file: 3D, DVD, Blu-ray, ISO.
 filter-video-type = Video type
-# A filter section: "PG-13", "TV-MA".
-filter-age-rating = Age rating
-filter-find-age-rating = Find an age rating
-# A filter section: languages videos have subtitles in.
-filter-subtitle-language = Subtitle language
-filter-find-language = Find a language
 jf-no-filters = This library has no genres, studios or tags to filter by.
 # Short: a chip and a fact, the video was watched.
 jf-watched = Watched
@@ -1085,17 +1034,6 @@ jf-add-to-playlist = Add to playlist
 jf-series = Series
 jf-cast = Cast
 jf-crew = Crew
-# A heading: a film's or series' bonus videos (trailers, deleted scenes...).
-jf-extras = Extras
-# Short: on an extra's card, what kind of bonus video it is.
-jf-extra-trailer = Trailer
-jf-extra-featurette = Featurette
-jf-extra-behind-the-scenes = Behind the scenes
-jf-extra-interview = Interview
-jf-extra-deleted-scene = Deleted scene
-jf-extra-scene = Scene
-jf-extra-short = Short film
-jf-extra-other = Extra
 # A heading: which copy of the video plays (4K, 1080p, director's cut).
 jf-version = Version
 # A tooltip.
@@ -1105,10 +1043,6 @@ jf-version-automatic-tip = The best that fits the server's maximum height
 
 # Short: a chip showing a filter that is on.
 filter-on-genre = Genre · { $genre }
-# Short: a chip showing a filter that is on, as the next two are.
-filter-on-age-rating = Age rating · { $rating }
-filter-on-audio = Audio · { $language }
-filter-on-subtitles = Subtitles · { $language }
 # Short: a chip, films from that decade ($decade is 1990, 2000...).
 filter-decade = { $decade }s
 # Short: a chip, $width is HD, 4K, 6K or 8K.
@@ -1124,9 +1058,6 @@ jf-next-up = Next up
 jf-latest-in = Latest in { $library }
 jf-nothing-found = Nothing found
 jf-nothing-found-desc = No film, series, collection, video or person on this server is called "{ $text }".
-# A server's playlist with nothing FramePlayerX plays, such as a music one.
-jf-playlist-empty = No videos in this playlist
-jf-playlist-empty-desc = Songs and pictures in it don't show here: FramePlayerX plays videos.
 # $episode is S1:E2 and so on.
 jf-resume-episode = Resume { $episode }
 jf-play-episode = Play { $episode }
@@ -1157,14 +1088,6 @@ library-search = Search titles, tags, folders
 library-clear-confirm = Clear everything?
 # Short: a button.
 library-clear-history = Clear history
-# Short: a button on Watch history: stop keeping what is played, for now.
-library-pause-history = Pause history
-# Short: the same button while the history is paused.
-library-resume-history = Resume history
-# A tooltip on Pause history.
-library-pause-history-tip = Keep what you play out of the history until you resume it or close the app
-# A line on Watch history while it is paused.
-library-history-paused = History is paused: what you play now isn't kept here or in Continue watching until you resume it or close the app.
 # Short: a sort.
 sort-recently-watched = Recently watched
 # Short: a sort.
@@ -1174,13 +1097,6 @@ history-keep = Keep watch history
 history-keep-desc = What you play is kept in Watch history and Continue watching on Home, with where you left off. Off, videos resume only where their server keeps your place.
 history-off-warning = Turning this off deletes your whole watch history from this headset, with where you left each video. Videos will then resume only where their server keeps your place.
 history-off-confirm = Turn off and delete
-# A setting: the media server whose rows open Home.
-home-server = Server on Home
-home-server-desc = Home opens with this server's Continue watching and libraries, above your sources.
-# Short: a choice under Server on Home.
-home-server-none = None
-# On Home, under the server's name.
-home-server-unreachable = This server can't be reached right now.
 # Short: a button.
 library-browse-sources = Browse sources
 # Short: a button.
@@ -1213,17 +1129,11 @@ action-previous-chapter = Previous chapter
 action-next-chapter = Next chapter
 action-seek-back = Seek back
 action-seek-forward = Seek forward
-# A frame is one still picture of the video.
-action-frame-back = Frame back
-action-frame-forward = Frame forward
 action-back-minute = Back 1 minute
 action-forward-minute = Forward 1 minute
 action-mute = Mute
 action-subtitles = Subtitles on / off
-action-next-audio = Next audio track
 action-bookmark = Bookmark
-# Gives the video one star more (1 to 5), and none after five.
-action-add-star = Add a star
 action-reset-picture = Reset picture
 action-show-hide = Show / hide controls
 action-adjust = Adjust panel
@@ -1240,8 +1150,6 @@ action-short-next = Next
 action-short-previous-chapter = Prev. chapter
 # Very short: a label beside the controller picture.
 action-short-subtitles = Subtitles
-# Very short: a label beside the controller picture.
-action-short-next-audio = Next audio
 # Very short: one minute back.
 toast-minus-minute = −1 min
 # Very short: one minute ahead.
@@ -1257,7 +1165,6 @@ action-short-next-preset = Next preset
 action-short-room = Room
 # What a thumbstick direction does.
 action-seek = Seek
-action-frames = Frame by frame
 action-tilt = Tilt the picture
 action-turn = Turn the picture
 action-height = Raise or lower yourself
@@ -1265,8 +1172,6 @@ action-height = Raise or lower yourself
 action-short-tilt = Tilt
 # Very short: a label beside the controller picture.
 action-short-turn = Turn
-# Very short: a label beside the controller picture. Steps single frames.
-action-short-frames = Frames
 # A controller button: use Steam's word for the D-pad.
 button-dpad-down = D-pad down
 button-dpad-right = D-pad right
@@ -1277,9 +1182,6 @@ button-bumper = Bumper
 button-stick-press = Thumbstick press
 toast-sound-on = Sound on
 toast-muted = Muted
-# Another installed copy of the app was started while this one is open. That
-# one has quit again.
-toast-already-open = FramePlayerX is already open. To use the other copy, close this one first.
 toast-no-room = This headset can't show your room
 toast-room-mask = Room on: through the video's mask
 toast-room-off = Room off
@@ -1287,8 +1189,6 @@ toast-room-off = Room off
 toast-hands-free-on = Hands-free navigation on
 # Said when its key in the library's top bar turns it off.
 toast-hands-free-off = Hands-free navigation off
-# Said when Skip intros automatically skips one.
-toast-intro-skipped = Intro skipped
 toast-room-on = Room on
 toast-room-on-flat = Room on: shows with flat videos
 toast-view-reset = View reset
@@ -1342,14 +1242,9 @@ library-missing = The file is missing (drive unplugged?)
 toast-volume = Volume { $percent }%
 toast-height = Height { $metres } m
 toast-row = Row { $row }
-toast-screen-size = Screen size: { $size }
-toast-seat-distance = { $metres } m from the screen
 # Which video in the list is playing.
 toast-queue-position = { $at } of { $of }
 toast-subtitles = Subtitles: { $title }
-# $track is the audio track's name, such as English · eac3 · 6 ch.
-toast-audio = Audio: { $track }
-toast-no-other-audio = This video has no other audio track
 
 ## Playlists, folders, the library page, Up next, the crash report, toasts
 
@@ -1401,8 +1296,6 @@ sort-shuffle-again = Shuffle again
 filters-clear-all = Clear all
 # Short: a button and the drawer's title.
 filters = Filters
-# At the top of the filters drawer while no filter is on.
-filters-none-on = Filters you pick show here
 # Short: a button.
 filters-show-fewer = Show fewer
 common-loading = Loading…
@@ -1464,10 +1357,6 @@ quick-connect-authorized-toast = Quick Connect authorized!
 worker-thumbnails = Preparing thumbnails
 # Shown with a count: Reading videos 3/40.
 worker-reading = Reading videos
-# The whole page when an older copy of the app is started after a newer one
-# changed the library. The update settings are under it.
-outdated-title = Update FramePlayerX to use your library
-outdated-desc = A newer version was used on this headset, and this one can't open the library it saved. Nothing is lost: update here, or start the newer copy instead.
 crash-title = FramePlayerX stopped unexpectedly
 crash-desc = It crashed the last time it ran. A crash report tells its developers what went wrong so that they can fix it. Sending one is up to you: nothing is sent unless you choose Send report.
 crash-sending = Sending…
@@ -1514,10 +1403,6 @@ toast-no-presets = No presets yet: save one at the top of the adjust panel
 toast-nothing-to-play = Nothing here to play
 toast-bookmark-added = Bookmark added
 toast-bookmark-exists = Already bookmarked here
-# $stars is 1 to 5.
-toast-rating = Rating: { $stars }/5
-toast-rating-none = Rating removed
-toast-rating-no-source = Only videos from your sources can have stars
 toast-history-cleared = Watch history cleared
 # Play next and Add to queue are buttons: use their translations.
 queue-empty = Nothing queued: Play next and Add to queue are on a video's details
@@ -1666,22 +1551,12 @@ decoder-notice-failed = The hardware decoder failed to start, though nothing els
 # $holders is a list of programs, like Steam, Steam's browser.
 decoder-notice-held = Hardware decoder held by { $holders }, so { $stream } stutters in software. If it stays that way, restart the headset and open the video again
 decoder-notice-recording = Steam's recording or streaming leaves the hardware decoder too little room, so { $stream } stutters in software. Choose Recording Off in Steam Settings › Game Recording, then open the video again
-# The tip on the Free decoder button when Steam's browser holds the hardware decoder.
-decoder-notice-browser = Steam's browser holds the hardware decoder, so { $stream } stutters in software. Select Free decoder to restart that helper and reopen in hardware
 decoder-notice-too-big = This { $stream } ({ $size }) is too big for the hardware decoder, even with nothing else open, so it stutters in software
 decoder-holder-steam-browser = Steam's browser
 # The warning pill on the control bar: a few words. Its tip has the notice.
 decoder-pill-none = No hardware decoding
 decoder-pill-off = Hardware decoding off
 decoder-pill-busy = Decoder busy
-# A button on the control bar when Steam's browser holds the hardware decoder. Short.
-decoder-pill-free = Free decoder
-# Shown on that button while the hardware decoder is being freed. Short.
-decoder-pill-freeing = Freeing decoder…
-# Toasts after pressing Free decoder.
-toast-decoder-freed-playing = Hardware decoder freed: playing in hardware
-toast-decoder-freed = Hardware decoder freed
-toast-decoder-not-freed = Couldn't free the hardware decoder. Restart the headset and open the video again
 decoder-pill-too-big = Too big for hardware
 decoder-pill-refused = Decoder refused it
 decoder-pill-failed = Decoder didn't start
@@ -1730,7 +1605,7 @@ error-smb = SMB error: { $error }
 error-smb-unavailable = SMB unavailable: { $error }
 error-sftp = SFTP error: { $error }
 error-sftp-unavailable = SFTP unavailable: { $error }
-error-new-host-key = { $server } answered with a different identity key than the one trusted for it. If the server was reinstalled, open it in Sources and trust the new key; otherwise another machine may be answering in its place.
+error-host-key-changed = { $server } answered with a different identity key than when it was added. If the server was reinstalled, remove the source and add it again; otherwise another machine may be answering in its place.
 error-key-passphrase = { $file } is password-protected and the saved passphrase doesn't unlock it. Edit the source and enter the key's passphrase.
 error-nfs = NFS error: { $error }
 error-nfs-unavailable = NFS unavailable: { $error }
@@ -1817,10 +1692,6 @@ remote-position = { $position } of { $duration }
 
 # Short: the space bar's label.
 keyboard-space = space
-# Short: a key that types the text copied last.
-keyboard-paste = Paste
-# A short message after pressing Paste with no text copied.
-keyboard-nothing-to-paste = No copied text to paste
 # A button under a text field, while a Bluetooth or USB keyboard is connected: brings up the on-screen keyboard.
 keyboard-show = Show keyboard
 # A short message when the Chinese or Japanese keyboard can't be used.

@@ -59,7 +59,6 @@ impl App {
         time: f64,
         target: Option<usize>,
     ) {
-        self.take_pasted();
         let field = target.and_then(|t| self.panels[t].ctx.memory(egui::Memory::focused));
         if field != self.ui.keyboard.field {
             self.ui.keyboard.enter(field);
@@ -173,10 +172,6 @@ impl App {
     /// Types one press into `target`, through the input method if the
     /// keyboard composes.
     fn type_press(&mut self, press: Press, target: usize, method: Option<Method>) {
-        if press == Press::Paste {
-            self.paste(target);
-            return;
-        }
         if press == Press::Switch {
             let state = &mut self.ui.keyboard;
             if keyboard::in_latin_field(&self.panels[target].ctx) {
@@ -203,56 +198,11 @@ impl App {
             Press::Key(key) => vec![Input::Key(key)],
             Press::Pick(choice) => vec![Input::Pick(choice)],
             Press::Page { next } => vec![Input::Page { next }],
-            Press::Switch | Press::Paste => vec![Input::Finish],
+            Press::Switch => vec![Input::Finish],
             Press::Close => vec![Input::Finish, Input::Key(Key::Escape)],
         };
         for input in inputs {
             self.feed_ime(method, input);
-        }
-    }
-
-    /// Ctrl with C, X or V on a real keyboard: copies, cuts or pastes in the
-    /// field in focus on `target`. False for any other key.
-    pub(super) fn clipboard_key(&mut self, target: usize, code: KeyCode, repeat: bool) -> bool {
-        match code {
-            KeyCode::C => self.panels[target].push(Event::Copy),
-            KeyCode::X => self.panels[target].push(Event::Cut),
-            KeyCode::V if repeat => {}
-            KeyCode::V => self.paste(target),
-            _ => return false,
-        }
-        true
-    }
-
-    /// Asks for what was copied last, to go into the field in focus on
-    /// `target`.
-    pub(super) fn paste(&mut self, target: usize) {
-        let field = self.panels[target].ctx.memory(egui::Memory::focused);
-        self.pasting = field.map(|field| (target, field));
-        self.clipboard.paste();
-    }
-
-    /// Types what a paste has brought, unless its field has been left.
-    pub(super) fn take_pasted(&mut self) {
-        let Some(pasted) = self.clipboard.pasted() else {
-            return;
-        };
-        let Some((target, field)) = self.pasting else {
-            return;
-        };
-        let focused = self.panels[target].ctx.memory(egui::Memory::focused);
-        if self.keyboard_target() != Some(target) || focused != Some(field) {
-            return;
-        }
-        let Some(text) = pasted else {
-            self.ui.toast(tr!("keyboard-nothing-to-paste"));
-            return;
-        };
-        let composing = !self.ui.keyboard.composing.typed.is_empty();
-        match self.ime.as_ref().map(|i| i.method) {
-            // After what is being composed, which it ends.
-            Some(method) if composing => self.feed_ime(method, Input::Text(text)),
-            _ => self.panels[target].push(Event::Paste(text)),
         }
     }
 

@@ -4,7 +4,7 @@ use crate::services::Opener;
 use fp_core::format::{DetectedFormat, Evidence};
 use fp_core::halves::{self, Halves};
 use fp_core::{Projection, StereoLayout, VideoFormat};
-use fp_library::{MediaProber, MediaRecord, ProbeInfo, RgbaImage, ThumbnailCrop};
+use fp_library::{MediaProber, ProbeInfo, RgbaImage, ThumbnailCrop};
 use fp_media::thumb::{Crop, Grabber};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -194,23 +194,5 @@ impl MediaProber for FfmpegProber {
             height: img.height,
             pixels: img.pixels,
         })
-    }
-
-    fn known_by(&self, video: &MediaRecord) -> fp_library::Result<Option<Vec<String>>> {
-        use fp_sources::Error as E;
-        self.check()?;
-        background();
-        match crate::follow::known_by(&self.opener, &video.source_id, &video.location, &self.busy) {
-            Ok(known_by) => Ok(Some(known_by)),
-            Err(_) if self.busy.load(Ordering::Acquire) => Err(fp_library::Error::Cancelled),
-            // Asking again would give the same answer.
-            Err(E::NotFound(_) | E::Unsupported(_) | E::InvalidLocation { .. }) => {
-                Ok(Some(Vec::new()))
-            }
-            Err(e) => {
-                log::debug!("what {} is known by: {e}", video.location);
-                Ok(None)
-            }
-        }
     }
 }

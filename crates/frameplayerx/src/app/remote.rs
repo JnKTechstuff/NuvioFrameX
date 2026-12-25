@@ -37,23 +37,26 @@ impl App {
         {
             self.remote_picture = Some((p.request.location.clone(), picture(&self.services, p)));
         }
-        let info = p.tracks();
-        let playing = p.audio_playing();
+        let info = p.player.info();
+        let playing = p.player.audio_stream();
         let audio = info
             .audio_streams()
             .map(|s| {
-                let (label, detail) = crate::subtitles::audio_label(info, s);
+                let mut label = crate::subtitles::track_name(info, s);
+                if s.ambisonic {
+                    label += tr!("tracks-spatial");
+                }
                 RemoteAudio {
                     stream: s.index,
                     label,
-                    detail,
+                    detail: format!("{} · {} ch", s.codec, s.channels),
                     selected: playing == Some(s.index),
                 }
             })
             .collect();
         let showing = p.subtitles_showing();
         let subtitles =
-            crate::subtitles::rows(self.settings.subtitle_language(), info, &p.subtitle_files)
+            crate::subtitles::rows(&self.settings.subtitle_language, info, &p.subtitle_files)
                 .into_iter()
                 .filter_map(|row| {
                     let track = match row.pick {
