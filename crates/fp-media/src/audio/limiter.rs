@@ -7,9 +7,9 @@
 //! of that minimum can never exceed it at the sample it was asked for) and
 //! let back up slowly afterwards.
 
-/// The highest level let through: -1 dBFS, leaving room for the system's
-/// own resampling.
-pub const CEILING: f32 = 0.891;
+/// The highest level let through: just under full scale, so sound that was
+/// never too loud passes as it is.
+pub const CEILING: f32 = 0.98;
 /// Samples of look-ahead: 2 ms at 48 kHz.
 pub const LOOKAHEAD: usize = 96;
 /// How fast the gain comes back up once a peak has passed, per sample:
@@ -24,7 +24,8 @@ pub struct Limiter {
     /// The minimum of `wanted` after release, for each of the frames, to be
     /// averaged.
     held: [f32; LOOKAHEAD],
-    held_sum: f32,
+    /// Their sum, precise enough that rounding does not add up over a film.
+    held_sum: f64,
     last_held: f32,
     pos: usize,
 }
@@ -35,7 +36,7 @@ impl Default for Limiter {
             delay: [[0.0; 2]; LOOKAHEAD],
             wanted: [1.0; LOOKAHEAD],
             held: [1.0; LOOKAHEAD],
-            held_sum: LOOKAHEAD as f32,
+            held_sum: LOOKAHEAD as f64,
             last_held: 1.0,
             pos: 0,
         }
@@ -62,9 +63,9 @@ impl Limiter {
             self.wanted[self.pos] = want;
             let held = least.min(self.last_held + RELEASE);
             self.last_held = held;
-            self.held_sum += held - self.held[self.pos];
+            self.held_sum += f64::from(held) - f64::from(self.held[self.pos]);
             self.held[self.pos] = held;
-            let gain = (self.held_sum / LOOKAHEAD as f32).min(1.0);
+            let gain = (self.held_sum / LOOKAHEAD as f64).min(1.0) as f32;
             self.pos = (self.pos + 1) % LOOKAHEAD;
             *frame = [oldest[0] * gain, oldest[1] * gain];
         }

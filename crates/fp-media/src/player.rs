@@ -2258,8 +2258,8 @@ fn audio_thread(
     // Whether the last surround sound went through the speakers, so they
     // start afresh when they are turned back on.
     let mut spatial = false;
-    // Surround's own: its virtual speakers can add up to more than full
-    // scale, as FFmpeg's down-mix can.
+    // The volume can take sound past full scale, and surround's virtual
+    // speakers can add up to more, as FFmpeg's down-mix can.
     let mut limiter = Limiter::default();
     let mut stretch = Stretch::new(2, audio::RATE);
     let mut timing = Timing::default();
@@ -2377,9 +2377,7 @@ fn audio_thread(
                 if (volume - 1.0).abs() > 1e-3 {
                     out.iter_mut().for_each(|s| *s *= volume);
                 }
-                if resampler.layout == Layout::Surround {
-                    limiter.process(&mut out);
-                }
+                limiter.process(&mut out);
                 let speed = *lock(&sh.speed);
                 if (stretch.speed() - speed).abs() > 1e-6 {
                     stretch.set_speed(speed);
