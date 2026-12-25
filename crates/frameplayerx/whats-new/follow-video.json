@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "A video now keeps its place, rating and adjustments when you rename or move its file, or when a film or episode on Jellyfin or Emby is replaced by a better copy.",
+  "de": "Ein Video behält jetzt seine Position, Bewertung und Anpassungen, wenn Sie die Datei umbenennen oder verschieben oder wenn ein Film oder eine Folge auf Jellyfin oder Emby durch eine bessere Kopie ersetzt wird.",
+  "es": "Un vídeo ahora conserva el punto donde lo dejaste, su valoración y sus ajustes cuando cambias el nombre de su archivo o lo mueves, o cuando una película o un episodio de Jellyfin o Emby se sustituye por una copia mejor.",
+  "fr": "Une vidéo garde désormais sa position de lecture, sa note et ses ajustements quand vous renommez ou déplacez son fichier, ou quand un film ou un épisode sur Jellyfin ou Emby est remplacé par une meilleure copie.",
+  "pl": "Film zachowuje teraz miejsce, w którym go przerwano, ocenę i dostosowanie, gdy zmienisz nazwę pliku lub go przeniesiesz albo gdy film lub odcinek na serwerze Jellyfin lub Emby zostanie zastąpiony lepszą kopią.",
+  "ja": "ファイルの名前を変えたり移動したりしても、Jellyfin や Emby の映画やエピソードがより良いコピーに置き換えられても、映像の再生位置・評価・調整がそのまま引き継がれるようになりました。",
+  "zh-CN": "现在，重命名或移动视频文件，或者 Jellyfin、Emby 上的电影或剧集被更好的版本替换后，视频仍会保留播放位置、评分和调整。",
+  "zh-TW": "現在，重新命名或移動影片檔案，或 Jellyfin、Emby 上的電影或影集單集被更好的版本取代後，影片仍會保留播放位置、評分與調整。"
+}

@@ -193,10 +193,11 @@ jobs:
           apt: shellcheck
       - name: Shell scripts
         run: |
-          for s in packaging/*.sh tools/*.sh; do
+          scripts=(packaging/*.sh tools/*.sh tools/frame-desktop-install/*.sh)
+          for s in "${scripts[@]}"; do
             bash -n "$s"
           done
-          shellcheck packaging/*.sh tools/*.sh
+          shellcheck "${scripts[@]}"
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy

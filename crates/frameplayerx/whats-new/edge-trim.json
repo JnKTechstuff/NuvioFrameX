@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "In passthrough videos, Edge trim takes off the thin green line that can stay round a person. Find it in the Passthrough tab of the adjust panel.",
+  "de": "In Passthrough-Videos entfernt „Kante beschneiden“ den dünnen grünen Rand, der um eine Person bleiben kann. Sie finden es im Anpassen-Panel unter „Passthrough“.",
+  "es": "En los vídeos con passthrough, Recorte del borde quita la línea verde fina que puede quedar alrededor de una persona. Está en la pestaña Passthrough del panel Ajustar.",
+  "fr": "Dans les vidéos en passthrough, Rognage du bord enlève le fin liseré vert qui peut rester autour d’une personne. Il se trouve dans l’onglet Passthrough du panneau Ajuster.",
+  "pl": "W filmach passthrough Przycięcie krawędzi usuwa cienką zieloną linię, która może zostać wokół osoby. Znajdziesz je na karcie Passthrough panelu dostosowania.",
+  "ja": "パススルー映像で、人物の周りに残ることのある細い緑の線を「境界の切り詰め」で取り除けます。調整パネルの「パススルー」タブにあります。",
+  "zh-CN": "在透视视频中，“边缘收缩”可去掉人物周围可能残留的细绿线。它位于调整面板的“透视”标签页。",
+  "zh-TW": "在穿透影片中，「邊緣內縮」可去除人物周圍可能殘留的細綠線。它位於調整面板的「穿透」分頁。"
+}

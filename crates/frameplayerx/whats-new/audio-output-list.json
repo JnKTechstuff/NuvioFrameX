@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "Pick where the sound plays, such as your headphones, from a list in Settings › Sound and subtitles, Audio device. Before, you had to type the device's name.",
+  "de": "Wählen Sie unter Einstellungen › Ton und Untertitel, „Audiogerät“, aus einer Liste, worüber der Ton läuft, zum Beispiel über Ihre Kopfhörer. Bisher mussten Sie den Namen des Geräts eintippen.",
+  "es": "Elige por dónde sale el sonido, por ejemplo tus auriculares, en la lista de Ajustes › Sonido y subtítulos, Dispositivo de audio. Antes había que escribir el nombre del dispositivo.",
+  "fr": "Choisissez par où passe le son, par exemple vos écouteurs, dans la liste de Paramètres › Son et sous-titres, Périphérique audio. Il fallait jusqu’ici saisir le nom du périphérique.",
+  "pl": "Wybierz z listy, przez co ma być odtwarzany dźwięk, na przykład przez słuchawki: Ustawienia › Dźwięk i napisy, Urządzenie audio. Wcześniej trzeba było wpisać nazwę urządzenia.",
+  "ja": "ヘッドホンなど、音声を再生する機器を一覧から選べるようになりました。設定 › 音声と字幕の「オーディオデバイス」にあります。これまでは機器の名前を入力する必要がありました。",
+  "zh-CN": "现在可以从列表中选择用什么播放声音，例如你的耳机。请在“设置 › 声音和字幕”的“音频设备”中选择。以前需要手动输入设备名称。",
+  "zh-TW": "現在可以從清單中選擇用什麼播放聲音，例如您的耳機。請在「設定 › 聲音與字幕」的「音訊裝置」中選擇。以前需要手動輸入裝置名稱。"
+}

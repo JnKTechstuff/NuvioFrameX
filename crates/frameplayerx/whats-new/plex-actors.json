@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "Search a Plex server for an actor and see everything they are in, as on Jellyfin and Emby.",
+  "de": "Suchen Sie auf einem Plex-Server nach einem Schauspieler und sehen Sie alles, worin er mitspielt, wie bei Jellyfin und Emby.",
+  "es": "Busca un actor en un servidor Plex y mira todo en lo que aparece, como en Jellyfin y Emby.",
+  "fr": "Cherchez un acteur sur un serveur Plex et voyez tout ce dans quoi il joue, comme sur Jellyfin et Emby.",
+  "pl": "Wyszukaj aktora na serwerze Plex i zobacz wszystko, w czym gra, tak jak na Jellyfin i Emby.",
+  "ja": "Plexサーバーで俳優を検索して、出演作をすべて見られるようになりました。JellyfinやEmbyと同じです。",
+  "zh-CN": "在 Plex 服务器上搜索演员，查看其参演的所有作品，与 Jellyfin 和 Emby 一样。",
+  "zh-TW": "在 Plex 伺服器上搜尋演員，查看其參與演出的所有作品，與 Jellyfin 和 Emby 一樣。"
+}

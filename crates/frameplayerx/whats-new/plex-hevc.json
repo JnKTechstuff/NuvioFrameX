@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "Plex servers that can transcode to HEVC now send that: videos look better at the same data rate, and HDR is kept. Other Plex servers send H.264 as before.",
+  "de": "Plex-Server, die in HEVC transkodieren können, senden jetzt HEVC: Videos sehen bei gleicher Datenrate besser aus, und HDR bleibt erhalten. Andere Plex-Server senden wie bisher H.264.",
+  "es": "Los servidores Plex que pueden transcodificar a HEVC ahora lo envían así: los vídeos se ven mejor con la misma velocidad de datos y se conserva el HDR. Los demás servidores Plex siguen enviando H.264.",
+  "fr": "Les serveurs Plex capables de transcoder en HEVC envoient maintenant ce format : les vidéos sont plus belles au même débit, et le HDR est conservé. Les autres serveurs Plex envoient du H.264 comme avant.",
+  "pl": "Serwery Plex, które potrafią transkodować do HEVC, teraz wysyłają ten format: filmy wyglądają lepiej przy tej samej szybkości transmisji, a HDR zostaje zachowany. Pozostałe serwery Plex wysyłają H.264 jak dotąd.",
+  "ja": "HEVCにトランスコードできるPlexサーバーからは、HEVCで届くようになりました。同じデータ量でも画質が良く、HDRも保たれます。その他のPlexサーバーからは、これまでどおりH.264で届きます。",
+  "zh-CN": "能够转码为 HEVC 的 Plex 服务器现在会发送 HEVC：同样码率下画面更好，并保留 HDR。其他 Plex 服务器仍像以前一样发送 H.264。",
+  "zh-TW": "能夠轉碼為 HEVC 的 Plex 伺服器現在會傳送 HEVC：同樣位元率下畫面更好，並保留 HDR。其他 Plex 伺服器仍像以前一樣傳送 H.264。"
+}

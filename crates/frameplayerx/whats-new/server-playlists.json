@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "Playlists made on Jellyfin, Emby or Plex now show on the server's page and play in their own order, on from whichever video you open.",
+  "de": "Auf Jellyfin, Emby oder Plex erstellte Playlists erscheinen jetzt auf der Seite des Servers und laufen in ihrer eigenen Reihenfolge ab, ab dem Video, das Sie öffnen.",
+  "es": "Las playlists creadas en Jellyfin, Emby o Plex ahora aparecen en la página del servidor y se reproducen en su propio orden, desde el vídeo que abras.",
+  "fr": "Les playlists créées sur Jellyfin, Emby ou Plex apparaissent désormais sur la page du serveur et se lisent dans leur propre ordre, à partir de la vidéo que vous ouvrez.",
+  "pl": "Playlisty utworzone w Jellyfin, Emby lub Plex są teraz widoczne na stronie serwera i odtwarzają się w swojej kolejności, od filmu, który otworzysz.",
+  "ja": "Jellyfin、Emby、Plexで作成したプレイリストがサーバーのページに表示され、開いた動画からプレイリストの順番どおりに再生されるようになりました。",
+  "zh-CN": "在 Jellyfin、Emby 或 Plex 上创建的播放列表现在会显示在服务器页面上，并从你打开的视频开始按播放列表的顺序播放。",
+  "zh-TW": "在 Jellyfin、Emby 或 Plex 上建立的播放清單現在會顯示在伺服器頁面上，並從您開啟的影片開始依播放清單的順序播放。"
+}

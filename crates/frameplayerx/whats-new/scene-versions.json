@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "A DeoVR or HereSphere scene that comes as several files (8K, 6K, 4K) has a Version row on its page: pick a smaller one when the largest stutters, and the scene plays from it wherever you open it.",
+  "de": "Eine DeoVR- oder HereSphere-Szene, die es als mehrere Dateien gibt (8K, 6K, 4K), hat auf ihrer Seite eine Zeile „Version“: Wählen Sie eine kleinere, wenn die größte ruckelt, und die Szene läuft von dort, wo auch immer Sie sie öffnen.",
+  "es": "Una escena de DeoVR o HereSphere que viene en varios archivos (8K, 6K, 4K) tiene una fila Versión en su página: elige uno más pequeño si el más grande va a trompicones, y la escena se reproducirá desde él la abras donde la abras.",
+  "fr": "Une scène DeoVR ou HereSphere proposée en plusieurs fichiers (8K, 6K, 4K) a une ligne Version sur sa page : choisissez-en un plus petit quand le plus grand saccade, et la scène se lit à partir de celui-ci où que vous l’ouvriez.",
+  "pl": "Scena z DeoVR lub HereSphere dostępna w kilku plikach (8K, 6K, 4K) ma na swojej stronie wiersz Wersja: wybierz mniejszy, gdy największy się przycina, a scena będzie odtwarzana z niego, gdziekolwiek ją otworzysz.",
+  "ja": "複数のファイル（8K、6K、4K）があるDeoVRやHereSphereのシーンのページに「バージョン」の行ができました。いちばん大きいファイルがカクつくときは小さいものを選ぶと、どこから開いてもそのファイルで再生されます。",
+  "zh-CN": "有多个文件（8K、6K、4K）的 DeoVR 或 HereSphere 场景，其页面上现在有“版本”一行：最大的文件卡顿时可选一个较小的，之后无论从哪里打开，该场景都会用它播放。",
+  "zh-TW": "有多個檔案（8K、6K、4K）的 DeoVR 或 HereSphere 場景，其頁面上現在有「版本」一列：最大的檔案卡頓時可選一個較小的，之後無論從哪裡開啟，該場景都會用它播放。"
+}

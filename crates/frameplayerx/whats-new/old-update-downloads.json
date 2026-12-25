@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "Installed updates no longer take up space on the headset. Each one used to leave its download behind, more than 1 GB over many updates; those are deleted now, and so are new ones once they're installed.",
+  "de": "Installierte Updates belegen keinen Speicherplatz mehr auf dem Headset. Bisher blieb der Download jedes Updates liegen, nach vielen Updates mehr als 1 GB. Diese Dateien werden jetzt gelöscht, neue ebenfalls, sobald sie installiert sind.",
+  "es": "Las actualizaciones instaladas ya no ocupan espacio en el visor. Antes cada una dejaba su descarga, más de 1 GB tras muchas actualizaciones; ahora se borran, y las nuevas también en cuanto se instalan.",
+  "fr": "Les mises à jour installées n’occupent plus d’espace sur le casque. Chacune laissait son téléchargement, soit plus de 1 Go après de nombreuses mises à jour ; ces fichiers sont maintenant supprimés, et les nouveaux le sont dès leur installation.",
+  "pl": "Zainstalowane aktualizacje nie zajmują już miejsca na goglach. Dotąd po każdej zostawał pobrany plik, po wielu aktualizacjach ponad 1 GB. Teraz te pliki są usuwane, a nowe znikają zaraz po instalacji.",
+  "ja": "インストール済みのアップデートが、ヘッドセットの容量を使わなくなりました。これまではアップデートのたびにダウンロードしたファイルが残り、回数を重ねると1 GBを超えることもありました。残っていたファイルは削除され、新しいものもインストール後に削除されます。",
+  "zh-CN": "已安装的更新不再占用头显的存储空间。以前每次更新都会留下下载的文件，多次更新后可能超过 1 GB；现在这些文件会被删除，新的更新安装后也会删除其下载文件。",
+  "zh-TW": "已安裝的更新不再佔用頭戴顯示器的儲存空間。以前每次更新都會留下下載的檔案，多次更新後可能超過 1 GB；現在這些檔案會被刪除，新的更新安裝後也會刪除其下載檔案。"
+}

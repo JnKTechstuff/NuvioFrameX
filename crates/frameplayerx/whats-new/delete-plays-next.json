@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "Deleting the video that's playing now starts the next one in Up next, so you can clear out a collection in one sitting.",
+  "de": "Wenn Sie das laufende Video löschen, startet jetzt das nächste aus „Als Nächstes“, sodass Sie eine Sammlung in einem Durchgang ausmisten können.",
+  "es": "Al eliminar el vídeo que se está reproduciendo, ahora empieza el siguiente de A continuación, para que puedas depurar una colección de una sentada.",
+  "fr": "Supprimer la vidéo en cours de lecture lance désormais la suivante dans À suivre, pour faire le tri dans une collection en une seule fois.",
+  "pl": "Usunięcie odtwarzanego filmu uruchamia teraz następny z listy Następne, dzięki czemu przejrzysz kolekcję za jednym podejściem.",
+  "ja": "再生中の動画を削除すると、「次に再生」の次の動画が始まるようになりました。コレクションの整理が一度に済みます。",
+  "zh-CN": "删除正在播放的视频后，现在会开始播放“接下来播放”中的下一个，一次就能整理好一个合集。",
+  "zh-TW": "刪除正在播放的影片後，現在會開始播放「接下來播放」中的下一部，一次就能整理好整個收藏。"
+}

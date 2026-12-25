@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "With Comfort focus on, what you look at is closer to its real size when a HereSphere API says how far apart the camera's lenses were.",
+  "de": "Mit Komfortfokus ist das, was Sie ansehen, näher an seiner echten Größe, wenn eine HereSphere-API angibt, wie weit die Kameraobjektive auseinander lagen.",
+  "es": "Con Enfoque cómodo, lo que miras se acerca más a su tamaño real cuando una API de HereSphere indica la separación entre los objetivos de la cámara.",
+  "fr": "Avec Mise au point confort, ce que vous regardez est plus proche de sa taille réelle quand une API HereSphere indique l’écart entre les objectifs de la caméra.",
+  "pl": "Z włączoną Komfortową ostrością to, na co patrzysz, jest bliższe rzeczywistej wielkości, gdy API HereSphere podaje, jak daleko od siebie były obiektywy kamery.",
+  "ja": "快適フォーカスをオンにすると、HereSphere APIがカメラのレンズ間隔を伝えている場合、見ているものが実際の大きさに近づきます。",
+  "zh-CN": "开启舒适对焦后，如果 HereSphere API 给出了相机两个镜头的间距，你注视的东西会更接近真实大小。",
+  "zh-TW": "開啟舒適對焦後，如果 HereSphere API 提供了相機兩個鏡頭的間距，您注視的東西會更接近真實大小。"
+}

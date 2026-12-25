@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "Intros can be skipped without pressing anything: turn on Skip intros automatically in Settings, under Playback. It works where Jellyfin, Emby or Plex marks the intro.",
+  "de": "Intros lassen sich ohne Tastendruck überspringen: Schalten Sie in den Einstellungen unter „Wiedergabe“ „Intros automatisch überspringen“ ein. Das klappt, wenn Jellyfin, Emby oder Plex das Intro markiert.",
+  "es": "Las intros se pueden saltar sin pulsar nada: activa Saltar las intros automáticamente en Ajustes, en Reproducción. Funciona cuando Jellyfin, Emby o Plex marca la intro.",
+  "fr": "Les intros peuvent être passées sans appuyer sur rien : activez Passer les intros automatiquement dans les Paramètres, sous Lecture. Cela marche quand Jellyfin, Emby ou Plex repère l’intro.",
+  "pl": "Czołówki można pomijać bez naciskania czegokolwiek: włącz Pomijaj czołówki automatycznie w Ustawieniach, w sekcji Odtwarzanie. Działa to, gdy Jellyfin, Emby lub Plex oznaczy czołówkę.",
+  "ja": "イントロを操作なしでスキップできるようになりました。設定の「再生」で「イントロを自動でスキップ」をオンにしてください。Jellyfin、Emby、Plex がイントロに印を付けている場合に働きます。",
+  "zh-CN": "现在无需按键即可跳过片头：在“设置”的“播放”中开启“自动跳过片头”。适用于 Jellyfin、Emby 或 Plex 已标记片头的视频。",
+  "zh-TW": "現在不用按任何按鍵就能跳過片頭：在「設定」的「播放」中開啟「自動跳過片頭」。適用於 Jellyfin、Emby 或 Plex 已標記片頭的影片。"
+}

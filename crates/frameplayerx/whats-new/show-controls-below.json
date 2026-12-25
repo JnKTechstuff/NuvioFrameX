@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "With hands-free navigation, Show controls now appears when you look down past the picture instead of up, so it no longer pops up while you watch a high screen. The dot shows along with it, so you can see where you are pointing.",
+  "de": "Bei freihändiger Bedienung erscheint „Steuerung einblenden“ jetzt, wenn Sie unter das Bild schauen, nicht mehr darüber. So taucht es nicht mehr auf, während Sie auf eine hohe Leinwand schauen. Der Punkt erscheint gleich mit, damit Sie sehen, wohin Sie zeigen.",
+  "es": "Con la navegación sin manos, «Mostrar controles» aparece ahora al mirar por debajo de la imagen, no por encima, así que ya no sale mientras ves una pantalla alta. El punto aparece a la vez, para que veas adónde apuntas.",
+  "fr": "Avec la navigation mains libres, « Afficher les commandes » apparaît désormais quand vous regardez sous l'image, et non plus au-dessus : il ne s'affiche plus pendant que vous regardez un écran placé haut. Le point apparaît en même temps, pour que vous voyiez où vous pointez.",
+  "pl": "Przy obsłudze bez użycia rąk przycisk Pokaż sterowanie pojawia się teraz, gdy spojrzysz poniżej obrazu, a nie nad nim, więc nie wyskakuje już podczas oglądania wysoko umieszczonego ekranu. Razem z nim widać kropkę, więc wiesz, na co wskazujesz.",
+  "ja": "ハンズフリー操作で、「操作パネルを表示」は映像の上ではなく下を見たときに現れるようになりました。高い位置のスクリーンを見ている間に出てくることはありません。点も同時に表示されるので、どこを指しているかがわかります。",
+  "zh-CN": "使用免手持操作时，“显示控件”现在在您低头看向画面下方时出现，而不再是上方，因此观看较高的屏幕时不会再弹出。圆点会同时显示，让您看清指向哪里。",
+  "zh-TW": "使用免手持操作時，「顯示控制項」現在會在您低頭看向畫面下方時出現，而不再是上方，因此觀看較高的螢幕時不會再跳出。圓點會同時顯示，讓您看清指向哪裡。"
+}
