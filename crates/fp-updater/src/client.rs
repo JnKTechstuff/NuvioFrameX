@@ -230,6 +230,43 @@ pub fn download_with(
     }
 }
 
+/// Deletes the downloads in `dir` that are of no more use to a user running
+/// `current`: those of that version and earlier ones. A newer version's
+/// stays, to be installed or downloaded further. Returns the bytes freed.
+pub fn clear_downloads(dir: &Path, current: &Version) -> Result<u64> {
+    let files = match fs::read_dir(dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        files => files.ctx("cannot read", dir)?,
+    };
+    let mut freed = 0;
+    for file in files.flatten() {
+        let name = file.file_name();
+        let used = name
+            .to_str()
+            .and_then(downloaded_version)
+            .is_some_and(|v| v <= *current);
+        let Some(m) = file.metadata().ok().filter(|m| used && m.is_file()) else {
+            continue;
+        };
+        // One that can't go doesn't keep the others.
+        if fs::remove_file(file.path()).is_ok() {
+            freed += m.len();
+        }
+    }
+    Ok(freed)
+}
+
+/// The version a release's zip, or a part of it, is named for:
+/// `frameplayerx-0.25.0-beta.4-aarch64.zip`.
+fn downloaded_version(name: &str) -> Option<Version> {
+    let name = name.strip_suffix(".part").unwrap_or(name);
+    let (version, _arch) = name
+        .strip_prefix("frameplayerx-")?
+        .strip_suffix(".zip")?
+        .rsplit_once('-')?;
+    Version::parse(version).ok()
+}
+
 /// One HTTP attempt, appending to `part`. Returns the total bytes now in
 /// `part`.
 fn fetch_into(
@@ -1014,6 +1051,48 @@ mod tests {
             .download(&up, dir.path(), |_, _| {}, &AtomicBool::new(false))
             .unwrap();
         assert_eq!(fs::read(path).unwrap(), data);
+    }
+
+    #[test]
+    fn downloads_go_once_their_version_or_a_later_one_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = [
+            "frameplayerx-0.9.0-beta.8-aarch64.zip",
+            "frameplayerx-0.24.0-aarch64.zip",
+            "frameplayerx-0.25.0-beta.3-aarch64.zip.part",
+            "frameplayerx-0.25.0-beta.4-aarch64.zip",
+        ];
+        let kept = [
+            "frameplayerx-0.25.0-aarch64.zip",
+            "frameplayerx-0.25.0-beta.10-aarch64.zip.part",
+            "frameplayerx-notes.zip",
+            "holiday-0.1.0-aarch64.zip",
+        ];
+        for name in old.iter().chain(&kept) {
+            fs::write(dir.path().join(name), b"1234").unwrap();
+        }
+        fs::create_dir(dir.path().join("frameplayerx-0.1.0-aarch64.zip")).unwrap();
+        let clear = |current| {
+            let freed = clear_downloads(dir.path(), &Version::parse(current).unwrap());
+            let mut left: Vec<String> = fs::read_dir(dir.path())
+                .unwrap()
+                .map(|f| f.unwrap())
+                .filter(|f| f.metadata().unwrap().is_file())
+                .map(|f| f.file_name().into_string().unwrap())
+                .collect();
+            left.sort();
+            (freed.unwrap(), left)
+        };
+        assert_eq!(clear("0.0.0-dev").0, 0);
+        assert_eq!(clear("0.25.0-beta.4"), (16, kept.map(String::from).into()));
+        assert_eq!(
+            clear("0.25.0"),
+            (8, kept[2..].iter().map(ToString::to_string).collect())
+        );
+        assert_eq!(
+            clear_downloads(&dir.path().join("none"), &Version::new(1, 0, 0)).unwrap(),
+            0
+        );
     }
 
     #[test]

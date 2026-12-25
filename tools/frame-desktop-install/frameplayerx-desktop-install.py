@@ -932,6 +932,9 @@ def main():
             icon = next((p for p in (os.path.join(dest, i) for i in app['icons']) if os.path.isfile(p)), '')
             methods.add(add_to_steam(args.steam, name, exe, dest, icon, os.path.join(dest, app['art'])))
 
+    # An install that failed keeps its download, so the next try is quicker.
+    if not args.zip:
+        shutil.rmtree(cache, ignore_errors=True)
     methods.discard(None)
     say('\nDone.')
     if 'file' in methods and os.environ.get('XDG_CURRENT_DESKTOP') and shutil.which('steamos-session-select'):

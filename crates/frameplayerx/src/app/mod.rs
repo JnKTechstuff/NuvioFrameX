@@ -646,6 +646,7 @@ impl App {
         }
         app.refresh_subtitle_account();
         app.maintain_subtitle_downloads();
+        app.clear_old_updates();
         app.check_last_run();
         app.scan_libraries(|_| true, false, false);
         app.connect_devices();

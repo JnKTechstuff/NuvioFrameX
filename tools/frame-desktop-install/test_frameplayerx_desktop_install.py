@@ -305,6 +305,41 @@ def release(tag, zip_file=True, draft=False):
     return {'tag_name': tag, 'draft': draft, 'assets': assets}
 
 
+@unittest.skipIf(sys.platform == 'win32', 'the installer runs on Linux only')
+class Downloads(unittest.TestCase):
+    make_zip = Unzip.make_zip
+
+    def test_downloads_go_once_installed_and_stay_when_that_fails(self):
+        from pathlib import Path
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as d:
+            published = os.path.join(d, 'frameplayerx-1.0.0-aarch64.zip')
+            self.make_zip(published, [('frameplayerx/frameplayerx.sh', 0o100755, b'v1')])
+            asset = {'name': os.path.basename(published), 'browser_download_url': Path(published).as_uri(),
+                     'size': os.path.getsize(published), 'digest': 'sha256:' + fai.sha256(published)}
+            cache = os.path.join(d, '.cache/frameplayerx-installer')
+            os.makedirs(cache)
+            old = 'frameplayerx-0.9.0-aarch64.zip'
+            open(os.path.join(cache, old), 'w').close()
+
+            def install(running):
+                # A named copy, so no other copy of the app is looked for.
+                argv = ['install', '--dir', d, '--steam', 'none', '--name-suffix', ' (test)']
+                with patch.object(fai, 'HOME', d), patch.object(sys, 'argv', argv), \
+                        patch.dict(os.environ, {'FRAMEPLAYERX_INSTALL_ANY_ARCH': '1'}), \
+                        patch.object(fai, 'releases', lambda repo: [{'tag_name': 'v1.0.0', 'assets': [asset]}]), \
+                        patch.object(fai, 'running', lambda *a: running), patch.object(fai, 'say'):
+                    fai.main()
+
+            with self.assertRaises(fai.Fail):
+                install(running=True)
+            self.assertEqual(sorted(os.listdir(cache)), [old, asset['name']])
+            install(running=False)
+            self.assertTrue(os.path.isfile(os.path.join(d, 'frameplayerx/frameplayerx.sh')))
+            self.assertFalse(os.path.exists(cache))
+
+
 class ReleaseDiscovery(unittest.TestCase):
     app = fai.APPS['frameplayerx']
 
