@@ -21,8 +21,9 @@
 //! | `km-devices [NAMES]` | list connected keyboard/mouse names in Settings › Controls |
 //! | `look-at PANEL X Y` | turn the head to a panel's fractional X, Y: with hands-free navigation, its dot goes there |
 //! | `foveation off/low/high` | set Settings › General › Display › Foveated rendering |
-//! | `environment classic/luxe/dark` | set the global flat-video background |
-//! | `video-environment classic/luxe/dark/global` | set the open video's background |
+//! | `anti-shimmer on/off` | set Settings › General › Display › Anti-shimmer |
+//! | `environment classic/luxe/den/park/dark` | set the global flat-video background |
+//! | `video-environment classic/luxe/den/park/dark/global` | set the open video's background |
 //! | `format-flat` | play the open video on a flat screen, keeping its stereo layout |
 //! | `hide-controls` | hide floating panels and controller rays while a video plays |
 //! | `aim YAW PITCH` | controller ray direction in degrees |
@@ -59,12 +60,14 @@
 //! | `pointer-hide` / `pointer-show` | hide or show the simulated controller ray and cursor dot |
 //! | `wait-cinema [TIMEOUT]` | run until the active cinema room has finished loading on the GPU |
 //! | `resume` | resume playback of a paused open video |
+//! | `headset off` / `headset on` | take the headset off, or put it back on |
 //! | `sweep YAW0 PITCH0 YAW1 PITCH1 FRAMES [L0 L1]` | smooth eased camera pan (with optional lights fade) |
 //! | `glide PANEL X0 Y0 X1 Y1 FRAMES` | smooth eased pointer sweep across a panel |
 //! | `fade-lights L0 L1 FRAMES` | smooth eased house-lights transition |
 //! | `record-start FILE [FPS]` / `record-stop` | pipe supersampled frames into `ffmpeg` |
 
 use crate::app::{App, FrameInput};
+use crate::audio_outputs::{AudioOutput, AudioOutputs};
 use crate::{Args, Error};
 use fp_render::capture::OffscreenEyes;
 use fp_render::math::{Fov, projection, view};
@@ -108,6 +111,7 @@ struct Sim {
     /// Where the eyes look, from where the head faces.
     gaze: Option<Quat>,
     hand: Hand,
+    headset_off: bool,
     start: Instant,
     last: Instant,
     frames: u64,
@@ -193,7 +197,8 @@ impl Sim {
                 frame_ms: None,
                 display_hz: None,
                 recentred: false,
-                unfocused: false,
+                unfocused: self.headset_off,
+                headset_off: self.headset_off,
                 // Its eyes stand above the floor at 0.
                 floor: Some(0.0),
             },
@@ -222,6 +227,8 @@ impl Sim {
             .set_gaze(self.gaze.map(|g| self.head * g * Vec3::NEG_Z));
         self.renderer
             .set_foveation(self.app.settings.display.foveation);
+        self.renderer
+            .set_anti_shimmer(self.app.settings.display.anti_shimmer);
         let targets = self.eyes.targets();
         let can_reuse = self
             .renderer
@@ -594,6 +601,14 @@ impl Sim {
                 }
                 self.app.repaint_all();
             }
+            Some("headset") => {
+                self.headset_off = match parts.get(1).copied() {
+                    Some("off") => true,
+                    Some("on") => false,
+                    _ => return Err("headset needs off or on".into()),
+                };
+                self.run_frames(3)?;
+            }
             Some("close") => {
                 self.app.apply(crate::ui::Action::ClosePlayback);
                 self.run_frames(3)?;
@@ -623,12 +638,15 @@ impl Sim {
                 let choice = match parts.get(1).copied() {
                     Some("classic") => Classic,
                     Some("luxe") => Luxe,
+                    Some("den") => Den,
+                    Some("park") => Park,
                     Some("dark") => Colour,
                     Some("aurora") => Aurora,
                     Some("global") if local => UseGlobal,
                     _ => {
                         return Err(
-                            "expected classic, luxe, dark, aurora, or global for a video".into(),
+                            "expected classic, luxe, den, park, dark, aurora, or global for a video"
+                                .into(),
                         );
                     }
                 };
@@ -665,10 +683,20 @@ impl Sim {
                 let quality = match *name {
                     "automatic" => Quality::Automatic,
                     "original" => Quality::Original,
-                    label => {
+                    // "1080p", or "1080p@20" for the one at 20 Mbit/s.
+                    name => {
                         let p = self.app.playback.as_ref().ok_or("no video open")?;
-                        let t = p.targets.iter().find(|t| t.label == label);
-                        Quality::Transcode(t.ok_or(format!("no transcode {label}"))?.id.clone())
+                        let (label, rate) = match name.split_once('@') {
+                            Some((label, rate)) => (label, Some(rate)),
+                            None => (name, None),
+                        };
+                        let t = p.targets.iter().find(|t| {
+                            t.label == label
+                                && rate.is_none_or(|r| {
+                                    t.bitrate.is_some_and(|b| r == (b / 1_000_000).to_string())
+                                })
+                        });
+                        Quality::Transcode(t.ok_or(format!("no transcode {name}"))?.id.clone())
                     }
                 };
                 self.app.apply(crate::ui::Action::SelectQuality(quality));
@@ -688,14 +716,16 @@ impl Sim {
                 self.run_frames(3)?;
             }
             // The notice for software decoding falling behind, as a 10-bit
-            // VP9 video gets it, or with `slow-decode failed` as an HEVC one
-            // gets it when the hardware decoder didn't start.
+            // VP9 video gets it; with `slow-decode failed` as an HEVC one
+            // gets it when the hardware decoder didn't start, and with
+            // `slow-decode browser` when Free decoder would make room.
             Some("slow-decode") => {
                 let failed = parts.get(1) == Some(&"failed");
+                let browser = parts.get(1) == Some(&"browser");
                 if let Some(p) = &mut self.app.playback {
                     let v = p.player.info().video_stream().cloned();
                     if let Some(mut v) = v {
-                        if failed {
+                        if failed || browser {
                             v.codec = "hevc".into();
                             v.bit_depth = 8;
                             v.pixel_format = "yuv420p".into();
@@ -704,14 +734,18 @@ impl Sim {
                             v.bit_depth = 10;
                             v.pixel_format = "yuv420p10le".into();
                         }
+                        let error = if failed {
+                            Some("unsupported: V4L2 STREAMON capture: Cannot allocate memory")
+                        } else {
+                            browser.then_some("hardware decoder busy: no room")
+                        };
                         p.notice = Some(crate::playback::slow_decode_notice(
                             &v,
                             true,
-                            failed.then_some(
-                                "unsupported: V4L2 STREAMON capture: Cannot allocate memory",
-                            ),
+                            error,
                             &fp_media::SessionHolders {
                                 nobody_else: failed,
+                                browser_blocks: browser,
                                 ..Default::default()
                             },
                         ));
@@ -743,6 +777,9 @@ impl Sim {
                     _ => return Err("foveation needs off, low or high".into()),
                 };
             }
+            Some("anti-shimmer") => {
+                self.app.settings.display.anti_shimmer = parts.get(1) != Some(&"off");
+            }
             Some("keyboard") => {
                 let language = parts.get(1).copied().unwrap_or("en");
                 let typed = parts.get(2).copied().unwrap_or_default();
@@ -768,7 +805,7 @@ impl Sim {
                     _ => SubtitleMode::Automatic,
                 };
                 if let Some(lang) = parts.get(2) {
-                    self.app.settings.subtitle_language = lang.to_string();
+                    self.app.settings.subtitle_language = Some(lang.to_string());
                 }
                 self.app.repaint_all();
                 self.run_frames(3)?;
@@ -832,6 +869,11 @@ impl Sim {
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
+            // The message the open copy shows when another was started.
+            Some("already-open") => {
+                self.app.another_copy_started();
+                self.run_frames(2)?;
+            }
             // The page offered after a crash, its report made from this
             // run's log as if it had ended in a crash; `crash-report shown`
             // opens the report.
@@ -853,6 +895,25 @@ impl Sim {
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
+            // Lists the sound outputs there: the ones the machine has, or
+            // made-up ones with `audio-outputs example`.
+            Some("audio-outputs") => {
+                if parts.get(1) == Some(&"example") {
+                    let output = |name: &str, description: &str| AudioOutput {
+                        name: name.into(),
+                        description: description.into(),
+                    };
+                    self.app.ui.audio_outputs = AudioOutputs::fixed(vec![
+                        output("speakers", "Built-in Audio Playback"),
+                        output("headphones", "Bluetooth Headphones"),
+                        output("usb", "USB Headset"),
+                        output("usb.2", "USB Headset"),
+                    ]);
+                }
+                self.app.ui.audio_outputs_open = true;
+                self.app.repaint_all();
+                self.run_frames(3)?;
+            }
             // Turns the global chroma key on, or off with `chroma-global off`
             // (Settings > Passthrough).
             Some("chroma-global") => {
@@ -862,6 +923,17 @@ impl Sim {
             }
             Some("bookmark") => {
                 self.app.apply(crate::ui::Action::AddBookmark);
+                self.app.repaint_all();
+                self.run_frames(2)?;
+            }
+            // Marks the part that repeats: `loop-part start|end|clear`.
+            Some("loop-part") => {
+                let mark = match parts.get(1).copied() {
+                    Some("start") => crate::ui::PartMark::Start,
+                    Some("end") => crate::ui::PartMark::End,
+                    _ => crate::ui::PartMark::Clear,
+                };
+                self.app.apply(crate::ui::Action::LoopPart(mark));
                 self.app.repaint_all();
                 self.run_frames(2)?;
             }
@@ -1110,11 +1182,10 @@ impl Sim {
                 let name = fp_sources::urlutil::last_segment(&location);
                 self.app.apply(crate::ui::Action::Download {
                     req: crate::playback::OpenRequest {
-                        entry: Some(fp_sources::file_entry(
+                        entry: Some(fp_core::source::Entry::new(
                             name.clone(),
                             location.clone(),
-                            None,
-                            None,
+                            fp_core::source::EntryKind::Video,
                         )),
                         location,
                         source_id: Some(source),
@@ -1844,6 +1915,7 @@ pub fn run(args: &Args, out: &Path) -> Result<(), Error> {
             aim: None,
             ..Default::default()
         },
+        headset_off: false,
         start: Instant::now(),
         last: Instant::now(),
         frames: 0,

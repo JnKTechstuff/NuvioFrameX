@@ -6,7 +6,7 @@ use common::{Req, Resp, TestServer, resp, serve_bytes};
 use fp_core::source::EntryKind;
 use fp_sources::plex::{PlexSource, owner};
 use fp_sources::{
-    Catalog, CatalogKind, CatalogQuery, CatalogSort, CatalogWidth, PlexConfig, Source,
+    Catalog, CatalogKind, CatalogQuery, CatalogSort, CatalogWidth, ExtraKind, PlexConfig, Source,
     SourceConfig, SourceKind, WatchEvent, WatchKind,
 };
 use serde_json::{Value, json};
@@ -24,6 +24,13 @@ fn movie(id: &str) -> Value {
             "id":101,"key":"/library/parts/101/file.mp4","file":"/movies/Example_180_LR.mp4","size":4096,
             "Stream":[{"id":201,"index":1,"streamType":2,"codec":"aac","selected":true},{"id":301,"streamType":3,"codec":"srt","languageCode":"en","key":"/library/streams/301.srt"}]}]},
             {"id":11,"height":2160,"width":3840,"bitrate":20000,"videoCodec":"hevc","Part":[{"id":111,"key":"/library/parts/111/file.mp4","file":"/movies/Example_180_LR.mp4","size":4096}]}]})
+}
+
+fn deleted_scene() -> Value {
+    json!({"ratingKey":"8","type":"clip","subtype":"deletedScene","extraType":2,
+        "title":"Ending","duration":6000,"index":2,
+        "Media":[{"id":80,"Part":[{"id":801,"key":"/library/parts/801/file.mp4",
+            "file":"/data/movies/Film/Deleted Scenes/Alternate Ending.mp4"}]}]})
 }
 
 fn reply(request: &Req) -> Resp {
@@ -46,7 +53,12 @@ fn reply(request: &Req) -> Resp {
             json!({"MediaContainer":{"offset":start,"totalSize":2,"Metadata":if start < 2 {vec![movie(if start==0 {"100"} else {"101"})]} else {vec![]}}})
         }
         "/hubs/continueWatching/items" | "/library/metadata/100" => {
-            json!({"MediaContainer":{"Metadata":[movie("100")]}})
+            let mut item = movie("100");
+            if params.get("includeGuids").is_some_and(|v| v == "1") {
+                item["Guid"] =
+                    json!([{"id":"imdb://tt0133093"},{"id":"tmdb://603"},{"id":"tvdb://169"}]);
+            }
+            json!({"MediaContainer":{"Metadata":[item]}})
         }
         // As a real server answers it: the videos are inside a hub.
         "/hubs/continueWatching" => {
@@ -59,6 +71,16 @@ fn reply(request: &Req) -> Resp {
             json!({"MediaContainer":{"Metadata":[movie("100"),movie("101")]}})
         }
         "/library/metadata/101" => json!({"MediaContainer":{"Metadata":[movie("101")]}}),
+        // As Plex Media Server 1.43 lists a film's extras folders.
+        "/library/metadata/100/extras" => {
+            json!({"MediaContainer":{"size":2,"Metadata":[
+                {"ratingKey":"7","type":"clip","subtype":"trailer","extraType":1,"title":"Teaser",
+                    "duration":6000,"index":1,"thumb":"/library/metadata/7/thumb/1",
+                    "Media":[{"id":70,"Part":[{"id":701,"key":"/library/parts/701/file.mp4",
+                        "file":"/data/movies/Film/Trailers/Teaser.mp4"}]}]},
+                deleted_scene()]}})
+        }
+        "/library/metadata/8" => json!({"MediaContainer":{"Metadata":[deleted_scene()]}}),
         "/photo/:/transcode" => return serve_bytes(request, b"picture", true),
         "/library/streams/301.srt" => {
             return serve_bytes(request, b"1\n00:00:00,000 --> 00:00:05,000\nHello\n", true);
@@ -703,7 +725,18 @@ fn tv_collections_facets_and_reset_resume_use_plex_metadata() {
         let value = if let Some(metadata) = metadata {
             json!({"MediaContainer":{"totalSize":metadata.len(),"Metadata":metadata}})
         } else if r.path().starts_with("/library/sections/1/") && !r.path().ends_with("/all") {
+            if r.path().ends_with("/filters") {
+                let filters = ["genre", "hdr", "audioLanguage", "contentRating"];
+                let filters = filters.map(|f| json!({"filter": f}));
+                return resp(
+                    200,
+                    serde_json::to_vec(&json!({"MediaContainer":{"Directory":filters}})).unwrap(),
+                    &[("Content-Type", "application/json")],
+                );
+            }
             let (title, key) = match r.path().rsplit('/').next().unwrap() {
+                "audioLanguage" => ("Deutsch", "de-DE"),
+                "contentRating" => ("PG-13", "PG-13"),
                 "genre" => ("Drama", "42"),
                 "studio" => ("Studio", "Studio"),
                 "year" => ("2024", "2024"),
@@ -768,9 +801,28 @@ fn tv_collections_facets_and_reset_resume_use_plex_metadata() {
     let facets = source.facets(&query).unwrap();
     assert_eq!(facets.genres, ["Drama"]);
     assert_eq!(facets.years, [2024]);
+    assert_eq!(facets.audio_languages[0].code, "de");
+    assert!(
+        facets.subtitle_languages.is_empty(),
+        "not one of its filters"
+    );
     query.genres = facets.genres;
+    query.age_ratings = facets.age_ratings;
+    query.audio_languages = facets.audio_languages;
+    query.video_types = facets.video_types;
     source.items(&query).unwrap();
-    assert!(server.requests().iter().any(|r| r.url.contains("genre=42")));
+    let requests = server.requests();
+    let listing = &requests
+        .iter()
+        .find(|r| r.url.contains("genre=42"))
+        .unwrap();
+    for part in ["hdr=1", "contentRating=PG-13", "audioLanguage=de-DE"] {
+        assert!(
+            listing.url.contains(part),
+            "{part} missing: {}",
+            listing.url
+        );
+    }
     let video = source
         .details(&source.item("100").unwrap().to_entry())
         .unwrap();
@@ -1039,12 +1091,163 @@ fn progressive_encoding_uses_seconds_kilobits_and_stops_on_drop() {
     assert_eq!(p["offset"], "12.5");
     assert_eq!(p["X-Plex-Session-Identifier"], session.id);
     assert!(p["videoBitrate"].parse::<u64>().unwrap() < 100000);
+    assert!(p["X-Plex-Client-Profile-Extra"].contains("&container=mkv&videoCodec=hevc,h264&"));
+    assert_eq!(p["directStream"], "0", "HEVC files are transcoded too");
     drop(stream);
     let deadline = Instant::now() + Duration::from_secs(2);
     while server.count(|r| r.path().ends_with("/stop")) == 0 && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(server.count(|r| r.path().ends_with("/stop")) > 0);
+}
+
+/// A server that means to send HEVC and can't is asked for H.264, and from
+/// then on for nothing else.
+#[test]
+fn an_hevc_transcode_that_does_not_start_is_asked_for_in_h264() {
+    for status in [200, 400] {
+        let server = TestServer::start(move |r| {
+            let hevc = r.url.contains("videoCodec%3Dhevc%2Ch264");
+            match r.path() {
+                "/video/:/transcode/universal/decision" => json_reply(&json!({"MediaContainer":{
+                    "generalDecisionCode":1001,
+                    "Metadata":[{"Media":[{"Part":[{"Stream":[
+                        {"streamType":1,"codec":if hevc {"hevc"} else {"h264"}}]}]}]}]}})),
+                "/video/:/transcode/universal/start.mkv" if hevc => resp(status, Vec::new(), &[]),
+                _ => reply(r),
+            }
+        });
+        let source = PlexSource::new(&config(&server)).unwrap();
+        let video = source
+            .details(&source.item("100").unwrap().to_entry())
+            .unwrap();
+        let session = source.watch_session(&video).unwrap();
+        let target = source.transcode_targets(&video).remove(0).id;
+        let started = |hevc: bool| {
+            server.count(|r| {
+                r.path().ends_with("start.mkv")
+                    && r.url.contains("videoCodec%3Dhevc%2Ch264") == hevc
+            })
+        };
+        for time in 1..=2 {
+            let stream = source
+                .open_transcode_session(&video.location, &target, 0.0, &session)
+                .unwrap();
+            let mut buf = [0; 8];
+            assert_eq!(stream.read_at(0, &mut buf).unwrap(), 8);
+            assert_eq!(&buf, b"streamed");
+            assert_eq!((started(true), started(false)), (1, time));
+        }
+    }
+}
+
+#[test]
+fn a_7_1_track_is_transcoded_as_7_1() {
+    let server = TestServer::start(|r| match r.path() {
+        "/library/metadata/100" => {
+            let mut item = movie("100");
+            item["Media"][0]["Part"][0]["Stream"] = json!([
+                {"id":"201","streamType":2,"channels":8,"selected":true},
+                {"id":"202","streamType":2,"channels":6}]);
+            json_reply(&json!({"MediaContainer":{"Metadata":[item]}}))
+        }
+        "/library/parts/101" => resp(200, Vec::new(), &[]),
+        _ => reply(r),
+    });
+    let source = PlexSource::new(&config(&server)).unwrap();
+    source.set_version(&source.item("100").unwrap().location, Some("10"));
+    let video = source
+        .details(&source.item("100").unwrap().to_entry())
+        .unwrap();
+    let target = source.transcode_targets(&video).remove(0).id;
+    for (audio, codec) in [(Some("201"), "opus"), (Some("202"), "aac"), (None, "opus")] {
+        let mut session = source.watch_session(&video).unwrap();
+        session.audio_stream = audio.map(Into::into);
+        source
+            .open_transcode_session(&video.location, &target, 0.0, &session)
+            .unwrap();
+        let start = server
+            .requests()
+            .into_iter()
+            .rfind(|r| r.path().ends_with("start.mkv"))
+            .unwrap();
+        assert!(
+            start.url.contains(&format!("%26audioCodec%3D{codec}%26")),
+            "{audio:?}: {}",
+            start.url
+        );
+    }
+}
+
+/// Plex 1.43 plays the tracks saved for the video, not those in the
+/// transcode's address.
+#[test]
+fn a_picked_track_is_saved_on_the_server_before_its_transcode() {
+    let saved = Arc::new(Mutex::new([Some("201".to_string()), None]));
+    let server = TestServer::start(move |r| {
+        let url = url::Url::parse(&format!("http://test{}", r.url)).unwrap();
+        let mut saved = saved.lock().unwrap();
+        match r.path() {
+            "/library/parts/101" => {
+                for (key, id) in url.query_pairs().into_owned() {
+                    match key.as_str() {
+                        "audioStreamID" => saved[0] = Some(id),
+                        "subtitleStreamID" => saved[1] = Some(id),
+                        _ => {}
+                    }
+                }
+                resp(200, Vec::new(), &[])
+            }
+            "/library/metadata/100" => {
+                let mut item = movie("100");
+                item["Media"][0]["Part"][0]["Stream"] = ["201", "202", "301"]
+                    .iter()
+                    .map(|id| {
+                        json!({"id":id, "streamType":if *id == "301" { 3 } else { 2 },
+                            "selected":saved.iter().flatten().any(|s| s == id)})
+                    })
+                    .collect();
+                json_reply(&json!({"MediaContainer":{"Metadata":[item]}}))
+            }
+            _ => reply(r),
+        }
+    });
+    let source = PlexSource::new(&config(&server)).unwrap();
+    source.set_version(&source.item("100").unwrap().location, Some("10"));
+    let video = source
+        .details(&source.item("100").unwrap().to_entry())
+        .unwrap();
+    let target = source.transcode_targets(&video).pop().unwrap().id;
+    let saves = |audio: Option<&str>, subtitle: &str| {
+        let mut session = source.watch_session(&video).unwrap();
+        session.audio_stream = audio.map(Into::into);
+        session.subtitle_stream = Some(subtitle.into());
+        let before = server.requests().len();
+        source
+            .open_transcode_session(&video.location, &target, 0.0, &session)
+            .unwrap();
+        server.requests()[before..]
+            .iter()
+            .take_while(|r| !r.path().ends_with("/decision"))
+            .filter(|r| r.method == "PUT")
+            .map(|r| r.url.clone())
+            .collect::<Vec<_>>()
+    };
+    let none: [&str; 0] = [];
+    assert_eq!(saves(None, "0"), none, "nothing picked");
+    assert_eq!(
+        saves(Some("202"), "0"),
+        ["/library/parts/101?audioStreamID=202&allParts=1"]
+    );
+    assert_eq!(saves(Some("202"), "0"), none, "saved already");
+    assert_eq!(
+        saves(Some("202"), "301"),
+        ["/library/parts/101?subtitleStreamID=301&allParts=1"]
+    );
+    assert_eq!(
+        saves(Some("201"), "0"),
+        ["/library/parts/101?audioStreamID=201&allParts=1"]
+    );
 }
 
 fn json_reply(value: &Value) -> Resp {
@@ -1307,6 +1510,7 @@ fn opening_a_video_reads_its_details_once() {
     let source = PlexSource::new(&config(&server)).unwrap();
     let listed = source.item("100").unwrap().to_entry();
     let video = source.details(&listed).unwrap();
+    assert_eq!(video.ids, ["movie:imdb:133093", "movie:tmdb:603"]);
     source.sidecars(&video).unwrap();
     let session = source.watch_session(&video).unwrap();
     source.playback_tracks(&video).unwrap();
@@ -1428,4 +1632,99 @@ fn section_one() -> CatalogQuery {
         parent: Some("section:1".into()),
         ..Default::default()
     }
+}
+
+#[test]
+fn a_films_extras_say_their_kind_and_play_as_videos() {
+    let server = TestServer::start(reply);
+    let source = PlexSource::new(&config(&server)).unwrap();
+    let extras = source.extras("100").unwrap();
+    let got: Vec<_> = extras
+        .iter()
+        .map(|e| (e.name.as_str(), e.kind, e.extra))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("Teaser", CatalogKind::Video, Some(ExtraKind::Trailer)),
+            ("Ending", CatalogKind::Video, Some(ExtraKind::DeletedScene)),
+        ]
+    );
+    assert_eq!(source.id_of(&extras[1].location).as_deref(), Some("8"));
+    assert_eq!(extras[0].runtime, Some(6.0));
+    assert!(extras[0].landscape.is_some(), "its thumbnail");
+    // Plex names it without its film, which it keeps once opened.
+    let mut entry = extras[1].to_entry();
+    entry.name = format!("Film · {}", entry.name);
+    assert_eq!(source.details(&entry).unwrap().name, "Film · Ending");
+}
+
+#[test]
+fn video_playlists_are_a_library_and_list_their_videos_in_order() {
+    // As Plex Media Server 1.43 keeps playlists: apart from the libraries,
+    // listed by type, each one's items in the order they were put in.
+    let asked = Arc::new(Mutex::new(Vec::<String>::new()));
+    let seen = asked.clone();
+    let server = TestServer::start(move |r| {
+        let value = match r.path() {
+            "/playlists" => {
+                seen.lock().unwrap().push(r.url.clone());
+                let video = json!({"ratingKey":"17","type":"playlist","playlistType":"video",
+                    "title":"Road trip","leafCount":3,"composite":"/playlists/17/composite/1"});
+                let music = json!({"ratingKey":"18","type":"playlist","playlistType":"audio",
+                    "title":"Songs","leafCount":9});
+                let listed = if r.url.contains("playlistType=video") {
+                    vec![video]
+                } else {
+                    vec![video, music]
+                };
+                json!({"MediaContainer":{"size":listed.len(),"Metadata":listed}})
+            }
+            "/playlists/17/items" => {
+                seen.lock().unwrap().push(r.url.clone());
+                json!({"MediaContainer":{"size":2,"totalSize":2,"Metadata":[
+                    movie("101"),
+                    movie("100")]}})
+            }
+            _ => return reply(r),
+        };
+        resp(
+            200,
+            serde_json::to_vec(&value).unwrap(),
+            &[("Content-Type", "application/json")],
+        )
+    });
+    let source = PlexSource::new(&config(&server)).unwrap();
+    let home = source.home().unwrap();
+    let library = home
+        .libraries
+        .iter()
+        .find(|l| l.collection_type.as_deref() == Some("playlists"))
+        .expect("a playlists library");
+    assert_eq!(library.name, "", "named by the app");
+    assert!(
+        home.latest.iter().all(|(l, _)| l.id != library.id),
+        "no latest row of playlists"
+    );
+
+    let playlists = source.items(&CatalogQuery::children(library)).unwrap();
+    let names: Vec<_> = playlists.items.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["Road trip"], "music playlists aren't asked for");
+    let road_trip = &playlists.items[0];
+    assert_eq!(
+        (road_trip.kind, road_trip.child_count),
+        (CatalogKind::Playlist, Some(3))
+    );
+    assert!(road_trip.poster.is_some(), "its picture");
+
+    let videos = source.items(&CatalogQuery::children(road_trip)).unwrap();
+    let ids: Vec<_> = videos.items.iter().map(|v| v.id.as_str()).collect();
+    assert_eq!(ids, ["101", "100"], "in the playlist's order");
+    let asked = asked.lock().unwrap();
+    assert!(
+        asked
+            .last()
+            .is_some_and(|u| u.starts_with("/playlists/17/items?") && !u.contains("sort=")),
+        "{asked:?}"
+    );
 }

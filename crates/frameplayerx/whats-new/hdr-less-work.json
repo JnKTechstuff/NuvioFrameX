@@ -1,0 +1,11 @@
+{
+  "kind": "perf",
+  "en": "HDR videos in 8K take less than half the graphics work they did, so they can play more smoothly at high refresh rates.",
+  "de": "HDR-Videos in 8K brauchen weniger als halb so viel Grafikleistung wie bisher und können deshalb bei hohen Bildwiederholraten flüssiger laufen.",
+  "es": "Los vídeos HDR en 8K necesitan menos de la mitad del trabajo gráfico que antes, así que pueden verse con más fluidez a frecuencias de actualización altas.",
+  "fr": "Les vidéos HDR en 8K demandent moins de la moitié du travail graphique d’avant : elles peuvent donc être plus fluides aux fréquences de rafraîchissement élevées.",
+  "pl": "Filmy HDR w 8K wymagają mniej niż połowy dotychczasowej pracy układu graficznego, więc mogą odtwarzać się płynniej przy wysokiej częstotliwości odświeżania.",
+  "ja": "8K の HDR 動画の表示にかかるグラフィックス処理が、これまでの半分以下になりました。高いリフレッシュレートでも、よりなめらかに再生できるようになります。",
+  "zh-CN": "播放 8K HDR 视频所需的图形处理不到原来的一半，因此在高刷新率下可以播放得更流畅。",
+  "zh-TW": "播放 8K HDR 影片所需的圖形處理不到原來的一半，因此在高更新率下可以播放得更流暢。"
+}

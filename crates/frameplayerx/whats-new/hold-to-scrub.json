@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "Hold the thumbstick left or right to move through a video quickly: the seek bar shows where you are, with a picture, and the video plays from there when you let go. Push further to go faster. A quick push still skips.",
+  "de": "Halten Sie den Stick nach links oder rechts, um schnell durch ein Video zu gehen: Die Zeitleiste zeigt mit einem Bild, wo Sie sind, und beim Loslassen läuft das Video dort weiter. Je weiter Sie drücken, desto schneller geht es. Ein kurzer Druck springt wie bisher.",
+  "es": "Mantén el joystick a la izquierda o a la derecha para recorrer un vídeo rápidamente: la barra de tiempo muestra dónde estás, con una imagen, y al soltarlo el vídeo sigue desde ahí. Cuanto más lo inclines, más rápido va. Un toque corto sigue saltando.",
+  "fr": "Maintenez le joystick à gauche ou à droite pour parcourir rapidement une vidéo : la barre de lecture montre où vous êtes, avec une image, et la vidéo reprend à cet endroit quand vous relâchez. Plus vous poussez, plus c’est rapide. Un appui bref fait toujours un saut.",
+  "pl": "Przytrzymaj drążek w lewo lub w prawo, aby szybko przejść przez film: pasek przewijania pokazuje z obrazkiem, gdzie jesteś, a po puszczeniu film gra od tego miejsca. Im mocniej wychylisz, tym szybciej. Krótkie wychylenie nadal przeskakuje.",
+  "ja": "スティックを左右に倒したままにすると、映像の中をすばやく移動できます。シークバーに現在の位置と画像が表示され、離すとそこから再生します。深く倒すほど速く進みます。短く倒すと、これまでどおりスキップします。",
+  "zh-CN": "向左或向右推住摇杆，即可在视频中快速移动：进度条会显示当前位置和画面，松开后从那里继续播放。推得越远，移动越快。轻推一下仍是跳过。",
+  "zh-TW": "向左或向右推住搖桿，即可在影片中快速移動：進度列會顯示目前位置與畫面，放開後從那裡繼續播放。推得越遠，移動越快。輕推一下仍是跳過。"
+}

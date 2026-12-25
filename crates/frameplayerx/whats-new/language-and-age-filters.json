@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "Server libraries can be filtered by audio language, subtitle language and age rating, and on Emby and Plex films by HDR.",
+  "de": "Serverbibliotheken lassen sich nach Tonsprache, Untertitelsprache und Altersfreigabe filtern, Filme auf Emby und Plex auch nach HDR.",
+  "es": "Las bibliotecas de los servidores se pueden filtrar por idioma del audio, idioma de los subtítulos y clasificación por edades, y las películas de Emby y Plex también por HDR.",
+  "fr": "Les bibliothèques des serveurs peuvent être filtrées par langue audio, langue des sous-titres et classification d’âge, et les films d’Emby et de Plex aussi par HDR.",
+  "pl": "Biblioteki serwerów można filtrować według języka dźwięku, języka napisów i kategorii wiekowej, a filmy na Emby i Plex także według HDR.",
+  "ja": "サーバーのライブラリを音声の言語、字幕の言語、年齢制限で絞り込めるようになりました。EmbyとPlexの映画はHDRでも絞り込めます。",
+  "zh-CN": "服务器媒体库可以按音频语言、字幕语言和年龄分级筛选，Emby 和 Plex 上的电影还可以按 HDR 筛选。",
+  "zh-TW": "伺服器媒體庫可以依音訊語言、字幕語言和年齡分級篩選，Emby 和 Plex 上的電影還可以依 HDR 篩選。"
+}

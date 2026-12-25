@@ -24,17 +24,18 @@ pub(crate) fn open(path: &Path) -> Input {
     .unwrap()
 }
 
-/// The two halves of a side-by-side I420 frame (8- or 10-bit), each as
-/// packed planes.
+/// The two halves of a side-by-side I420 (8- or 10-bit) or NV12 frame, each
+/// as packed I420 planes.
 pub(crate) fn views(frame: &Frame) -> [Vec<u8>; 2] {
-    // SAFETY: a decoded 8- or 10-bit I420 frame.
+    // SAFETY: a decoded I420 or NV12 frame.
     unsafe {
         let f = &*frame.as_ptr();
         let bytes = match f.format {
-            ff::AV_PIX_FMT_YUV420P => 1,
+            ff::AV_PIX_FMT_YUV420P | ff::AV_PIX_FMT_NV12 => 1,
             ff::AV_PIX_FMT_YUV420P10LE => 2,
             other => panic!("pixel format {other}"),
         };
+        let interleaved = f.format == ff::AV_PIX_FMT_NV12;
         let mut eyes = [Vec::new(), Vec::new()];
         for p in 0..3 {
             let (w, h) = if p == 0 {
@@ -46,8 +47,15 @@ pub(crate) fn views(frame: &Frame) -> [Vec<u8>; 2] {
                 )
             };
             for row in 0..h {
-                let line =
-                    std::slice::from_raw_parts(f.data[p].add(row * f.linesize[p] as usize), w);
+                let unpacked: Vec<u8>;
+                let line = if interleaved && p > 0 {
+                    let at = f.data[1].add(row * f.linesize[1] as usize);
+                    let pairs = std::slice::from_raw_parts(at, w * 2);
+                    unpacked = pairs.iter().skip(p - 1).step_by(2).copied().collect();
+                    &unpacked[..]
+                } else {
+                    std::slice::from_raw_parts(f.data[p].add(row * f.linesize[p] as usize), w)
+                };
                 eyes[0].extend_from_slice(&line[..w / 2]);
                 eyes[1].extend_from_slice(&line[w / 2..]);
             }
@@ -125,18 +133,71 @@ fn decode_annex_b(name: &str) -> (Option<String>, Vec<[Vec<u8>; 2]>) {
 
 fn decode_annex_b_file(path: &Path) -> (Option<String>, Vec<[Vec<u8>; 2]>) {
     let mut frames = Vec::new();
-    let two_d = decode_annex_b_into(path, |f| frames.push(f));
+    let two_d = decode_annex_b_into(path, HwDecode::Off, |f| frames.push(f)).1;
     (two_d, frames)
 }
 
-fn decode_annex_b_into(path: &Path, sink: impl FnMut([Vec<u8>; 2])) -> Option<String> {
+/// A time in display order for each NAL unit, as a file's packets have: its
+/// base picture's picture order count, on from the coded video sequence
+/// before (decoding order where those aren't in the slice headers). With it,
+/// whether the unit is a base view intra slice, which starts a keyframe.
+fn display_times(data: &[u8], sps: &syntax::Sps) -> Vec<(i64, bool)> {
+    let mut pps = HashMap::new();
+    let (mut start, mut poc, mut last) = (0, 0, 0);
+    let cycle = 1i64 << sps.log2_max_poc_lsb;
+    crate::nal::units(data, 0)
+        .enumerate()
+        .map(|(i, nal)| {
+            let (kind, rbsp) = (nal[0] & 0x1f, bits::unescape(nal));
+            let mut key = kind == 5;
+            if sps.poc_type != 0 {
+                return (i as i64, key);
+            }
+            if kind == 8 {
+                let p = syntax::parse_pps(rbsp).unwrap();
+                pps.insert(p.id, Arc::new(p));
+            } else if matches!(kind, 1 | 5) {
+                let (_, id) = syntax::peek_slice(&rbsp, 1).unwrap();
+                let idr = kind == 5;
+                let ref_idc = u32::from(nal[0] >> 5 & 3);
+                let s = syntax::parse_slice(rbsp, 1, idr, ref_idc, sps, pps[&id].clone(), false);
+                let s = s.unwrap();
+                key |= s.kind == syntax::SliceKind::I;
+                let lsb = i64::from(s.poc_lsb);
+                if idr {
+                    (start, poc) = (last + 1, lsb);
+                } else {
+                    // The count nearest the picture before's.
+                    poc += (lsb - poc + cycle / 2).rem_euclid(cycle) - cycle / 2;
+                }
+                last = last.max(start + poc);
+            }
+            (start + poc, key)
+        })
+        .collect()
+}
+
+/// The decoder's name, and why the stream played as 2D if it did.
+fn decode_annex_b_into(
+    path: &Path,
+    hw: HwDecode,
+    sink: impl FnMut([Vec<u8>; 2]),
+) -> (String, Option<String>) {
     let data = std::fs::read(path).unwrap();
+    let sps = crate::nal::units(&data, 0)
+        .find(|n| n[0] & 0x1f == 7)
+        .map(|n| syntax::parse_sps(&bits::unescape(n)).unwrap())
+        .unwrap();
+    let [left, right, top, bottom] = sps.crop.unwrap_or_default();
     // SAFETY: fresh parameters for an H.264 decoder, freed after opening.
     let inner = unsafe {
         let mut p = ff::avcodec_parameters_alloc();
         (*p).codec_type = ff::AVMEDIA_TYPE_VIDEO;
         (*p).codec_id = ff::AV_CODEC_ID_H264;
-        let d = Decoder::open_with(p, ff::AVRational { num: 1, den: 25 }, HwDecode::Off, false);
+        (*p).width = (sps.width_mbs * 16 - 2 * (left + right)) as i32;
+        (*p).height = (sps.height_map_units * 16 - 2 * (top + bottom)) as i32;
+        let native = hw != HwDecode::Off && crate::v4l2::enabled();
+        let d = Decoder::open_with(p, ff::AVRational { num: 1, den: 25 }, hw, native);
         ff::avcodec_parameters_free(&mut p);
         d.unwrap()
     };
@@ -146,9 +207,10 @@ fn decode_annex_b_into(path: &Path, sink: impl FnMut([Vec<u8>; 2])) -> Option<St
         mvc: Vec::new(),
     };
     let mut mvc = MvcDecoder::new(inner, &config);
+    let times = display_times(&data, &sps);
     let packets: Vec<Packet> = crate::nal::units(&data, 0)
-        .enumerate()
-        .map(|(i, nal)| {
+        .zip(times)
+        .map(|(nal, (time, key))| {
             let pkt = Packet::new();
             // SAFETY: a fresh packet given a buffer, filled.
             unsafe {
@@ -156,9 +218,9 @@ fn decode_annex_b_into(path: &Path, sink: impl FnMut([Vec<u8>; 2])) -> Option<St
                 ff::av_new_packet(p, nal.len() as i32 + 4);
                 std::ptr::copy_nonoverlapping([0u8, 0, 0, 1].as_ptr(), (*p).data, 4);
                 std::ptr::copy_nonoverlapping(nal.as_ptr(), (*p).data.add(4), nal.len());
-                (*p).pts = i as i64;
+                (*p).pts = time;
                 (*p).duration = 1;
-                if nal[0] & 0x1f == 5 {
+                if key {
                     (*p).flags |= ff::AV_PKT_FLAG_KEY as i32;
                 }
             }
@@ -172,7 +234,8 @@ fn decode_annex_b_into(path: &Path, sink: impl FnMut([Vec<u8>; 2])) -> Option<St
         packets,
         sink,
     );
-    mvc.borrow().two_d.clone()
+    let mvc = mvc.borrow();
+    (mvc.inner.name.clone(), mvc.two_d.clone())
 }
 
 /// The conformance manifest's hash of one view of every frame: 128-bit
@@ -193,6 +256,8 @@ const INTERVIEW_COLOCATED: [&str; 2] = [
     "ebbe590d783b360c8d19e92c9cdf42b9",
 ];
 
+const MVC_BASE: &str = "db3681d9568edf2599f4c9f5e2cf4ce4";
+
 #[test]
 fn both_views_decode_as_the_reference_decoder_has_them() {
     for (name, frames, left, right) in [
@@ -210,6 +275,31 @@ fn both_views_decode_as_the_reference_decoder_has_them() {
             "0b51b61ff4711325ac6af977efce9ce4",
             "95190a3f40631325987912b2f2731ce4",
         ),
+        // Views with different scaling lists (ITU conformance).
+        (
+            "MVCSPS-1.264",
+            9,
+            "01d24c8cf48614798c486c9b409631d4",
+            "3fea8e4bc1b7c3cc5c76c8c046846fe9",
+        ),
+        ("mvc_base.264", 2, MVC_BASE, MVC_BASE),
+        // Temporal direct prediction and implicit weights over distances
+        // that need each closer spacing of picture order counts in turn,
+        // after frames were shown.
+        (
+            "temporal_direct.264",
+            30,
+            "b687b604e9d4a98bf7d7001ab9c5b7c2",
+            "889245a80c61bbf97936ae00a0bc4244",
+        ),
+        // The same first needed just after a keyframe, with frames of
+        // before it still to come out of the decoder.
+        (
+            "temporal_direct_late.264",
+            32,
+            "c628124b557bf230c614e89cd703e8f1",
+            "1ba3f8459e494728038ad33c198621cd",
+        ),
     ] {
         let (two_d, decoded) = decode_annex_b(name);
         assert_eq!(two_d, None, "{name}");
@@ -221,12 +311,10 @@ fn both_views_decode_as_the_reference_decoder_has_them() {
 
 #[test]
 fn what_the_rewrite_cannot_take_plays_its_left_eye_on_both_sides() {
-    // Temporal direct prediction scales motion by picture order count
-    // distances, which the merged stream doesn't keep.
-    let (two_d, decoded) = decode_annex_b("mvc_base.264");
-    assert!(two_d.unwrap().contains("temporal direct"));
-    assert_eq!(decoded.len(), 2);
-    let base = "db3681d9568edf2599f4c9f5e2cf4ce4";
+    let (two_d, decoded) = decode_annex_b("mvc_mmco5_pairing.264");
+    assert!(two_d.unwrap().contains("memory management operation 5"));
+    assert_eq!(decoded.len(), 3);
+    let base = "696a95091c933d253656812f9555a4e4";
     assert_eq!(view_hash(&decoded, 0), base);
     assert_eq!(view_hash(&decoded, 1), base);
 }
@@ -318,7 +406,8 @@ fn configuration_records_with_an_mvcc_box() {
 }
 
 /// Decodes `$MVC_FILE` and writes each frame's eyes, left then right, as
-/// raw I420 to `$MVC_OUT`, to compare with a reference MVC decoder's.
+/// raw I420 to `$MVC_OUT`, to compare with a reference MVC decoder's; with
+/// `MVC_HW=1`, on the hardware decoder.
 #[test]
 #[ignore = "needs an MVC file: MVC_FILE=… MVC_OUT=…"]
 fn decode_a_file_to_raw_views() {
@@ -330,11 +419,15 @@ fn decode_a_file_to_raw_views() {
         out.write_all(&r).unwrap();
         frames += 1;
     };
+    let hw = match std::env::var("MVC_HW") {
+        Ok(_) => HwDecode::Auto,
+        Err(_) => HwDecode::Off,
+    };
     let name = if path.ends_with(".264") {
-        let two_d = decode_annex_b_into(Path::new(&path), sink);
-        format!("Annex B, 2D: {two_d:?}")
+        let (name, two_d) = decode_annex_b_into(Path::new(&path), hw, sink);
+        format!("{name}, 2D: {two_d:?}")
     } else {
-        decode_file_into(Path::new(&path), HwDecode::Off, sink)
+        decode_file_into(Path::new(&path), hw, sink)
     };
     eprintln!("{name}: {frames} frames");
 }

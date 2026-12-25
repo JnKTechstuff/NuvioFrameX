@@ -237,11 +237,7 @@ impl Library {
     }
 
     fn subtitle_storage_keys(&self) -> Result<HashSet<String>> {
-        self.with(|conn| {
-            let mut stmt = conn.prepare("SELECT storage_key FROM user_subtitles")?;
-            let rows = stmt.query_map([], |row| row.get(0))?;
-            Ok(rows.collect::<rusqlite::Result<_>>()?)
-        })
+        self.in_use("user_subtitles", "storage_key")
     }
 }
 

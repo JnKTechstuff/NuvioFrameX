@@ -1,9 +1,11 @@
 """Tests for frameplayerx-desktop-install.py: python3 -m unittest (in this folder)."""
 
 import importlib.util
+import json
 import os
 import stat
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -303,6 +305,41 @@ def release(tag, zip_file=True, draft=False):
     return {'tag_name': tag, 'draft': draft, 'assets': assets}
 
 
+@unittest.skipIf(sys.platform == 'win32', 'the installer runs on Linux only')
+class Downloads(unittest.TestCase):
+    make_zip = Unzip.make_zip
+
+    def test_downloads_go_once_installed_and_stay_when_that_fails(self):
+        from pathlib import Path
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as d:
+            published = os.path.join(d, 'frameplayerx-1.0.0-aarch64.zip')
+            self.make_zip(published, [('frameplayerx/frameplayerx.sh', 0o100755, b'v1')])
+            asset = {'name': os.path.basename(published), 'browser_download_url': Path(published).as_uri(),
+                     'size': os.path.getsize(published), 'digest': 'sha256:' + fai.sha256(published)}
+            cache = os.path.join(d, '.cache/frameplayerx-installer')
+            os.makedirs(cache)
+            old = 'frameplayerx-0.9.0-aarch64.zip'
+            open(os.path.join(cache, old), 'w').close()
+
+            def install(running):
+                # A named copy, so no other copy of the app is looked for.
+                argv = ['install', '--dir', d, '--steam', 'none', '--name-suffix', ' (test)']
+                with patch.object(fai, 'HOME', d), patch.object(sys, 'argv', argv), \
+                        patch.dict(os.environ, {'FRAMEPLAYERX_INSTALL_ANY_ARCH': '1'}), \
+                        patch.object(fai, 'releases', lambda repo: [{'tag_name': 'v1.0.0', 'assets': [asset]}]), \
+                        patch.object(fai, 'running', lambda *a: running), patch.object(fai, 'say'):
+                    fai.main()
+
+            with self.assertRaises(fai.Fail):
+                install(running=True)
+            self.assertEqual(sorted(os.listdir(cache)), [old, asset['name']])
+            install(running=False)
+            self.assertTrue(os.path.isfile(os.path.join(d, 'frameplayerx/frameplayerx.sh')))
+            self.assertFalse(os.path.exists(cache))
+
+
 class ReleaseDiscovery(unittest.TestCase):
     app = fai.APPS['frameplayerx']
 
@@ -367,6 +404,74 @@ class DesktopLauncher(unittest.TestCase):
     def test_install_and_uninstall_run_this_installer_from_the_latest_release(self):
         self.assertTrue(self.exec_line('Install-FramePlayerX.desktop').endswith('install.py"'))
         self.assertTrue(self.exec_line('Uninstall-FramePlayerX.desktop').endswith('install.py --remove"'))
+
+
+# Stand-ins: a curl that notes the address it was asked for and saves an
+# installer, which notes the options it got.
+CURL = """#!/bin/bash
+printf '%s\\n' "$@" | grep '^https:' > "$OUT/asked"
+[ "$CURL_FAILS" ] && exit 22
+while [ "$1" != -o ]; do shift; done
+cat > "$2" <<'PY'
+import json, os, sys
+with open(os.path.join(os.environ['OUT'], 'options'), 'w') as f:
+    json.dump(sys.argv[1:], f)
+PY
+"""
+
+
+@unittest.skipIf(os.name == 'nt', 'needs bash')
+class InstallScript(unittest.TestCase):
+    """install.sh, piped into bash as people run it."""
+
+    def setUp(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(here, 'install.sh')) as f:
+            self.script = f.read()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.out = folder.name
+        self.temp = os.path.join(self.out, 'tmp')
+        os.mkdir(self.temp)
+        curl = os.path.join(self.out, 'curl')
+        with open(curl, 'w') as f:
+            f.write(CURL)
+        os.chmod(curl, 0o755)
+
+    def run_script(self, *options, curl_fails=''):
+        env = {**os.environ, 'PATH': f'{self.out}:{os.environ["PATH"]}', 'TMPDIR': self.temp,
+               'OUT': self.out, 'CURL_FAILS': curl_fails}
+        # A session of its own has no terminal, wherever the tests run.
+        result = subprocess.run(['bash', '-s', '--', *options], input=self.script, env=env,
+                                capture_output=True, text=True, start_new_session=True)
+        self.assertEqual(os.listdir(self.temp), [], 'left its download behind')
+        return result
+
+    def noted(self, name):
+        try:
+            with open(os.path.join(self.out, name)) as f:
+                return f.read().strip()
+        except FileNotFoundError:
+            return None
+
+    def test_runs_this_installer_from_the_latest_release_with_its_options(self):
+        for options in ([], ['--remove', '--name-suffix', ' (test)']):
+            result = self.run_script(*options)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(self.noted('options')), options)
+        self.assertEqual(self.noted('asked'),
+                         f'https://github.com/{fai.REPO}/releases/latest/download/frameplayerx-desktop-install.py')
+
+    def test_a_failed_download_runs_nothing(self):
+        result = self.run_script(curl_fails='1')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Couldn't download", result.stderr)
+        self.assertIsNone(self.noted('options'))
+
+    def test_a_script_cut_short_runs_nothing(self):
+        self.script = self.script[:self.script.rindex('main "$@"')]
+        self.run_script()
+        self.assertIsNone(self.noted('asked'))
 
 
 class Uninstall(unittest.TestCase):

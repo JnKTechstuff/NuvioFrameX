@@ -10,15 +10,21 @@
 #[macro_use]
 mod i18n;
 mod app;
+mod audio_outputs;
+mod audio_track;
 mod battery;
 mod bindings;
+mod card_clip;
+mod clipboard;
 mod clock;
 mod controls;
 mod crash;
 mod downloads;
 mod drives;
 mod evdev;
+mod file_tracks;
 mod folder_playback;
+mod follow;
 mod gaze;
 mod hands_free;
 mod image_cache;
@@ -27,13 +33,16 @@ mod jobs;
 mod km_bindings;
 mod libraries;
 mod logger;
+mod loop_part;
 mod mouse;
+mod offline_plays;
 mod perf;
 mod pin;
 mod playback;
 mod preview;
 mod prober;
 mod queue;
+mod running;
 mod seektest;
 mod services;
 mod settings;
@@ -203,8 +212,14 @@ fn location(arg: &str) -> String {
 }
 
 fn make_app(settings: Settings) -> Result<App, Error> {
-    let library = fp_library::Library::open_default()?;
-    Ok(App::new(settings, library))
+    match fp_library::Library::open_default() {
+        Ok(library) => Ok(App::new(settings, library)),
+        Err(e @ fp_library::Error::TooNew { .. }) => {
+            log::warn!("{e}");
+            Ok(App::outdated(settings)?)
+        }
+        Err(e) => Err(e.into()),
+    }
 }
 
 fn main() {
@@ -215,9 +230,28 @@ fn main() {
             std::process::exit(2);
         }
     };
+    let headless = args.preview.is_some()
+        || args.bench.is_some()
+        || args.seek_test.is_some()
+        || args.info.is_some();
+    // Before the log, which would take the open copy's log from it.
+    let running = if headless {
+        None
+    } else {
+        match running::start(&fp_core::dirs::data_dir()) {
+            running::Start::Run(r) => Some(r),
+            running::Start::AlreadyOpen => {
+                eprintln!("FramePlayerX is already open");
+                return;
+            }
+        }
+    };
     logger::init(args.verbose);
     fp_media::init_logging();
     log::info!("FramePlayerX {} starting", env!("CARGO_PKG_VERSION"));
+    if let Some(w) = running.as_ref().and_then(|r| r.warning.as_ref()) {
+        log::warn!("{w}");
+    }
     if args.bench.is_some() || args.seek_test.is_some() {
         allow_hevc_10bit_headless();
     }
@@ -250,7 +284,7 @@ fn main() {
     }
     let r = match &args.preview {
         Some(dir) => preview::run(&args, dir),
-        None => run_xr(&args),
+        None => run_xr(&args, running),
     };
     if let Err(e) = r {
         log::error!("{e}");
@@ -425,7 +459,7 @@ fn exit_watchdog(limit: Duration) {
 /// Set for the copy [`run_xr`] starts when it restarts.
 const RESTARTED: &str = "FRAMEPLAYERX_RESTARTED";
 
-fn run_xr(args: &Args) -> Result<(), Error> {
+fn run_xr(args: &Args, mut running: Option<running::Running>) -> Result<(), Error> {
     // After a restart SteamVR may still be closing the previous session:
     // keep trying for a while instead of quitting.
     let attempts = if std::env::var_os(RESTARTED).is_some() {
@@ -512,7 +546,7 @@ fn run_xr(args: &Args) -> Result<(), Error> {
     let mut gpu_ms = perf::GpuWindow::default();
     let mut last_frame_ms = None;
     let mut timing_since = Instant::now();
-    // The refresh rate, resolution and foveation in use.
+    // The display settings in use.
     let mut display: Option<fp_core::display::Display> = None;
     // Each frame's gaze angle from where the head faces, when eye tracking
     // gave one, and how many of those it tracked and were set aside.
@@ -532,6 +566,12 @@ fn run_xr(args: &Args) -> Result<(), Error> {
     let mut copied: std::collections::HashMap<u64, (fp_render::PanelId, u64)> =
         std::collections::HashMap::new();
     loop {
+        if let Some(r) = &mut running
+            && r.another_started()
+        {
+            log::info!("another copy was started and quit again");
+            app.another_copy_started();
+        }
         match session.poll()? {
             SessionEvent::Exit => break,
             SessionEvent::None => {
@@ -557,6 +597,7 @@ fn run_xr(args: &Args) -> Result<(), Error> {
             gaze_set_aside += gaze.is_none() as usize;
         }
         renderer.begin_frame()?;
+        session.release_quads(|frame| renderer.finished(frame))?;
         gpu_ms.push(renderer.gpu_times());
         let out = app.frame(
             &mut renderer,
@@ -574,6 +615,7 @@ fn run_xr(args: &Args) -> Result<(), Error> {
                     .map(|ns| 1e9 / ns as f32),
                 recentred,
                 unfocused: !session.is_focused(),
+                headset_off: session.taken_off(),
                 floor: session.floor(),
             },
         );
@@ -609,10 +651,11 @@ fn run_xr(args: &Args) -> Result<(), Error> {
                         }
                         // Only a changed picture is copied; the compositor
                         // keeps showing the last one.
-                        if copied.get(&key) != Some(&(panel, version))
-                            || !session.quad_layer_ready(key)
-                        {
-                            let image = session.quad_layer_image(key, px[0], px[1])?;
+                        let changed = copied.get(&key) != Some(&(panel, version))
+                            || !session.quad_layer_ready(key);
+                        if changed && !session.quad_layer_busy(key) {
+                            let image =
+                                session.quad_layer_image(key, px[0], px[1], renderer.frame())?;
                             renderer.copy_panel_to(panel, image)?;
                             copied.insert(key, (panel, version));
                         }
@@ -655,6 +698,10 @@ fn run_xr(args: &Args) -> Result<(), Error> {
         let ms = work.elapsed().as_secs_f32() * 1000.0;
         frame_ms.push(ms);
         last_frame_ms = Some(ms);
+        if session.quads_awaited(&submits) {
+            renderer.wait_finished()?;
+            session.release_quads(|frame| renderer.finished(frame))?;
+        }
         session.end_frame(frame, &submits)?;
         let want = app.settings.display;
         if display != Some(want) {
@@ -665,6 +712,7 @@ fn run_xr(args: &Args) -> Result<(), Error> {
                 log::warn!("eye pictures {} across: {e}", want.eye_resolution);
             }
             renderer.set_foveation(want.foveation);
+            renderer.set_anti_shimmer(want.anti_shimmer);
             display = Some(want);
         }
         if timing_since.elapsed() > Duration::from_secs(10) && !frame_ms.is_empty() {
@@ -746,6 +794,8 @@ fn run_xr(args: &Args) -> Result<(), Error> {
     }
     renderer.wait_idle();
     app.shutdown();
+    // All is saved: another copy may start.
+    drop(running);
     drop(renderer);
     drop(session);
     drop(gpu);

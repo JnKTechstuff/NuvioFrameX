@@ -2,9 +2,33 @@
 
 use super::*;
 use crate::folder_playback::{Incomplete, ScanOptions};
+use std::collections::HashMap;
 use std::sync::atomic::Ordering;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 pub(super) type FolderPlayAllResult = Result<(Vec<OpenRequest>, Incomplete), String>;
+
+/// Stars on their way to a feed's server. Several presses in a row are
+/// several jobs, any of which could get there last: they go one at a time,
+/// each with the stars the scene was given most recently.
+#[derive(Default)]
+pub(super) struct FeedRatings {
+    waiting: Mutex<HashMap<String, u8>>,
+    sending: Mutex<()>,
+}
+
+impl FeedRatings {
+    fn waiting(&self) -> MutexGuard<'_, HashMap<String, u8>> {
+        self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Hands `send` the scene's stars, unless an earlier call took them.
+    fn send<E>(&self, url: &str, send: impl FnOnce(u8) -> Result<(), E>) -> Result<(), E> {
+        let _one_at_a_time = self.sending.lock().unwrap_or_else(PoisonError::into_inner);
+        let rating = self.waiting().remove(url);
+        rating.map_or(Ok(()), send)
+    }
+}
 
 fn request_source(library: &Library, req: &OpenRequest) -> Option<String> {
     fp_sources::location_owner(&req.location)
@@ -124,6 +148,7 @@ impl App {
         b.location = location.clone();
         b.loading = true;
         b.error = None;
+        b.new_key = None;
         let lib = self.services.library.clone();
         self.jobs.spawn("list", move || {
             let result = src.list(location.as_deref()).map(|mut e| {
@@ -162,7 +187,17 @@ impl App {
                 }
                 e
             });
+            let mut new_key = None;
             let result = result.map_err(|e| {
+                if let fp_sources::Error::HostKeyChanged {
+                    key, fingerprint, ..
+                } = &e
+                {
+                    new_key = Some(ui::ServerKey {
+                        key: key.clone(),
+                        fingerprint: fingerprint.clone(),
+                    });
+                }
                 let removable = source == crate::services::REMOVABLE_SOURCE;
                 match e {
                     fp_sources::Error::NotInserted => tr!("source-not-inserted").to_string(),
@@ -176,18 +211,52 @@ impl App {
                 source,
                 location,
                 result,
+                new_key,
             }
         });
     }
 
+    /// Trusts `key` for SFTP source `source` in place of the one it had, and
+    /// lists the folder on screen again.
+    pub(super) fn trust_key(&mut self, source: String, key: String) {
+        if self.source_locked(&source) {
+            self.ask_pin(&source);
+            return;
+        }
+        let mut list = self.services.source_configs.clone();
+        let Some(fp_sources::SourceConfig::Sftp(c)) = list.iter_mut().find(|c| c.id() == source)
+        else {
+            return;
+        };
+        c.host_key = Some(key);
+        let name = c.name.clone();
+        log::info!("trusting another key for {source}");
+        let change = self.services.set_sources(list);
+        if let Some(e) = change.save_error {
+            self.ui.toast(tr!(
+                "source-changed-unsaved",
+                name = name.as_str(),
+                error = e
+            ));
+        }
+        let location = self
+            .ui
+            .folder_mut()
+            .filter(|b| b.source == source)
+            .and_then(|b| b.location.clone());
+        self.browse(source, location);
+    }
+
     /// Opens a source at its top in the browser its kind gets: the
     /// headset's videos and folders, a Jellyfin/Emby client, a feed's
-    /// scenes, or folders.
+    /// scenes, or folders. One with filters is as it was left (see
+    /// [`UiState::keep_source`]).
     pub(super) fn open_source(&mut self, source: String) {
         self.ui.close_details_on(Screen::Sources);
         self.ui.pin_form = None;
         self.ui.source_form = None;
         self.ui.screen = Screen::Sources;
+        self.ui.leave_source();
         if source == crate::services::LOCAL_HUB {
             self.ui.source = Some(SourceView {
                 source,
@@ -218,6 +287,7 @@ impl App {
         };
         let name = self.source_name(&source);
         self.feed_queue.clear();
+        let left = self.ui.left_source(&source).map(|sv| sv.page);
         let view = |page| SourceView {
             source: source.clone(),
             name: name.clone(),
@@ -225,22 +295,31 @@ impl App {
         };
         match kind {
             fp_sources::SourceKind::MediaBrowser | fp_sources::SourceKind::Plex => {
-                let seq = self.ui.next_seq();
-                let j = ui::catalog::CatalogView::new(seq);
+                let mut j = match left {
+                    Some(SourcePage::Catalog(j)) => j,
+                    _ => ui::catalog::CatalogView::new(self.ui.next_seq()),
+                };
+                let load = j.reload();
                 self.ui.source = Some(view(SourcePage::Catalog(j)));
-                self.apply(Action::Catalog {
-                    source,
-                    seq,
-                    load: ui::catalog::Load::Home,
-                });
+                if let Some((seq, load)) = load {
+                    self.apply(Action::Catalog { source, seq, load });
+                }
             }
             fp_sources::SourceKind::DeoVr | fp_sources::SourceKind::HereSphere => {
-                let f = ui::feeds::FeedView::new(kind);
+                let mut f = match left {
+                    Some(SourcePage::Feed(f)) => f,
+                    _ => ui::feeds::FeedView::new(kind),
+                };
+                f.loading = true;
                 self.ui.source = Some(view(SourcePage::Feed(f)));
                 self.apply(Action::FeedLoad { source });
             }
             fp_sources::SourceKind::Library => {
-                let l = ui::local::LibraryView::new(&source);
+                let mut l = match left {
+                    Some(SourcePage::Library(l)) => l,
+                    _ => ui::local::LibraryView::new(&source),
+                };
+                l.grid.results = None;
                 self.ui.source = Some(view(SourcePage::Library(l)));
                 // New files show up without a restart.
                 self.scan_libraries(|l| l.id == source, false, false);
@@ -305,9 +384,19 @@ impl App {
         }
     }
 
-    /// Brings a catalog page up to date after watching (marks, resume
-    /// points and "next up" changed on the server).
+    /// Brings a catalog page, and the server's rows on Home, up to date after
+    /// watching (marks, resume points and "next up" changed on the server).
     pub(super) fn refresh_source(&mut self) {
+        // After the server has heard that playback stopped.
+        const HEARD: Duration = Duration::from_millis(800);
+        if self.ui.screen == Screen::Home
+            && let Some(h) = &self.ui.home_server
+            && let Some(p) = h.view.pages.first()
+        {
+            let (source, seq) = (h.source.clone(), p.seq);
+            let load = ui::catalog::Load::Front { retry: false };
+            self.catalog_job(source, seq, load, HEARD);
+        }
         let Some(SourceView {
             source,
             page: SourcePage::Catalog(j),
@@ -318,8 +407,7 @@ impl App {
         };
         let source = source.clone();
         if let Some((seq, load)) = j.reload() {
-            // After the server has heard that playback stopped.
-            self.catalog_job(source, seq, load, Duration::from_millis(800));
+            self.catalog_job(source, seq, load, HEARD);
         }
     }
 
@@ -337,15 +425,17 @@ impl App {
         let request_seq = self.ui.next_seq();
         let Some(seq) = self
             .ui
-            .catalog_page(&source)
-            .and_then(|page| page.begin_request(seq, request_seq, &load))
+            .catalog_views(&source)
+            .find_map(|j| j.begin_request(seq, request_seq, &load))
         else {
             return;
         };
         self.jobs.spawn("catalog", move || {
             std::thread::sleep(delay);
             let result = match src.as_catalog() {
-                Some(mb) => ui::catalog::run(mb, &load).map_err(|e| ui::errors::source(&e)),
+                Some(mb) => {
+                    ui::catalog::run(mb, &load).map_err(|e| ui::catalog::failure(&load, &e))
+                }
                 None => Err(tr!("source-not-available").to_string()),
             };
             Job::Catalog {
@@ -588,7 +678,12 @@ impl App {
 
     /// A server grid's Play all: the videos among the first of `query`,
     /// fetched, then played through.
-    pub(super) fn catalog_play_all(&mut self, source: String, query: fp_sources::CatalogQuery) {
+    pub(super) fn catalog_play_all(
+        &mut self,
+        source: String,
+        query: fp_sources::CatalogQuery,
+        from: usize,
+    ) {
         let Some(src) = self.services.opener.source(&source) else {
             self.ui.toast(tr!("source-not-available"));
             return;
@@ -598,11 +693,14 @@ impl App {
                 Some(catalog) => catalog
                     .items(&query)
                     .map(|page| {
-                        page.items
+                        let reqs: Vec<_> = page
+                            .items
                             .iter()
                             .filter(|i| i.kind.playable())
                             .map(|i| ui::catalog::request(&source, i, false))
-                            .collect()
+                            .collect();
+                        let from = from.min(reqs.len().saturating_sub(1));
+                        (reqs, from)
                     })
                     .map_err(|e| ui::errors::source(&e)),
                 None => Err(tr!("source-not-available").to_string()),
@@ -808,6 +906,9 @@ impl App {
         self.settings.source_pins.remove(id);
         self.settings.clear_play_all_limit(id);
         self.settings.set_queue_all(id, true);
+        if self.settings.home_server.as_deref() == Some(id) {
+            self.settings.home_server = None;
+        }
         self.ui.unlocked_sources.remove(id);
         self.close_source_view(id);
         let _ = std::fs::remove_file(fp_sources::FeedLibrary::cache_path(id));
@@ -840,11 +941,14 @@ impl App {
         }
     }
 
-    /// Leaves source `id`'s browser if it is open.
+    /// Leaves source `id`'s browser if it is open, and drops its rows on Home
+    /// and what is kept of it.
     fn close_source_view(&mut self, id: &str) {
+        self.ui.home_server.take_if(|h| h.source == id);
         if self.ui.source.as_ref().is_some_and(|s| s.source == id) {
             self.ui.source = None;
         }
+        self.ui.left.remove(id);
     }
 
     // ---- PINs ----
@@ -964,12 +1068,43 @@ impl App {
         });
     }
 
+    /// Gives a scene's stars to its server, when that is one that takes them.
+    pub(super) fn rate_feed(&mut self, source: &str, url: String, rating: u8) {
+        let Some(src) = self
+            .services
+            .opener
+            .source(source)
+            .filter(|s| s.kind() == fp_sources::SourceKind::HereSphere)
+        else {
+            return;
+        };
+        let ratings = self.feed_ratings.clone();
+        ratings.waiting().insert(url.clone(), rating);
+        self.jobs.spawn("feed-rating", move || {
+            let Some(feed) = src.as_scene_feed() else {
+                return Job::Done;
+            };
+            let given = ratings.send(&url, |rating| {
+                if feed.scene(&url, false)?.write_rating {
+                    feed.set_rating(&url, rating)
+                } else {
+                    Ok(())
+                }
+            });
+            match given {
+                Ok(()) => Job::Done,
+                Err(e) => Job::Toast(tr!("server-refused", error = ui::errors::source(&e))),
+            }
+        });
+    }
+
     /// Lists a feed's scenes: the last listing at once, then the server's,
     /// then (HereSphere) its scan.
     pub(super) fn load_feed(&mut self, source: String) {
         let Some(src) = self.services.opener.source(&source) else {
             return;
         };
+        self.thumbs.clips.forget();
         let tx = self.jobs.sender();
         self.jobs.spawn("feed", move || {
             let path = fp_sources::FeedLibrary::cache_path(&source);
@@ -1129,6 +1264,25 @@ mod tests {
         assert_eq!(found_around(true, &added, &found, "b"), None);
         // Deleted while the walk ran.
         assert_eq!(found_around(true, &alone, &found[..1], "b"), None);
+    }
+
+    #[test]
+    fn a_server_gets_the_last_stars_given_and_only_once() {
+        let ratings = FeedRatings::default();
+        let mut sent = Vec::new();
+        for n in [1, 2, 3] {
+            ratings.waiting().insert("a".into(), n);
+        }
+        ratings.waiting().insert("b".into(), 5);
+        // One job for each press.
+        for url in ["a", "a", "b", "a"] {
+            let send = |n| {
+                sent.push((url, n));
+                Ok::<_, ()>(())
+            };
+            ratings.send(url, send).unwrap();
+        }
+        assert_eq!(sent, [("a", 3), ("b", 5)]);
     }
 
     #[test]

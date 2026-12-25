@@ -5,8 +5,9 @@ use super::*;
 use crate::skips::Offer;
 use crate::styled_subtitles::StyledSubtitles;
 use fp_media::ass::Drawn;
-use fp_render::CinemaParams;
+use fp_media::audio::surround;
 use fp_render::SubtitleOverlay;
+use fp_render::{CinemaParams, CinemaRoom};
 
 /// The cinema round a flat video: whether it showed last frame, and its
 /// house lights.
@@ -406,7 +407,13 @@ impl App {
 
     pub fn frame(&mut self, renderer: &mut Renderer, mut input: FrameInput) -> FrameOutput {
         self.update();
+        self.watch_headset(input.headset_off);
         self.screen_shape = renderer.screen_shape();
+        if self.already_open && !input.unfocused {
+            self.already_open = false;
+            self.ui.long_toast(tr!("toast-already-open"));
+            self.panels[MAIN].request_repaint();
+        }
         if input.recentred {
             self.recenter();
             self.mouse.reseed_on_recenter();
@@ -478,12 +485,6 @@ impl App {
         let mut buzz = Vec::new();
         let head_hit = self.route_input(&input, anchor, head, mouse_frame, &km_events, &mut buzz);
         self.panels[KEYBOARD].visible = self.keyboard_target().is_some();
-        // Faint until the dot is on it.
-        self.panels[WAKE].opacity = if head_hit.is_some_and(|(i, _)| i == WAKE) {
-            1.0
-        } else {
-            0.4
-        };
         // Where the compositor draws the rays, it draws the hands' dot too.
         let dot_apart = input.layers && self.pointer.rays_shown && self.pointer.hands_point();
         for p in pointable(&mut self.panels, &mut self.perf, &mut self.scroll_strips) {
@@ -508,6 +509,33 @@ impl App {
         }
     }
 
+    /// Pauses the video as the headset comes off, once: played again from
+    /// the phone, it plays.
+    fn watch_headset(&mut self, off: bool) {
+        let came_off = off && !self.headset_off;
+        self.headset_off = off;
+        if came_off
+            && self.playback.as_ref().is_some_and(|p| {
+                matches!(
+                    p.player.state(),
+                    PlayerState::Playing | PlayerState::Buffering
+                )
+            })
+        {
+            self.pause_unwatched();
+        }
+    }
+
+    /// Pauses the open video while the headset is off, with the controls up
+    /// for when it is back on.
+    pub(super) fn pause_unwatched(&mut self) {
+        if let Some(p) = &self.playback {
+            log::info!("the headset is off: paused");
+            p.player.pause();
+            self.ui_visible = true;
+        }
+    }
+
     /// Background work, remote commands and saving the open video's state.
     fn update(&mut self) {
         self.poll_jobs();
@@ -520,13 +548,15 @@ impl App {
                 self.panels[CLOCK].request_repaint();
             }
         }
+        if let Some(p) = &mut self.playback {
+            p.repeat_part();
+        }
         // Up next plays on with Autoplay; Loop video keeps to the one
         // playing.
-        if self
-            .playback
-            .as_ref()
-            .is_some_and(|p| p.player.state() == PlayerState::Ended)
+        if let Some(p) = &mut self.playback
+            && p.player.state() == PlayerState::Ended
         {
+            p.skips.ended();
             if self.settings.loop_video {
                 self.play_again();
             } else if let Some(i) = self
@@ -544,23 +574,24 @@ impl App {
         self.check_mounts();
         self.remote_events();
         let was_skipping = self.ui.skipping_damaged;
-        let mut jumped = false;
+        let mut bar_changed = false;
         if let Some(p) = &mut self.playback {
             p.save_progress(&self.services.library, false);
             p.sync_watch();
             p.save_key(&self.services.library, false);
-            p.watch_decoding(self.settings.hardware_decoding);
+            let noticed = p.watch_decoding(self.settings.hardware_decoding);
             let (skipping, finished) = p.poll_damage_skip();
             self.ui.skipping_damaged = skipping;
-            jumped = finished;
+            bar_changed = finished || noticed;
         } else {
             self.ui.skipping_damaged = false;
         }
+        self.free_decoder_unasked();
         if self.ui.skipping_damaged != was_skipping {
             self.panels[TOAST].request_repaint();
         }
-        // The control bar's pill counts what was skipped.
-        if jumped {
+        // The control bar's pill shows decoder notices and skipped stretches.
+        if bar_changed {
             self.panels[BAR].request_repaint();
         }
         self.publish_status();
@@ -570,6 +601,12 @@ impl App {
     /// What the server's intro, recap and credits markers offer at this
     /// moment; the series' next episode plays once its countdown runs out.
     fn update_skip(&mut self) {
+        let automatic = self.settings.skip_intros;
+        if let Some(p) = &mut self.playback
+            && p.skip_intro(automatic)
+        {
+            self.ui.toast(tr!("toast-intro-skipped"));
+        }
         let next = self.up_next_after_credits();
         let autoplay = self.settings.autoplay;
         let offer = self
@@ -887,14 +924,12 @@ impl App {
         // Pushed back or pulled in, it stays as far below where you look.
         let bar_drop = (bar_up - 0.32) * bar_k;
         self.panels[BAR].pose = place(bar_anchor, 0.0, BAR_DISTANCE * bar_k, bar_drop, 22.0);
-        // Above the picture, clear of what you watch: a default screen's top
-        // edge is about 23° up. It goes up with a raised screen, which would
-        // otherwise cover it.
+        // It goes down with a lowered screen, which would otherwise cover it.
         self.panels[WAKE].pose = place_around(
             self.player_turned(anchor, [0.0; 2], true),
             0.0,
-            30.0,
-            1.05,
+            -WAKE_DOWN_DEG,
+            WAKE_DISTANCE,
             0.0,
         );
         // Each scroll strip's left edge meets its panel's body, which stops
@@ -1151,8 +1186,11 @@ impl App {
         let mut actions = Vec::new();
         let mut hover = None;
         let picture_shown = self.seek_preview_shown();
-        if self.thumbs.poll(&self.panels[MAIN].ctx) {
-            self.panels[MAIN].request_repaint();
+        let library = &mut self.panels[MAIN];
+        let pictures = self.thumbs.poll(&library.ctx);
+        let clip = self.thumbs.clips.poll(&library.ctx, library.visible);
+        if pictures || clip {
+            library.request_repaint();
         }
         if self.skip_thumbs.poll(&self.panels[SKIP].ctx) {
             self.panels[SKIP].request_repaint();
@@ -1220,6 +1258,11 @@ impl App {
         }
         if painted[SKIP] {
             self.panels[SKIP].solid = skip_card;
+        }
+        for panel in &mut self.panels {
+            if let Some(text) = panel.copied.take() {
+                self.clipboard.copy(text);
+            }
         }
         // A strip's keys follow its panel's lists, so it paints after it.
         for (strip, &owner) in self.scroll_strips.iter_mut().zip(&SCROLLED) {
@@ -1359,6 +1402,7 @@ impl App {
                 a.lights = self.background_lights;
             }
             video.format = p.format;
+            video.lens_spacing = p.lens_spacing;
             let height = if p.format.projection == Projection::Flat {
                 s.screen_height + self.floor_lift(anchor, &s)
             } else {
@@ -1373,12 +1417,19 @@ impl App {
             if let Some(room) = p.room_to_load(&self.settings, input.passthrough_available) {
                 renderer.load_cinema(room);
             }
+            // The cinema the sound is heard in, its room-to-world pose and its
+            // screen's size.
+            let mut sound_room = None;
             if let Some(v) = p.player.info().video_stream() {
                 video.rotation = v.rotation;
                 video.pixel_aspect = v.pixel_aspect as f32;
                 if let Some(room) = p.cinema_room(&self.settings, input.passthrough_available) {
                     showing = true;
-                    let seat = room.seat(p.cinema_row(&self.settings));
+                    let seat = if room.distances().is_some() {
+                        room.seat_away(p.seat_distance(&self.settings))
+                    } else {
+                        room.seat(p.cinema_row(&self.settings))
+                    };
                     let pose = room.pose(player, seat);
                     let house = self.settings.house_lights;
                     let lights = self.cinema.lights_at(
@@ -1388,26 +1439,35 @@ impl App {
                         house.dim_secs,
                     );
                     let curvature = room.curvature(p.cinema_curvature(&self.settings));
+                    let size = p.screen_size(&self.settings);
+                    sound_room = Some((room, pose, size));
                     video.cinema = Some(CinemaParams {
                         room,
                         pose,
+                        seat,
                         lights,
                         lights_down: house.playing,
                         curvature,
+                        size,
                     });
-                    video.screen_pose = pose * Mat4::from_translation(room.screen_centre());
+                    video.screen_pose = pose * Mat4::from_translation(room.screen_centre(size));
                     // Below the screen's middle as below a flat screen's, and
                     // never behind the screen.
-                    let to = room.screen_centre() - seat;
+                    let to = room.screen_centre(size) - seat;
                     let flat = Vec2::new(to.x, to.z).length();
                     subtitles = player * Mat4::from_rotation_x(to.y.atan2(flat));
                     s.subtitle_distance = s.subtitle_distance.min(flat);
                 }
             }
             video.settings = s;
-            if let Some((_, rot)) = input.head {
+            let sound = self.settings.sound.of(&s);
+            p.player.set_sound(sound.into());
+            if let Some((at, rot)) = input.head {
                 let rel = anchor_rot.inverse() * rot;
                 p.player.set_head_orientation(rel.to_array());
+                let on_walls = sound.cinema_speakers;
+                p.player
+                    .set_listener(listener(sound_room, on_walls, player, at, rot));
             }
             self.subtitles(renderer, input.time, subtitles, &s);
         } else {
@@ -1568,7 +1628,7 @@ impl App {
         let pixel_aspect = video.map_or(1.0, |v| v.pixel_aspect as f32);
         let stereo = video
             .filter(|_| pictures)
-            .and_then(|v| crate::subtitles::StereoSubs::of(v, &p.format, s.swap_eyes));
+            .and_then(|v| crate::subtitles::StereoSubs::of(v, &p.format, s));
         self.subs_split = stereo.is_some();
         let colour = s
             .subtitle_colour
@@ -1717,6 +1777,7 @@ fn eye_picture(
         layout: stereo,
         canvas: size,
         swap_eyes: false,
+        in_2d: false,
     };
     let ((w, h), (sx, sy)) = eyes.half();
     let wide = (f64::from(w) * f64::from(sx) * pixel_aspect.max(0.01)).round() as u32;
@@ -2023,9 +2084,88 @@ fn perf_video(
     })
 }
 
+/// Where the head at `at`, turned `rot`, is among surround sound's
+/// speakers: in a cinema's seats, given with its pose and its screen's size,
+/// when they stand `on_walls`, or else, as in a cinema without walls, with
+/// the speakers around it and the front ones towards the picture, `picture`
+/// being its anchor (turned as the picture is).
+fn listener(
+    cinema: Option<(CinemaRoom, Mat4, u8)>,
+    on_walls: bool,
+    picture: Mat4,
+    at: Vec3,
+    rot: Quat,
+) -> surround::Listener {
+    let turned = |to: Mat4| (to.to_scale_rotation_translation().1.inverse() * rot).to_array();
+    if let Some((room, pose, size)) = cinema
+        && let Some(walls) = room.walls().filter(|_| on_walls)
+    {
+        return surround::Listener {
+            position: pose.inverse().transform_point3(at).to_array(),
+            rotation: turned(pose),
+            stage: surround::Stage::Cinema(surround::Cinema {
+                screen_centre: room.screen_centre(size).to_array(),
+                screen_width: room.screen_width(size),
+                side_wall_x: walls.side_x,
+                back_wall_z: walls.back_z,
+                ceiling_y: walls.ceiling_y,
+                front_seat: room.seat(1).to_array(),
+                back_seat: room.seat(room.rows()).to_array(),
+            }),
+        };
+    }
+    surround::Listener {
+        position: [0.0; 3],
+        rotation: turned(cinema.map_or(picture, |(_, pose, _)| pose)),
+        stage: surround::Stage::Around,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sound_hears_from_the_seat_in_the_cinema() {
+        let room = CinemaRoom::Classic;
+        if !room.is_available() {
+            return;
+        }
+        let seat = room.seat(3);
+        let viewer = Mat4::from_translation(Vec3::new(1.0, 1.6, 2.0));
+        let pose = room.pose(viewer, seat);
+        // The head where the viewer is, looking at the screen: in the
+        // room, at the seat's eyes and turned to face -Z.
+        let towards = (pose.transform_point3(room.screen_centre(1)) - Vec3::new(1.0, 1.6, 2.0))
+            .with_y(0.0)
+            .normalize();
+        let rot = Quat::from_rotation_arc(Vec3::NEG_Z, towards);
+        let hears = |on_walls| {
+            let at = Vec3::new(1.0, 1.6, 2.0);
+            listener(Some((room, pose, 1)), on_walls, viewer, at, rot)
+        };
+        let l = hears(true);
+        assert!(Vec3::from_array(l.position).distance(seat) < 1e-3, "{l:?}");
+        let ahead = Quat::from_array(l.rotation) * Vec3::NEG_Z;
+        let to_screen = (room.screen_centre(1) - seat).with_y(0.0).normalize();
+        assert!(ahead.dot(to_screen) > 0.999, "{ahead} {to_screen}");
+        // Off the walls, every seat hears the same, still towards the screen.
+        let same = hears(false);
+        assert_eq!(
+            (same.stage, same.position),
+            (surround::Stage::Around, [0.0; 3])
+        );
+        assert_eq!(same.rotation, l.rotation);
+    }
+
+    #[test]
+    fn the_sound_turns_with_the_picture_outside_the_cinema() {
+        // A picture turned 40° left, the head turned 40° left: facing it.
+        let turn = Quat::from_rotation_y(40f32.to_radians());
+        let l = listener(None, true, Mat4::from_quat(turn), Vec3::ZERO, turn);
+        let ahead = Quat::from_array(l.rotation) * Vec3::NEG_Z;
+        assert!(ahead.dot(Vec3::NEG_Z) > 0.999, "{ahead}");
+    }
 
     #[test]
     fn layers_go_furthest_first() {
@@ -2054,6 +2194,22 @@ mod tests {
             back_to_front(&[0, 9], vec![(0, 1.47), (9, 1.5), (5, 1.0)]),
             [0, 9, 5]
         );
+    }
+
+    #[test]
+    fn the_dot_shows_wherever_show_controls_does() {
+        let mut wake = growing_panel(WAKE_PX, WAKE_PX[0] as f32 * BAR_M_PER_PX, 1.25);
+        wake.set_scale(*UI_SCALES.start());
+        wake.pose = Mat4::from_translation(Vec3::new(0.0, 0.0, -WAKE_DISTANCE));
+        wake.visible = true;
+        for way in 0..16 {
+            let way = Quat::from_rotation_z(way as f32 * std::f32::consts::TAU / 16.0);
+            let tilt = Quat::from_rotation_x((WAKE_REVEAL_DEG - 0.1).to_radians());
+            let head = (Vec3::ZERO, way * tilt);
+            assert!(looks_near(head, &wake, WAKE_REVEAL_DEG));
+            let hit = Pointer::default().route_head(&mut [&mut wake], head, true);
+            assert!(hit.is_some(), "{way:?}");
+        }
     }
 
     #[test]

@@ -61,8 +61,8 @@ mod xml;
 pub use cache::{CacheOptions, CacheStats};
 pub use catalog::{
     Catalog, CatalogCapabilities, CatalogFacets, CatalogFilter, CatalogHome, CatalogItem,
-    CatalogKind, CatalogPage, CatalogQuery, CatalogSort, CatalogVersion, CatalogVideoType,
-    CatalogWidth,
+    CatalogKind, CatalogLanguage, CatalogPage, CatalogQuery, CatalogSort, CatalogVersion,
+    CatalogVideoType, CatalogWidth, ExtraKind,
 };
 pub use config::{
     CardRef, Credentials, DlnaConfig, FeedConfig, HttpConfig, LibraryConfig, LocalConfig,
@@ -71,7 +71,9 @@ pub use config::{
 };
 pub use dlna::{DlnaDevice, DlnaSource, SsdpResponse, discover};
 pub use error::{Error, Result};
-pub use feed::{FeedLibrary, FeedScene, FeedSource, MediaSource, SceneFeed, SceneInfo};
+pub use feed::{
+    FeedLibrary, FeedScene, FeedSource, MediaSource, PreviewClip, SceneFeed, SceneInfo,
+};
 pub use http::{HttpClient, HttpFile, HttpOptions};
 pub use httpdir::HttpDirSource;
 pub use local::LocalSource;

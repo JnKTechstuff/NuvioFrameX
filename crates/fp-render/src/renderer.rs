@@ -60,7 +60,8 @@ struct Planned {
     vp: [Mat4; 2],
     p: SceneParams,
     frame_desc: Option<params::FrameDesc>,
-    glow_eyes: Option<(vk::Pipeline, vk::Pipeline)>,
+    /// The glow's eye passes, planar and for 10-bit frames read in place.
+    glow_eyes: Option<[vk::Pipeline; 2]>,
     measure: Option<f32>,
     measure_glow: bool,
     want_focus: bool,
@@ -206,6 +207,7 @@ struct Shows {
     subtitles: u64,
     cinema: Option<CinemaParams>,
     foveation: Foveation,
+    anti_shimmer: bool,
     extent: (u32, u32),
     quads: Vec<QuadShows>,
 }
@@ -220,6 +222,7 @@ impl Shows {
             || self.subtitles != now.subtitles
             || self.cinema != now.cinema
             || self.foveation != now.foveation
+            || self.anti_shimmer != now.anti_shimmer
             || self.extent != now.extent;
         if changed {
             return Some(Redraw::Changed);
@@ -415,6 +418,8 @@ struct Panel {
 struct Slot {
     cmd: vk::CommandBuffer,
     fence: vk::Fence,
+    /// The frame `fence` was last submitted with.
+    frame: u64,
     uniform: Buffer,
     scene_set: vk::DescriptorSet,
     scene_set_dirty: bool,
@@ -455,6 +460,9 @@ pub struct Renderer {
     scene_layout: vk::DescriptorSetLayout,
     scene_pl: vk::PipelineLayout,
     scene_pipe: vk::Pipeline,
+    /// The eye passes for a flat picture with anti-shimmer
+    /// (`fs_main_anti_shimmer`).
+    anti_shimmer_pipe: vk::Pipeline,
     /// The eye passes with comfort focus (`fs_main_comfort`).
     comfort_pipe: vk::Pipeline,
     /// Comfort focus's samples (`fs_focus`), with the eye passes' bindings.
@@ -474,6 +482,8 @@ pub struct Renderer {
     dummy: Image,
     panels: Vec<Option<Panel>>,
     slots: Vec<Slot>,
+    /// Frames submitted so far.
+    submitted: u64,
     /// Two video image sets shared by the slots (see `set_video`), which
     /// is newest, and how often each was recreated.
     videos: [Option<VideoPlanes>; 2],
@@ -495,6 +505,7 @@ pub struct Renderer {
     /// Each eye's shading rates, where the GPU takes them.
     rates: Option<RateMaps>,
     foveation: Foveation,
+    anti_shimmer: bool,
     /// Where the eyes look, in the play space ([`Renderer::set_gaze`]).
     gaze: Option<Vec3>,
     /// Turns the Dolby Vision pictures the CPU uploads into BT.2020 PQ;
@@ -504,6 +515,12 @@ pub struct Renderer {
     /// default peak.
     peak: Option<PeakPass>,
     hdr_peak: PeakDetector,
+    /// The frame last measured for it in the decoder's buffer
+    /// ([`fp_media::VideoFrame::id`]).
+    peak_measured: Option<u64>,
+    /// The size and layout of the last frame, by which another video is told
+    /// ([`Renderer::note_scene`]).
+    scene_of: Option<(u32, u32, fp_media::PixelLayout)>,
     /// Measures stereo disparity at the gaze point for comfort focus.
     focus: Option<FocusPass>,
     focus_aim: AimFilter,
@@ -533,7 +550,7 @@ pub struct Renderer {
     /// The decoder buffer set of the last shared frame, whose imports stay
     /// while frames come copied now and then.
     shared_set: Option<u64>,
-    /// What the frame shown last is, when it is an NV12 one read in the
+    /// What the frame shown last is, when the eye passes read it in the
     /// decoder's buffer: such frames have no image set to ask.
     shared_desc: Option<params::FrameDesc>,
     current: usize,
@@ -611,38 +628,27 @@ impl Renderer {
                 ],
             )?;
             let scene_pl = pipeline::layout(&gpu, &[scene_layout], 4)?;
-            let scene_pipe = pipeline::create(
-                &gpu,
-                &PipelineDesc {
-                    spv: crate::SCENE_SPV,
-                    fragment: c"fs_main",
-                    layout: scene_pl,
-                    color_format,
-                    depth: Depth::None,
-                    vertex_stride: 0,
-                    instance_stride: 0,
-                    attributes: &[],
-                    blend: false,
-                    descriptor_buffer: false,
-                    shading_rate: video_rate,
-                },
-            )?;
-            let comfort_pipe = pipeline::create(
-                &gpu,
-                &PipelineDesc {
-                    spv: crate::SCENE_SPV,
-                    fragment: c"fs_main_comfort",
-                    layout: scene_pl,
-                    color_format,
-                    depth: Depth::None,
-                    vertex_stride: 0,
-                    instance_stride: 0,
-                    attributes: &[],
-                    blend: false,
-                    descriptor_buffer: false,
-                    shading_rate: video_rate,
-                },
-            )?;
+            let eye_pipe = |fragment| {
+                pipeline::create(
+                    &gpu,
+                    &PipelineDesc {
+                        spv: crate::SCENE_SPV,
+                        fragment,
+                        layout: scene_pl,
+                        color_format,
+                        depth: Depth::None,
+                        vertex_stride: 0,
+                        instance_stride: 0,
+                        attributes: &[],
+                        blend: false,
+                        descriptor_buffer: false,
+                        shading_rate: video_rate,
+                    },
+                )
+            };
+            let scene_pipe = eye_pipe(c"fs_main")?;
+            let anti_shimmer_pipe = eye_pipe(c"fs_main_anti_shimmer")?;
+            let comfort_pipe = eye_pipe(c"fs_main_comfort")?;
             let focus_pipe = pipeline::create(
                 &gpu,
                 &PipelineDesc {
@@ -715,6 +721,7 @@ impl Renderer {
                 scene_layout,
                 scene_pl,
                 scene_pipe,
+                anti_shimmer_pipe,
                 comfort_pipe,
                 focus_pipe,
                 tex_layout,
@@ -741,6 +748,7 @@ impl Renderer {
                 )?,
                 panels: Vec::new(),
                 slots: Vec::new(),
+                submitted: 0,
                 videos: [None, None],
                 video_cur: 0,
                 video_gen: [0, 0],
@@ -753,12 +761,15 @@ impl Renderer {
                 eye_frames: EyeFrames::default(),
                 rates: RateMaps::new(&gpu, SLOTS),
                 foveation: Foveation::Off,
+                anti_shimmer: false,
                 gaze: None,
                 dovi: crate::dovi::DoviPlanes::new(&gpu, 2),
                 peak: PeakPass::new(&gpu, SLOTS)
                     .inspect_err(|e| log::warn!("HDR scenes aren't measured: {e}"))
                     .ok(),
                 hdr_peak: PeakDetector::default(),
+                peak_measured: None,
+                scene_of: None,
                 focus: FocusPass::new(&gpu, SLOTS)
                     .inspect_err(|e| log::warn!("comfort focus isn't measured: {e}"))
                     .ok(),
@@ -833,6 +844,12 @@ impl Renderer {
                 r.q10c.is_some(),
                 video_rate,
             );
+            if r.tp10_eyes.is_some()
+                && let Some(peak) = r.peak.as_mut()
+                && let Err(e) = peak.measure_in_place(&r.gpu)
+            {
+                log::warn!("10-bit HDR read in place is converted, to be measured: {e}");
+            }
             if !foveatable {
                 log::info!("eye passes can't be foveated: no fragment shading rate attachments");
             }
@@ -935,25 +952,44 @@ impl Renderer {
                 &[self.tex_layout, self.tex_layout],
                 crate::cinema::PUSH_BYTES,
             )?;
-            room.pipeline =
-                crate::cinema::pipeline(&self.gpu, room.layout, self.color_format, video_rate)?;
-            room.scene_pipe = pipeline::create(
-                &self.gpu,
-                &PipelineDesc {
-                    spv: crate::SCENE_SPV,
-                    fragment: c"fs_main",
-                    layout: self.scene_pl,
-                    color_format: self.color_format,
-                    // Behind the seats in front, at `screen_depth`.
-                    depth: Depth::Tested,
-                    vertex_stride: 0,
-                    instance_stride: 0,
-                    attributes: &[],
-                    blend: true,
-                    descriptor_buffer: false,
-                    shading_rate: video_rate,
-                },
-            )?;
+            let layout = room.layout;
+            let mesh = |fragment, depth| {
+                let format = self.color_format;
+                crate::cinema::pipeline(&self.gpu, fragment, layout, format, depth, video_rate)
+            };
+            room.pipeline = mesh(c"fs_main", Depth::Tested)?;
+            // A picture and its backing can be at the same depth: the nearer
+            // shows.
+            let whole = if data.one_seat {
+                Depth::TestedFirst
+            } else {
+                Depth::Tested
+            };
+            room.whole_pipe = mesh(c"fs_main", whole)?;
+            room.sky_pipe = mesh(c"fs_sky", Depth::Tested)?;
+            for (pipe, fragment) in room
+                .scene_pipes
+                .iter_mut()
+                .zip([c"fs_main", c"fs_main_anti_shimmer"])
+            {
+                *pipe = pipeline::create(
+                    &self.gpu,
+                    &PipelineDesc {
+                        spv: crate::SCENE_SPV,
+                        fragment,
+                        layout: self.scene_pl,
+                        color_format: self.color_format,
+                        // Behind the seats in front, at `screen_depth`.
+                        depth: Depth::Tested,
+                        vertex_stride: 0,
+                        instance_stride: 0,
+                        attributes: &[],
+                        blend: true,
+                        descriptor_buffer: false,
+                        shading_rate: video_rate,
+                    },
+                )?;
+            }
             room.quad_pipe = quad_pipeline(
                 &self.gpu,
                 self.quad_pl,
@@ -1005,6 +1041,7 @@ impl Renderer {
             Ok(Slot {
                 cmd,
                 fence,
+                frame: 0,
                 uniform,
                 scene_set,
                 scene_set_dirty: true,
@@ -1326,6 +1363,7 @@ impl Renderer {
             self.forget_scene();
             return Ok(());
         };
+        self.note_scene(f);
         if let Some(p) = f.shared().copied() {
             let r = self.set_shared_video(f, &p);
             if let Err(e) = &r {
@@ -1369,15 +1407,6 @@ impl Renderer {
                 Ok(recreated) => {
                     if recreated {
                         self.video_gen[target] += 1;
-                        // Another size or layout: most likely another video.
-                        self.hdr_peak.reset();
-                        if let Some(p) = self.peak.as_mut() {
-                            p.discard();
-                        }
-                        self.comfort_focus.reset();
-                        if let Some(f) = self.focus.as_mut() {
-                            f.discard();
-                        }
                     }
                     self.video_cur = target;
                     if let (Some(p), Some(v)) = (self.peak.as_mut(), self.videos[target].as_ref()) {
@@ -1409,8 +1438,9 @@ impl Renderer {
         slot.has_video = true;
     }
 
-    /// Shows a frame in the decoder's buffer `p`: NV12 sampled there by
-    /// the eye passes, Q10C converted from there into an image set.
+    /// Shows a frame in the decoder's buffer `p`: NV12 and Q10C sampled
+    /// there by the eye passes, or Q10C converted from there into an image
+    /// set where they can't.
     fn set_shared_video(&mut self, f: &Arc<VideoFrame>, p: &fp_media::SharedPicture) -> Result<()> {
         let slot = &mut self.slots[self.current];
         self.imports.sweep(Some(p.set), &mut slot.garbage_imports);
@@ -1438,12 +1468,13 @@ impl Renderer {
                 self.shared_desc = Some(desc);
                 Ok(())
             }
-            // HDR scenes are measured in converted planes, so HDR converts,
-            // as Dolby Vision does to turn into HDR.
+            // Dolby Vision converts to turn into HDR, and HDR does where its
+            // scenes can only be measured in converted planes.
             fp_media::PixelLayout::Q10c
                 if self.tp10_eyes.is_some()
-                    && f.color.transfer == fp_media::info::Transfer::Sdr
-                    && f.dovi.is_none() =>
+                    && f.dovi.is_none()
+                    && (f.color.transfer == fp_media::info::Transfer::Sdr
+                        || self.peak.as_ref().is_none_or(PeakPass::measures_in_place)) =>
             {
                 self.sample_shared_q10c(f, p)
             }
@@ -1480,7 +1511,8 @@ impl Renderer {
         };
         let slot = &mut self.slots[self.current];
         let gpu = &self.gpu;
-        self.imports
+        let picture = self
+            .imports
             .tp10(gpu, slot.cmd, p, || conv.sample(gpu, geometry, p.fd))?;
         let desc = params::FrameDesc {
             width: f.width,
@@ -1488,6 +1520,13 @@ impl Renderer {
             layout: f.layout,
             color: f.color,
         };
+        // The frame is bound again each time it is shown, and measured once.
+        if self.peak_measured != Some(f.id)
+            && let Some(peak) = self.peak.as_mut()
+        {
+            peak.record_in_place(gpu, slot.cmd, self.current, &desc, picture);
+            self.peak_measured = Some(f.id);
+        }
         slot.tp10_bound = Some((p.buffer, desc));
         slot.shared_bound = None;
         slot.video_bound = None;
@@ -1523,15 +1562,6 @@ impl Renderer {
             self.video_gen[target] += 1;
             self.imports
                 .sweep_target((target, self.video_gen[target]), &mut slot.garbage_imports);
-            // Another size: most likely another video.
-            self.hdr_peak.reset();
-            if let Some(peak) = self.peak.as_mut() {
-                peak.discard();
-            }
-            self.comfort_focus.reset();
-            if let Some(f) = self.focus.as_mut() {
-                f.discard();
-            }
         }
         let Some(set) = self.videos[target].as_mut() else {
             return Ok(());
@@ -1597,17 +1627,36 @@ impl Renderer {
             .then(|| (desc.color.transfer, self.hdr_peak.peak_nits()))
     }
 
-    /// Starts the HDR peak afresh, ignoring measurements still on their way.
+    /// Forgets what was measured of the last video, ignoring measurements
+    /// still on their way.
     fn forget_scene(&mut self) {
-        self.hdr_peak.reset();
         self.glow.reset();
         self.crop.reset();
+        self.scene_of = None;
+        self.forget_measured();
+    }
+
+    fn forget_measured(&mut self) {
+        self.hdr_peak.reset();
+        self.peak_measured = None;
         if let Some(p) = self.peak.as_mut() {
             p.discard();
         }
         self.comfort_focus.reset();
         if let Some(f) = self.focus.as_mut() {
             f.discard();
+        }
+    }
+
+    /// Starts the HDR peak and comfort focus afresh with a frame of another
+    /// size or layout: most likely another video. How a frame is read says
+    /// nothing of that, as the decoder lends most of a video's buffers and
+    /// copies a picture out whenever it runs short.
+    fn note_scene(&mut self, f: &VideoFrame) {
+        let of = Some((f.width, f.height, f.layout));
+        if self.scene_of != of {
+            self.forget_measured();
+            self.scene_of = of;
         }
     }
 
@@ -2090,6 +2139,15 @@ impl Renderer {
         }
     }
 
+    /// Averages the video's pixels under each of a flat screen's in the next
+    /// [`Renderer::draw`]s, so fine detail holds still as the head moves.
+    pub fn set_anti_shimmer(&mut self, on: bool) {
+        if on != self.anti_shimmer {
+            log::info!("anti-shimmer: {on}");
+            self.anti_shimmer = on;
+        }
+    }
+
     /// The direction the eyes look, in the play space, for the next
     /// [`Renderer::draw`]s: foveated eye passes are sharp around it. `None`
     /// (no eye tracking) looks straight ahead through each lens.
@@ -2163,7 +2221,13 @@ impl Renderer {
             let to_room = cinema.pose.inverse();
             let eye = |e: &EyeView| (to_room * e.view.inverse()).w_axis.truncate();
             let between = (eye(&eyes[0]) + eye(&eyes[1])) * 0.5;
-            room.place(self.current, vp.map(|m| m * cinema.pose), between);
+            room.place(
+                self.current,
+                vp.map(|m| m * cinema.pose),
+                between,
+                cinema.seat - cinema.room.seat(1),
+                cinema.size,
+            );
         }
         let slot_idx = self.current;
         let s = &self.slots[slot_idx];
@@ -2205,11 +2269,11 @@ impl Renderer {
             p.fovea = gaze.extend(1.0);
             p.fovea_zones = Vec4::new(inner.to_radians(), outer.to_radians(), 0.0, 0.0);
         }
-        if video.cinema.is_some() {
+        if let Some(cinema) = video.cinema {
             let depth = eyes.map(|e| {
                 crate::cinema::screen_depth(
                     e.view * video.screen_pose,
-                    e.proj,
+                    crate::math::from_near(e.proj, cinema.room.near()),
                     p.screen.xy(),
                     p.screen.z,
                 )
@@ -2245,8 +2309,10 @@ impl Renderer {
             self.glow.reset();
             (false, false)
         };
-        let glow_eyes = glow.then(|| (self.glow.eye_pipeline(false), self.glow.eye_pipeline(true)));
+        let glow_eyes =
+            glow.then(|| [false, true].map(|tp10| self.glow.eye_pipeline(tp10, self.anti_shimmer)));
         let want_focus = video.settings.comfort_focus
+            && !video.settings.in_2d
             && video.format.can_comfort_focus()
             && self.slots[slot_idx].has_video;
         // Where comfort focus measures this frame, if it does.
@@ -2272,7 +2338,8 @@ impl Renderer {
             let at = to_world.map(|m| m.w_axis.truncate());
             let mid = (at[0] + at[1]) * 0.5;
             let offsets = at.map(|e| room(e - mid));
-            let (lever, line) = crate::focus::redraw_lever(&p, aim, offsets);
+            let spacing = self.comfort_focus.filmed_with(video.lens_spacing);
+            let (lever, line) = crate::focus::redraw_lever(&p, aim, offsets, spacing);
             self.comfort_focus
                 .follows_eyes(self.focus_aim.from() != crate::focus::AimFrom::Head);
             let focus = self.comfort_focus.step(now, lever);
@@ -2300,6 +2367,7 @@ impl Renderer {
             // The measurement reads the video as filmed, without it.
             params::set_comfort_focus(
                 &mut p,
+                spacing,
                 focus.relief,
                 focus.distance,
                 offsets,
@@ -2385,6 +2453,7 @@ impl Renderer {
             subtitles: self.subtitles_version,
             cinema: video.cinema,
             foveation: self.foveation,
+            anti_shimmer: self.anti_shimmer,
             extent: (extent.width, extent.height),
             quads: quads
                 .iter()
@@ -2500,6 +2569,7 @@ impl Renderer {
         {
             sky.record(gpu, cmd);
         }
+        let anti_shimmer = self.anti_shimmer && frame_desc.is_some() && p.mode[0] == 0;
         let room = video.cinema.and_then(|cinema| {
             self.cinemas[cinema.room.slot()]
                 .as_ref()
@@ -2573,7 +2643,8 @@ impl Renderer {
                 );
                 d.cmd_set_scissor(cmd, 0, &[area]);
                 if let Some((cinema, room)) = room {
-                    room.draw(gpu, cmd, vp[eye], cinema);
+                    let proj = crate::math::from_near(eyes[eye].proj, cinema.room.near());
+                    room.draw(gpu, cmd, proj * eyes[eye].view, cinema);
                 }
                 let screen_area = if room.is_some() {
                     if frame_desc.is_some() {
@@ -2594,11 +2665,11 @@ impl Renderer {
                     let scene_pl = match self.tp10_eyes.as_ref().filter(|_| tp10) {
                         Some(t) => {
                             if room.is_some() {
-                                t.bind_cinema(gpu, cmd, slot_idx);
-                            } else if let Some((_, glowing)) = glow_eyes {
+                                t.bind_cinema(gpu, cmd, slot_idx, anti_shimmer);
+                            } else if let Some([_, glowing]) = glow_eyes {
                                 t.bind_with(gpu, cmd, slot_idx, glowing);
                             } else {
-                                t.bind(gpu, cmd, slot_idx, want_focus);
+                                t.bind(gpu, cmd, slot_idx, anti_shimmer, want_focus);
                             }
                             t.layout
                         }
@@ -2606,9 +2677,13 @@ impl Renderer {
                             // Comfort focus is for 180° and fisheye video, never
                             // the cinema's flat screen.
                             let pipe = match room {
-                                Some((_, room)) => room.scene_pipe,
+                                Some((_, room)) => room.scene_pipes[usize::from(anti_shimmer)],
                                 None if want_focus => self.comfort_pipe,
-                                None => glow_eyes.map_or(self.scene_pipe, |(glowing, _)| glowing),
+                                None => match glow_eyes {
+                                    Some([glowing, _]) => glowing,
+                                    None if anti_shimmer => self.anti_shimmer_pipe,
+                                    None => self.scene_pipe,
+                                },
                             };
                             d.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, pipe);
                             d.cmd_bind_descriptor_sets(
@@ -2806,8 +2881,38 @@ impl Renderer {
             )
             .ctx("submit frame")?;
         }
+        self.submitted += 1;
+        self.slots[self.current].frame = self.submitted;
         self.recording = false;
         Ok(())
+    }
+
+    /// The number of the frame being recorded, for [`Self::finished`].
+    pub fn frame(&self) -> u64 {
+        self.submitted + 1
+    }
+
+    /// Whether the GPU is done with the frame numbered `frame`.
+    pub fn finished(&self, frame: u64) -> bool {
+        if frame > self.submitted {
+            return false;
+        }
+        // A slot taken over by a later frame waited for this one first.
+        self.slots.iter().filter(|s| s.frame == frame).all(|s| {
+            // SAFETY: the fence is ours, and submitted.
+            unsafe { self.gpu.device.get_fence_status(s.fence) }.unwrap_or(false)
+        })
+    }
+
+    /// Waits for the GPU to be done with the frame just submitted.
+    pub fn wait_finished(&self) -> Result<()> {
+        // SAFETY: the fence is ours, and submitted.
+        unsafe {
+            self.gpu
+                .device
+                .wait_for_fences(&[self.slots[self.current].fence], true, u64::MAX)
+                .ctx("wait for the submitted frame")
+        }
     }
 
     /// How many times a panel has been painted (0: never, or no such panel).
@@ -3037,7 +3142,7 @@ impl Renderer {
     }
 }
 
-/// The pipeline that samples 10-bit frames in the decoder's buffers, where
+/// The pipelines that sample 10-bit frames in the decoder's buffers, where
 /// the GPU converts Q10C (`has_q10c`) and reads those buffers in place.
 /// `FRAMEPLAYERX_TP10_EYES=0` converts them as before, for comparisons.
 fn tp10_eyes(
@@ -3262,6 +3367,7 @@ impl Drop for Renderer {
             }
             for p in [
                 self.scene_pipe,
+                self.anti_shimmer_pipe,
                 self.comfort_pipe,
                 self.focus_pipe,
                 self.quad_pipe,
@@ -3332,6 +3438,7 @@ mod tests {
                 subtitles: 0,
                 cinema: None,
                 foveation: Foveation::Low,
+                anti_shimmer: false,
                 extent: (2160, 2160),
                 quads: Vec::new(),
             }

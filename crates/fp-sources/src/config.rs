@@ -6,7 +6,9 @@
 
 use crate::error::{Error, Result};
 use crate::urlutil::redact;
+use fp_core::unread::Unread;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use std::fmt;
 use std::io::Write;
 #[cfg(unix)]
@@ -580,13 +582,6 @@ impl SourceConfig {
     }
 }
 
-/// On-disk layout of the sources file.
-#[derive(Serialize, Deserialize)]
-struct ConfigFile {
-    version: u32,
-    sources: Vec<SourceConfig>,
-}
-
 /// Default path of the sources file: `$XDG_CONFIG_HOME/frameplayerx/sources.json`.
 pub fn default_config_path() -> PathBuf {
     fp_core::dirs::config_dir().join("sources.json")
@@ -594,13 +589,33 @@ pub fn default_config_path() -> PathBuf {
 
 /// Writes source configurations (with credentials) as JSON readable only by
 /// the user: the file gets mode 0600 and a newly created folder 0700. The
-/// write is atomic (temporary file + rename).
+/// write is atomic (temporary file + rename). What a newer version saved
+/// there that this one can't read stays.
 pub fn save_configs(path: &Path, configs: &[SourceConfig]) -> Result<()> {
-    let mut json = serde_json::to_vec_pretty(&ConfigFile {
-        version: 1,
-        sources: configs.to_vec(),
-    })
-    .map_err(|e| Error::Config(format!("cannot serialize sources: {e}")))?;
+    let unsaved = |e| Error::Config(format!("cannot serialize sources: {e}"));
+    let mut sources: Vec<Value> = configs
+        .iter()
+        .map(serde_json::to_value)
+        .collect::<std::result::Result<_, _>>()
+        .map_err(unsaved)?;
+    let before = std::fs::read(path)
+        .ok()
+        .and_then(|data| serde_json::from_slice(&data).ok())
+        .and_then(entries)
+        .unwrap_or_default();
+    for (i, saved) in before.into_iter().enumerate() {
+        match SourceConfig::deserialize(&saved) {
+            Err(_) => sources.insert(i.min(sources.len()), saved),
+            Ok(read) => {
+                let same = |v: &&mut Value| v["id"] == saved["id"] && v["type"] == saved["type"];
+                if let Some(now) = sources.iter_mut().find(same) {
+                    Unread::new(&saved, &saved, &read).put_back(now);
+                }
+            }
+        }
+    }
+    let mut json =
+        serde_json::to_vec_pretty(&json!({"version": 1, "sources": sources})).map_err(unsaved)?;
     json.push(b'\n');
     write_private(path, &json)?;
     Ok(())
@@ -638,8 +653,21 @@ pub(crate) fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     result
 }
 
+/// The sources in a sources file: the versioned object's, or a bare array.
+fn entries(file: Value) -> Option<Vec<Value>> {
+    match file {
+        Value::Array(sources) => Some(sources),
+        Value::Object(mut file) => match file.remove("sources") {
+            Some(Value::Array(sources)) => Some(sources),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// Reads source configurations written by [`save_configs`]. A missing file
-/// is an empty list. A file readable by others is tightened to 0600.
+/// is an empty list, and a source this version can't read is left out of
+/// it. A file readable by others is tightened to 0600.
 pub fn load_configs(path: &Path) -> Result<Vec<SourceConfig>> {
     let data = match std::fs::read(path) {
         Ok(d) => d,
@@ -656,15 +684,25 @@ pub fn load_configs(path: &Path) -> Result<Vec<SourceConfig>> {
         );
         let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
     }
-    // Accept the versioned object and a bare array.
-    let value: serde_json::Value = serde_json::from_slice(&data)
+    let file = serde_json::from_slice(&data)
         .map_err(|e| Error::Config(format!("{}: {e}", path.display())))?;
-    let sources = if value.is_array() {
-        serde_json::from_value(value)
-    } else {
-        serde_json::from_value::<ConfigFile>(value).map(|f| f.sources)
-    };
-    sources.map_err(|e| Error::Config(format!("{}: {e}", path.display())))
+    let sources = entries(file)
+        .ok_or_else(|| Error::Config(format!("{}: no list of sources", path.display())))?;
+    Ok(sources
+        .iter()
+        .filter_map(|saved| match SourceConfig::deserialize(saved) {
+            Ok(source) => Some(source),
+            // Without the error, which can quote a password.
+            Err(_) => {
+                log::warn!(
+                    "{}: a {} source this version can't read stays in the file, unused",
+                    path.display(),
+                    saved["type"]
+                );
+                None
+            }
+        })
+        .collect())
 }
 
 #[cfg(test)]
@@ -770,6 +808,48 @@ mod tests {
         }
         std::fs::write(&path, "{nope").unwrap();
         assert!(matches!(load_configs(&path), Err(Error::Config(_))));
+    }
+
+    #[test]
+    fn what_a_newer_version_saved_stays_in_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sources.json");
+        let mut file = json!({"version": 1, "sources": sample()});
+        let saved = file["sources"].as_array_mut().unwrap();
+        saved[1]["colour"] = "red".into();
+        saved.insert(1, json!({"type": "gopher", "id": "g", "key": 7}));
+        std::fs::write(&path, file.to_string()).unwrap();
+
+        let mut sources = load_configs(&path).unwrap();
+        assert_eq!(sources, sample(), "all but the one it can't read");
+        // One is removed here and another renamed.
+        sources.remove(0);
+        let SourceConfig::WebDav(nas) = &mut sources[0] else {
+            unreachable!()
+        };
+        nas.name = "Loft".into();
+        nas.credentials = None;
+        save_configs(&path, &sources).unwrap();
+
+        let file: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let ids: Vec<&str> = file["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, ["w", "g", "d", "s", "mb", "sf"]);
+        let (nas, unread) = (&file["sources"][0], &file["sources"][1]);
+        assert_eq!(
+            (&nas["name"], &nas["colour"]),
+            (&json!("Loft"), &json!("red"))
+        );
+        assert!(
+            nas["credentials"].is_null(),
+            "what it knows is as it saved it"
+        );
+        assert_eq!(unread["key"], 7);
+        assert_eq!(load_configs(&path).unwrap(), sources);
     }
 
     #[test]

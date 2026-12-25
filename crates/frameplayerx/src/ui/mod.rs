@@ -242,10 +242,12 @@ pub enum Action {
     CancelFolderPlayAll,
     PlayFoundFolderVideos,
     /// A server grid's Play all when its first videos aren't all loaded:
-    /// fetches them by `query`, then plays them as Play all does.
+    /// fetches them by `query`, then plays them as Play all does, from the
+    /// one at `from` among them.
     CatalogPlayAll {
         source: String,
         query: fp_sources::CatalogQuery,
+        from: usize,
     },
     /// Queues a video right after the one playing (`next`) or at the end.
     Queue {
@@ -278,8 +280,13 @@ pub enum Action {
     TogglePause,
     Seek(f64),
     SeekRelative(f64),
+    /// Pauses on the next frame, or the one before.
+    StepFrame(bool),
     SetSpeed(f64),
     SetVolume(f32),
+    /// Plays the sound through this output (`None` = the one the headset
+    /// uses), the playing video's too.
+    SetAudioOutput(Option<crate::audio_outputs::AudioOutput>),
     ClosePlayback,
     /// Override the format of the playing video (`None` = detected).
     SetFormat(Option<VideoFormat>),
@@ -296,6 +303,8 @@ pub enum Action {
     AddBookmark,
     /// Removes the viewer's bookmark at this index in the playback's markers.
     RemoveBookmark(usize),
+    /// Marks the part of the video that repeats, where it plays now.
+    LoopPart(PartMark),
     /// Plays this video stream of the file from where it is, and keeps it as
     /// this video's pick.
     SelectVideo(usize),
@@ -354,6 +363,11 @@ pub enum Action {
         source: String,
         location: Option<String>,
     },
+    /// Trusts this key for an SFTP source in place of the one it had.
+    TrustKey {
+        source: String,
+        key: String,
+    },
     /// Loads a server catalog page; the answer goes to the page
     /// that asked (`seq`).
     Catalog {
@@ -397,6 +411,19 @@ pub enum Action {
         source: String,
         url: String,
         on: bool,
+    },
+    /// Gives a feed scene stars on the server, or takes them away (0).
+    FeedRating {
+        source: String,
+        url: String,
+        rating: u8,
+    },
+    /// Plays a feed scene from this file wherever it is opened (`None`:
+    /// the tallest that fits).
+    FeedVersion {
+        source: String,
+        url: String,
+        version: Option<String>,
     },
     /// Asks a file's server whether it may be deleted.
     CheckDelete {
@@ -482,6 +509,9 @@ pub enum Action {
     /// Opens the video playing again from where it is, to try the hardware
     /// decoder once more after it failed to start.
     RetryHardwareDecoder,
+    /// Ends Steam's browser helpers holding the hardware decoder and reopens
+    /// the video.
+    FreeDecoder,
     Quit,
     /// Quit and start again, to run an installed update.
     Restart,
@@ -529,6 +559,22 @@ pub enum FormatFilter {
     Fisheye,
 }
 
+/// See [`Action::LoopPart`].
+#[derive(Clone, Copy, Debug)]
+pub enum PartMark {
+    Start,
+    End,
+    /// Nothing repeats any more.
+    Clear,
+}
+
+/// The key an SFTP server showed in place of the one trusted for it.
+pub struct ServerKey {
+    /// In OpenSSH form.
+    pub key: String,
+    pub fingerprint: String,
+}
+
 /// State of a folder listing.
 #[derive(Default)]
 pub struct Browse {
@@ -542,6 +588,8 @@ pub struct Browse {
     pub entries: Vec<Entry>,
     pub loading: bool,
     pub error: Option<String>,
+    /// Asked about in place of the error, when that is what it is.
+    pub new_key: Option<ServerKey>,
     /// Words the names shown must contain.
     pub filter: String,
     /// Play all takes in the videos of every folder below this one.
@@ -693,8 +741,7 @@ impl SourceView {
                 j.folder_mut().map_or(Back::Done, |b| b.up_to(level - top))
             }
             SourcePage::Catalog(j) => {
-                j.show_filters(false);
-                j.pages.truncate(level + 1);
+                j.close_to(level + 1);
                 Back::Done
             }
             SourcePage::Feed(f) => {
@@ -744,7 +791,7 @@ impl SourceView {
                 j.folder_mut().and_then(parent).unwrap_or(Back::Done)
             }
             SourcePage::Catalog(j) if j.pages.len() > 1 => {
-                j.pages.pop();
+                j.close_to(j.pages.len() - 1);
                 Back::Done
             }
             SourcePage::Feed(f) if f.filters_open => {
@@ -1016,6 +1063,11 @@ pub struct UiState {
     pub km_status: crate::evdev::DeviceStatus,
     /// The subtitle languages are listed in Settings › Sound and subtitles.
     pub languages_open: bool,
+    /// The audio languages are, there too.
+    pub audio_languages_open: bool,
+    /// The sound outputs are, there too.
+    pub audio_outputs_open: bool,
+    pub audio_outputs: crate::audio_outputs::AudioOutputs,
     /// The interface's languages are listed in Settings › General.
     pub interface_languages_open: bool,
     pub keyboards_open: bool,
@@ -1027,6 +1079,7 @@ pub struct UiState {
     /// that it will all be deleted shows until it is confirmed or cancelled.
     pub history_off_asked: bool,
     pub home: Option<HomeRows>,
+    pub home_server: Option<HomeServer>,
     /// The video whose details page is open, and the tab it shows on.
     pub details: Option<(Screen, MediaId)>,
     /// The video whose details page has its format drawer open.
@@ -1055,6 +1108,9 @@ pub struct UiState {
     pub up_next: Option<(u64, Vec<queue::Row>)>,
     /// The source being browsed (shown on the Sources screen).
     pub source: Option<SourceView>,
+    /// Sources left since the app started, by id (see
+    /// [`UiState::keep_source`]).
+    pub left: std::collections::HashMap<String, SourceView>,
     /// Counts requests to sources, so answers reach the page that asked.
     pub seq: u64,
     pub source_form: Option<SourceForm>,
@@ -1081,6 +1137,9 @@ pub struct UiState {
     pub subtitle_style_open: bool,
     pub subtitle_search: Option<subtitle_search::Search>,
     pub subtitle_account: subtitle_search::Account,
+    /// This version can't use the library a newer one keeps: there is only
+    /// the page asking to update.
+    pub outdated: bool,
     /// The last run crashed: asks whether to send a report.
     pub crash: Option<crash::CrashPrompt>,
     /// The first start after an upgrade: what changed since the version
@@ -1111,6 +1170,8 @@ pub struct UiState {
     )>,
     pub open_error: Option<String>,
     pub opening: Option<String>,
+    /// Free decoder was pressed and Steam's browser helpers are being ended.
+    pub freeing_decoder: bool,
     /// A jump over a damaged stretch of video has held the picture long
     /// enough to notice.
     pub skipping_damaged: bool,
@@ -1118,7 +1179,7 @@ pub struct UiState {
     /// the episode Up next would play.
     pub skip: Option<(crate::skips::Offer, Option<player::NextUp>)>,
     pub toast: Option<(String, std::time::Instant)>,
-    /// Hide the seek-preview while scrubbing has not moved.
+    /// Where on the seek bar a drag, or the held thumbstick, is.
     pub scrub: Option<f64>,
     /// The volume before muting from the control bar.
     pub unmute_volume: Option<f32>,
@@ -1142,6 +1203,15 @@ pub struct DeleteTarget {
     pub catalog_item_id: Option<String>,
 }
 
+/// The server chosen for Home, on a page of its own there.
+pub struct HomeServer {
+    pub source: String,
+    pub view: catalog::CatalogView,
+    /// To be asked for its rows again when Home is next drawn, which shows
+    /// the old ones until it answers.
+    pub stale: bool,
+}
+
 pub struct HomeRows {
     pub continue_watching: Vec<fp_library::MediaRecord>,
     /// The last video watched, for the banner when nothing is half-watched.
@@ -1159,12 +1229,16 @@ impl Default for UiState {
             km_listening: None,
             km_status: Default::default(),
             languages_open: false,
+            audio_languages_open: false,
+            audio_outputs_open: false,
+            audio_outputs: Default::default(),
             interface_languages_open: false,
             keyboards_open: false,
             history: LibraryGrid::history(),
             clear_armed: None,
             history_off_asked: false,
             home: None,
+            home_server: None,
             details: None,
             format_drawer: None,
             playlist: None,
@@ -1179,6 +1253,7 @@ impl Default for UiState {
             picking: None,
             up_next: None,
             source: None,
+            left: Default::default(),
             seq: 0,
             source_form: None,
             pin_form: None,
@@ -1197,6 +1272,7 @@ impl Default for UiState {
             subtitle_style_open: false,
             subtitle_search: None,
             subtitle_account: Default::default(),
+            outdated: false,
             crash: None,
             whats_new: None,
             diagnostics: None,
@@ -1209,6 +1285,7 @@ impl Default for UiState {
             download_counts: None,
             open_error: None,
             opening: None,
+            freeing_decoder: false,
             skipping_damaged: false,
             skip: None,
             toast: None,
@@ -1238,7 +1315,7 @@ impl UiState {
                     self.renaming = false;
                 }
                 Screen::Sources => {
-                    self.source = None;
+                    self.leave_source();
                     self.source_form = None;
                 }
                 _ => {}
@@ -1247,9 +1324,17 @@ impl UiState {
         self.screen = s;
         // Read afresh, as they may have changed meanwhile.
         match s {
-            Screen::Home => self.home = None,
+            Screen::Home => self.refresh_home(),
             Screen::Playlists => self.playlists = None,
             _ => {}
+        }
+    }
+
+    /// Home reads its rows afresh when next drawn.
+    pub fn refresh_home(&mut self) {
+        self.home = None;
+        if let Some(h) = &mut self.home_server {
+            h.stale = true;
         }
     }
 
@@ -1289,10 +1374,55 @@ impl UiState {
         self.toast = Some((text.into(), std::time::Instant::now()));
     }
 
+    /// A toast with more to read: it stays 5 seconds longer.
+    pub fn long_toast(&mut self, text: impl Into<String>) {
+        let from = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        self.toast = Some((text.into(), from));
+    }
+
     /// A new request number (see [`UiState::seq`]).
     pub fn next_seq(&mut self) -> u64 {
         self.seq += 1;
         self.seq
+    }
+
+    /// Leaves the source open under Sources, if any, for another or for the
+    /// list of them.
+    pub fn leave_source(&mut self) {
+        if let Some(sv) = self.source.take() {
+            self.keep_source(sv);
+        }
+    }
+
+    /// Keeps source page `sv`, being left, for [`UiState::left_source`] when
+    /// it is a kind with filters: a library, a media server or a feed.
+    pub fn keep_source(&mut self, mut sv: SourceView) {
+        if !matches!(
+            sv.page,
+            SourcePage::Library(_) | SourcePage::Catalog(_) | SourcePage::Feed(_)
+        ) {
+            return;
+        }
+        sv.up_to(0);
+        if let SourcePage::Feed(f) = &mut sv.page {
+            f.left();
+        }
+        self.left.insert(sv.source.clone(), sv);
+    }
+
+    /// Source `id` at its top as it was left, if it was since the app
+    /// started. What it shows is from then, to be brought up to date.
+    pub fn left_source(&mut self, id: &str) -> Option<SourceView> {
+        self.left.remove(id)
+    }
+
+    /// Shows `view` under Sources, in place of what was open there.
+    pub fn open_source_view(&mut self, view: SourceView) {
+        self.close_details_on(Screen::Sources);
+        self.pin_form = None;
+        self.source_form = None;
+        self.screen = Screen::Sources;
+        self.source = Some(view);
     }
 
     /// The folder listing on screen, if any.
@@ -1300,16 +1430,25 @@ impl UiState {
         self.source.as_mut().and_then(SourceView::folder_mut)
     }
 
-    /// The catalog page of `source`, if that is what is open.
-    pub fn catalog_page(&mut self, source: &str) -> Option<&mut catalog::CatalogView> {
-        match self.source.as_mut()? {
-            SourceView {
+    /// The pages of server `source`, under Sources and on Home.
+    pub fn catalog_views(
+        &mut self,
+        source: &str,
+    ) -> impl Iterator<Item = &mut catalog::CatalogView> {
+        let opened = match &mut self.source {
+            Some(SourceView {
                 source: s,
                 page: SourcePage::Catalog(j),
                 ..
-            } if s == source => Some(j),
+            }) if s == source => Some(j),
             _ => None,
-        }
+        };
+        let home = self
+            .home_server
+            .as_mut()
+            .filter(|h| h.source == source)
+            .map(|h| &mut h.view);
+        opened.into_iter().chain(home)
     }
 
     /// The scene feed page of `source`, if that is what is open.
@@ -1332,7 +1471,7 @@ impl UiState {
             Back::Done => None,
             Back::Parent(a) => Some(*a),
             Back::Leave => {
-                self.source = None;
+                self.leave_source();
                 None
             }
         }
@@ -1568,6 +1707,7 @@ mod tests {
             error: None,
             body: catalog::Body::Item {
                 item: Box::default(),
+                extras: Vec::new(),
             },
         });
         s.source = Some(SourceView {
@@ -1580,6 +1720,92 @@ mod tests {
             s.source.as_ref().map(|v| &v.page),
             Some(SourcePage::Catalog(j)) if j.pages.len() == 1
         ));
+    }
+
+    #[test]
+    fn a_source_with_filters_is_kept_as_it_was_left_and_folders_are_not() {
+        let mut f = feeds::FeedView::new(fp_sources::SourceKind::HereSphere);
+        f.search = "beach".into();
+        f.scripted_only = true;
+        f.filters_open = true;
+        f.scanning = true;
+        f.requested.insert("http://vr/1".into());
+        f.details = Some(feeds::Details {
+            url: "http://vr/1".into(),
+            info: None,
+            loading: true,
+            error: None,
+        });
+        let mut s = UiState {
+            screen: Screen::Sources,
+            ..Default::default()
+        };
+        s.source = Some(SourceView {
+            source: "vr".into(),
+            name: "VR".into(),
+            page: SourcePage::Feed(f),
+        });
+        // From a scene's page, over the whole trail at once.
+        s.press_tab(Screen::Sources);
+        assert!(s.source.is_none());
+        let Some(SourcePage::Feed(f)) = s.left_source("vr").map(|sv| sv.page) else {
+            panic!("not kept")
+        };
+        assert!(f.search == "beach" && f.scripted_only);
+        assert!(f.details.is_none() && !f.filters_open, "at its top");
+        assert!(!f.scanning && f.requested.is_empty(), "asked for again");
+        assert!(s.left_source("vr").is_none());
+
+        // Folders open at their top.
+        s.source = Some(SourceView {
+            source: "nas".into(),
+            name: "NAS".into(),
+            page: SourcePage::Folders(Browse::default()),
+        });
+        assert!(s.source_back().is_none());
+        assert!(s.source.is_none() && s.left_source("nas").is_none());
+    }
+
+    #[test]
+    fn a_servers_answers_go_to_the_page_that_asked_on_home_or_under_sources() {
+        use catalog::{Body, CatalogView, Load, Loaded};
+        let mut s = UiState {
+            home_server: Some(HomeServer {
+                source: "jf".into(),
+                view: CatalogView::new(1),
+                stale: false,
+            }),
+            ..Default::default()
+        };
+        s.open_source_view(SourceView {
+            source: "jf".into(),
+            name: "Jellyfin".into(),
+            page: SourcePage::Catalog(CatalogView::new(2)),
+        });
+        let mut ask = |seq, request, load| {
+            s.catalog_views("jf")
+                .find_map(|j| j.begin_request(seq, request, &load))
+        };
+        assert_eq!(ask(1, 3, Load::Front { retry: false }), Some(3));
+        assert_eq!(ask(2, 4, Load::Home), Some(4));
+        let answer = Loaded::Home(fp_sources::CatalogHome::default());
+        let page = s.catalog_views("jf").find(|j| j.awaits(3)).unwrap();
+        page.loaded(3, Ok(answer));
+        let answered =
+            |j: &CatalogView| matches!(&j.pages[0].body, Body::Home { home, .. } if home.is_some());
+        assert_eq!(
+            s.catalog_views("jf")
+                .map(|j| answered(j))
+                .collect::<Vec<_>>(),
+            [false, true],
+            "Home's alone"
+        );
+        assert_eq!(s.catalog_views("plex").count(), 0);
+
+        // Its rows stay until newer ones come.
+        s.press_tab(Screen::Home);
+        let home = s.home_server.as_ref().unwrap();
+        assert!(home.stale && answered(&home.view));
     }
 
     #[test]
@@ -1615,6 +1841,7 @@ mod tests {
                 error: None,
                 body: catalog::Body::Item {
                     item: Box::default(),
+                    extras: Vec::new(),
                 },
             });
         }

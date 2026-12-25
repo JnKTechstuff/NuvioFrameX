@@ -2,13 +2,13 @@
 
 use super::theme::Weight;
 use super::widgets::{Kind, ListArea, Tip};
-use super::{Action, View, depth, fmt_time, icons, premium, theme, widgets};
+use super::{Action, PartMark, View, depth, fmt_time, icons, premium, theme, widgets};
 use crate::playback::{MAX_DELAY_MS, Quality, Timing, TrackKind};
-use crate::settings::SCREEN_HEIGHT_MAX;
+use crate::settings::{BASS_MAX, SCREEN_HEIGHT_MAX, SoundSettings};
 use crate::subtitles::Pick;
 use egui::{Align, Color32, Layout, RichText, Sense, Vec2};
 use fp_core::format::{Projection, StereoLayout, VideoFormat};
-use fp_core::view::{BackgroundEnvironment, SUBTITLE_COLOUR, TV_GAMMA, ViewSettings};
+use fp_core::view::{BackgroundEnvironment, Dialogue, SUBTITLE_COLOUR, TV_GAMMA, ViewSettings};
 use fp_media::PlayerState;
 use fp_render::CinemaRoom;
 
@@ -259,7 +259,7 @@ pub(crate) fn control_bar(
                 v.state,
                 v.actions,
                 v.settings.hardware_decoding,
-                &v.settings.subtitle_language,
+                v.settings.subtitle_language(),
             );
             ui.add_space(6.0);
             let hover = seek_row(
@@ -349,6 +349,18 @@ fn title_row(
                 (Some(e), _) => {
                     warning_pill(ui, tr!("player-error-pill"), theme::ERROR, false).tip(&e);
                 }
+                (None, Some(n)) if n.free_decoder && state.freeing_decoder => {
+                    warning_pill(ui, tr!("decoder-pill-freeing"), theme::WARN, false)
+                        .tip(&n.detail);
+                }
+                (None, Some(n)) if n.free_decoder => {
+                    if warning_pill(ui, &n.label, theme::WARN, true)
+                        .tip(&n.detail)
+                        .clicked()
+                    {
+                        actions.push(Action::FreeDecoder);
+                    }
+                }
                 (None, Some(n)) => {
                     if warning_pill(ui, &n.label, theme::WARN, n.retry)
                         .tip(&n.detail)
@@ -381,13 +393,20 @@ fn title_row(
     });
 }
 
+/// The Show controls key, points.
+const WAKE_KEY: Vec2 = Vec2::new(320.0, 80.0);
+
 /// Show controls, where the hidden control bar was: with hands-free
-/// navigation there's no trigger to bring it back. All of it is the key, so
-/// the head finds it easily.
+/// navigation there's no trigger to bring it back. The panel round the key is
+/// clear, there for the dot to show on while the head brings it to the key.
 pub fn wake_panel(ctx: &egui::Context, v: &mut View) {
-    let frame = egui::Frame::NONE.outer_margin(widgets::SHADOW_ROOM);
+    let frame = egui::Frame::NONE;
     egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
-        let (_, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click());
+        let key = egui::Rect::from_center_size(ui.max_rect().center(), WAKE_KEY);
+        let resp = ui.interact(key, ui.id().with("show-controls"), Sense::click());
+        // Faint until the dot is on it.
+        let on = ui.ctx().animate_bool(resp.id.with("on"), resp.hovered());
+        ui.set_opacity(egui::lerp(0.4..=1.0, on));
         let (face, fg) = widgets::key_face(ui, &resp, 24.0, false);
         ui.painter().text(
             face.center(),
@@ -694,7 +713,7 @@ pub fn clock_panel(ctx: &egui::Context, v: &mut View) {
         pb.player.duration(),
         position,
         pb.player.speed(),
-        v.settings.loop_video,
+        v.settings.loop_video || pb.repeats_part(),
     ) {
         Some(left) => tr!(
             "player-clock-end",
@@ -1323,7 +1342,9 @@ fn seek_bar(
 ) -> Option<SeekHover> {
     let duration = pb.player.duration().max(0.001);
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 36.0), Sense::click_and_drag());
-    let active = resp.hovered() || resp.dragged();
+    // The held thumbstick is moving along it.
+    let by_stick = state.scrub.is_some() && !resp.dragged();
+    let active = resp.hovered() || resp.dragged() || by_stick;
     let t = ui.ctx().animate_bool_with_time(resp.id, active, 0.12);
     let painter = ui.painter();
     let h = 8.0 + t * 4.0;
@@ -1378,12 +1399,23 @@ fn seek_bar(
         let x = to_x((m.time / duration).clamp(0.0, 1.0) as f32);
         painter.circle_filled(egui::pos2(x, track.center().y), 3.0, theme::WARN);
     }
+    // The part that repeats, under the track.
+    if let Some((start, end)) = pb.part.range(duration) {
+        let x = |t: f64| to_x((t / duration).clamp(0.0, 1.0) as f32);
+        let part = egui::Rect::from_min_max(
+            egui::pos2(x(start), track.bottom() + 4.0),
+            egui::pos2(x(end).max(x(start) + 3.0), track.bottom() + 7.0),
+        );
+        painter.rect_filled(part, egui::CornerRadius::same(1), theme::ACCENT_HOVER);
+    }
     let knob = egui::pos2(to_x(frac), track.center().y);
     widgets::knob(painter, knob, 8.0 + t * 4.0);
 
     let to_time = |x: f32| ((x - track.left()) / track.width()).clamp(0.0, 1.0) as f64 * duration;
     let shown = if resp.dragged() {
         resp.interact_pointer_pos().map(|p| p.x)
+    } else if by_stick {
+        Some(to_x(frac))
     } else {
         held
     };
@@ -1471,12 +1503,13 @@ fn held_point(held: Option<f32>, x: f32) -> f32 {
     held.filter(|h| (h - x).abs() <= SEEK_HOLD).unwrap_or(x)
 }
 
-fn tabs() -> [(&'static str, &'static str); 7] {
+fn tabs() -> [(&'static str, &'static str); 8] {
     [
         (icons::FRAME_CORNERS, tr!("adjust-format")),
         (icons::ARROWS_OUT_CARDINAL, tr!("adjust-position")),
         (icons::CUBE, tr!("adjust-vr")),
         (icons::SUN, tr!("adjust-picture")),
+        (icons::SPEAKER_HIGH, tr!("adjust-sound")),
         (icons::EYEGLASSES, tr!("settings-passthrough")),
         (icons::LIST, tr!("adjust-chapters")),
         (icons::VIBRATE, tr!("settings-haptics")),
@@ -1485,18 +1518,23 @@ fn tabs() -> [(&'static str, &'static str); 7] {
 
 /// The VR tab in [`tabs`].
 const VR_TAB: usize = 2;
+/// The Sound tab in [`tabs`].
+const SOUND_TAB: usize = 4;
+/// The Chapters tab in [`tabs`], the first without adjustments to save.
+const CHAPTERS_TAB: usize = 6;
 /// The Haptics tab in [`tabs`].
-const HAPTICS_TAB: usize = 6;
+const HAPTICS_TAB: usize = 7;
 
 /// The tabs shown, by their place in [`tabs`]: VR only for a 3D 180°, 360°
-/// or fisheye video, as its depth and eye alignment do nothing for a flat
-/// screen and would only pull one picture apart, and Haptics only while
-/// haptics are on.
-fn tabs_shown(format: VideoFormat, haptics: bool) -> Vec<usize> {
-    let vr = format.stereo.is_stereo() && format.projection != Projection::Flat;
+/// or fisheye video not shown in 2D, as its depth and eye alignment do
+/// nothing for a flat screen and would only pull one picture apart, Sound
+/// only for a video that has it, and Haptics only while haptics are on.
+fn tabs_shown(format: VideoFormat, in_2d: bool, sound: bool, haptics: bool) -> Vec<usize> {
+    let vr = format.stereo.is_stereo() && !in_2d && format.projection != Projection::Flat;
     (0..tabs().len())
         .filter(|&i| match i {
             VR_TAB => vr,
+            SOUND_TAB => sound,
             HAPTICS_TAB => haptics,
             _ => true,
         })
@@ -1530,7 +1568,12 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
             v.actions,
         );
         let all = tabs();
-        let shown = tabs_shown(pb.format, v.settings.haptics_enabled);
+        let shown = tabs_shown(
+            pb.format,
+            pb.settings.in_2d,
+            pb.player.info().audio_streams().next().is_some(),
+            v.settings.haptics_enabled,
+        );
         if !shown.contains(&v.state.adjust_tab) {
             v.state.adjust_tab = 0;
         }
@@ -1556,7 +1599,7 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
                 .cinema_room(v.settings, v.passthrough_available)
                 .is_some();
         // Save and reset stay at the bottom while the page scrolls.
-        let footer = !editing && v.state.adjust_tab <= 4;
+        let footer = !editing && v.state.adjust_tab < CHAPTERS_TAB;
         let footer_h = if footer { 64.0 } else { 0.0 };
         let page = ui.available_height() - footer_h;
         egui::ScrollArea::vertical()
@@ -1601,7 +1644,11 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
                             .is_some_and(|v| v.transfer == fp_media::info::Transfer::Sdr);
                         picture_tab(ui, &mut pb.settings, standard);
                     }
-                    4 => {
+                    SOUND_TAB => {
+                        let surround = plays_surround(pb);
+                        sound_tab(ui, &mut pb.settings, &v.settings.sound, surround);
+                    }
+                    5 => {
                         // Round a flat video only, and for every one, as the
                         // room is the same.
                         if pb.format.projection == Projection::Flat
@@ -1625,7 +1672,7 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
                             v.actions,
                         );
                     }
-                    5 => chapters_tab(ui, pb, v.actions),
+                    CHAPTERS_TAB => chapters_tab(ui, pb, v.actions),
                     _ => haptics_tab(ui, pb.script_count, v.settings, v.devices),
                 }
                 if pb.settings != before {
@@ -1791,6 +1838,11 @@ fn format_tab(
     if stereo || interlaced.is_some() {
         widgets::rows(ui, |r| {
             if stereo {
+                r.switch(
+                    tr!("adjust-in-2d"),
+                    Some(tr!("adjust-in-2d-desc")),
+                    &mut s.in_2d,
+                );
                 r.switch(
                     tr!("adjust-swap-eyes"),
                     Some(tr!("adjust-swap-eyes-desc")),
@@ -2139,7 +2191,8 @@ pub(super) fn picture_tab(ui: &mut egui::Ui, s: &mut ViewSettings, tv: bool) {
             tr!("adjust-exposure"),
             None,
             &mut s.exposure,
-            -2.0..=2.0,
+            // The darkest HDR films need 5 or so to show in a lit room.
+            -2.0..=6.0,
             0.0,
             "",
             2,
@@ -2221,6 +2274,102 @@ pub(super) fn picture_tab(ui: &mut egui::Ui, s: &mut ViewSettings, tv: bool) {
 }
 
 /// Save, reset and keyframes, below the page.
+/// Whether the sound playing has more channels than stereo, all of them
+/// speakers': what the player gets, as a server's conversion may have mixed
+/// it down.
+fn plays_surround(pb: &crate::playback::Playback) -> bool {
+    pb.player.audio_stream().is_some_and(|at| {
+        let mut streams = pb.player.info().audio_streams();
+        streams.any(|s| s.index == at && s.channels > 2 && !s.ambisonic)
+    })
+}
+
+/// How this video sounds: `global`'s settings until one is changed here.
+fn sound_tab(ui: &mut egui::Ui, view: &mut ViewSettings, global: &SoundSettings, surround: bool) {
+    let before = global.of(view);
+    let mut s = before;
+    widgets::rows(ui, |r| sound_rows(r, &mut s, global.bass, surround));
+    if s.clearer_dialogue != before.clearer_dialogue {
+        view.clearer_dialogue = Some(s.clearer_dialogue);
+    }
+    if s.softer_loud_scenes != before.softer_loud_scenes {
+        view.softer_loud_scenes = Some(s.softer_loud_scenes);
+    }
+    if s.virtual_surround != before.virtual_surround {
+        view.virtual_surround = Some(s.virtual_surround);
+    }
+    if s.cinema_speakers != before.cinema_speakers {
+        view.cinema_speakers = Some(s.cinema_speakers);
+    }
+    if s.bass != before.bass {
+        view.bass = Some(s.bass);
+    }
+}
+
+/// The rows on how a video sounds, Bass going back to `bass_default`.
+/// Without `surround`, those that change only that say so, greyed out.
+pub(super) fn sound_rows(
+    r: &mut widgets::Rows,
+    s: &mut SoundSettings,
+    bass_default: f32,
+    surround: bool,
+) {
+    r.row(
+        tr!("settings-clearer-dialogue"),
+        Some(tr!("settings-clearer-dialogue-desc")),
+        |ui| {
+            // Laid out right to left.
+            for d in Dialogue::ALL.into_iter().rev() {
+                let label = match d {
+                    Dialogue::Off => tr!("dialogue-off"),
+                    Dialogue::Low => tr!("dialogue-low"),
+                    Dialogue::High => tr!("dialogue-high"),
+                };
+                if widgets::chip(ui, label, s.clearer_dialogue == d).clicked() {
+                    s.clearer_dialogue = d;
+                }
+            }
+        },
+    );
+    r.switch(
+        tr!("settings-softer-loud"),
+        Some(tr!("settings-softer-loud-desc")),
+        &mut s.softer_loud_scenes,
+    );
+    let desc = |text| {
+        Some(if surround {
+            text
+        } else {
+            tr!("adjust-sound-surround-only")
+        })
+    };
+    r.row(
+        tr!("settings-virtual-surround"),
+        desc(tr!("settings-virtual-surround-desc")),
+        |ui| {
+            ui.add_enabled_ui(surround, |ui| widgets::switch(ui, &mut s.virtual_surround));
+        },
+    );
+    r.row(
+        tr!("settings-cinema-speakers"),
+        desc(tr!("settings-cinema-speakers-desc")),
+        |ui| {
+            ui.add_enabled_ui(surround && s.virtual_surround, |ui| {
+                widgets::switch(ui, &mut s.cinema_speakers)
+            });
+        },
+    );
+    r.row(
+        tr!("settings-bass"),
+        desc(tr!("settings-bass-desc")),
+        |ui| {
+            ui.add_enabled_ui(surround, |ui| {
+                widgets::slider_control(ui, &mut s.bass, 0.0..=BASS_MAX, bass_default, "", 2)
+            });
+        },
+    );
+}
+
 fn adjust_footer(ui: &mut egui::Ui, pb: &crate::playback::Playback, actions: &mut Vec<Action>) {
     ui.add_space(10.0);
     ui.horizontal(|ui| {
@@ -2268,6 +2417,10 @@ fn adjust_footer(ui: &mut egui::Ui, pb: &crate::playback::Playback, actions: &mu
         }
     });
 }
+
+/// The furthest Edge trim goes, in the video's pixels: past what a line of
+/// background round a person takes, fingers and hair go.
+const KEY_TRIM_MAX: f32 = 10.0;
 
 /// Chroma key colours offered as one tap.
 fn key_colors() -> [(&'static str, [f32; 3]); 3] {
@@ -2339,7 +2492,14 @@ fn chroma_tab(
         shown.key_color = c;
     }
     let colour = shown.key_color;
-    if chroma_controls(ui, &mut shown, passthrough_available, found.is_some()) {
+    let masked = format.alpha_pack_scale().is_some();
+    if chroma_controls(
+        ui,
+        &mut shown,
+        passthrough_available,
+        found.is_some(),
+        masked,
+    ) {
         s.set_key(&shown);
         s.key_own = Some(true);
         actions.push(Action::SaveKey);
@@ -2351,12 +2511,14 @@ fn chroma_tab(
 
 /// "Remove the background" and its colour and fine-tune controls, for one
 /// video or the global default; `found` when its colour is the one found
-/// in the video. True when anything changed.
+/// in the video, `masked` when a video's own mask may be cutting it out, which
+/// Edge trim is for too. True when anything changed.
 pub(super) fn chroma_controls(
     ui: &mut egui::Ui,
     s: &mut ViewSettings,
     passthrough_available: bool,
     found: bool,
+    masked: bool,
 ) -> bool {
     let before = s.key();
     let d = ViewSettings::default();
@@ -2380,34 +2542,47 @@ pub(super) fn chroma_controls(
             d.key_color,
             found.then_some(tr!("adjust-chroma-found")),
         );
+    }
+    if s.chroma_key || masked {
         premium::label(ui, tr!("adjust-fine-tune"));
         widgets::rows(ui, |r| {
+            if s.chroma_key {
+                r.slider(
+                    tr!("adjust-similarity"),
+                    Some(tr!("adjust-similarity-desc")),
+                    &mut s.key_similarity,
+                    0.0..=1.0,
+                    d.key_similarity,
+                    "",
+                    2,
+                );
+                r.slider(
+                    tr!("adjust-edge-softness"),
+                    None,
+                    &mut s.key_smoothness,
+                    0.0..=0.5,
+                    d.key_smoothness,
+                    "",
+                    2,
+                );
+                r.slider(
+                    tr!("adjust-spill"),
+                    Some(tr!("adjust-spill-desc")),
+                    &mut s.key_spill,
+                    0.0..=1.0,
+                    d.key_spill,
+                    "",
+                    2,
+                );
+            }
             r.slider(
-                tr!("adjust-similarity"),
-                Some(tr!("adjust-similarity-desc")),
-                &mut s.key_similarity,
-                0.0..=1.0,
-                d.key_similarity,
-                "",
-                2,
-            );
-            r.slider(
-                tr!("adjust-edge-softness"),
-                None,
-                &mut s.key_smoothness,
-                0.0..=0.5,
-                d.key_smoothness,
-                "",
-                2,
-            );
-            r.slider(
-                tr!("adjust-spill"),
-                Some(tr!("adjust-spill-desc")),
-                &mut s.key_spill,
-                0.0..=1.0,
-                d.key_spill,
-                "",
-                2,
+                tr!("adjust-edge-trim"),
+                Some(tr!("adjust-edge-trim-desc")),
+                &mut s.key_trim,
+                0.0..=KEY_TRIM_MAX,
+                d.key_trim,
+                " px",
+                1,
             );
         });
     }
@@ -2446,6 +2621,12 @@ fn environment_picker(
             tr!("background-luxe"),
             CinemaRoom::Luxe.is_available(),
         ),
+        (Den, tr!("background-den"), CinemaRoom::Den.is_available()),
+        (
+            Park,
+            tr!("background-park"),
+            CinemaRoom::Park.is_available(),
+        ),
     ];
     let mut picked = None;
     ui.horizontal_wrapped(|ui| {
@@ -2483,13 +2664,22 @@ pub(super) fn global_background(ui: &mut egui::Ui, settings: &mut crate::setting
             row_default: crate::settings::DEFAULT_CINEMA_ROW,
             curvature: settings.cinema_curvature(),
             curvature_default: 0.0,
+            size: settings.screen_size(),
+            distance: settings.seat_distance(),
+            distance_default: None,
         };
-        let (row, curvature) = seat_sliders(ui, room, seat);
-        if let Some(row) = row {
+        let pick = seat_sliders(ui, room, seat);
+        if let Some(row) = pick.row {
             settings.set_cinema_row(row);
         }
-        if let Some(curvature) = curvature {
+        if let Some(curvature) = pick.curvature {
             settings.set_cinema_curvature(curvature);
+        }
+        if let Some(size) = pick.size {
+            settings.set_screen_size(size);
+        }
+        if let Some(metres) = pick.distance {
+            settings.set_seat_distance(metres);
         }
         // The colour is still round the menus and the videos that aren't flat.
         ui.add_space(6.0);
@@ -2633,48 +2823,110 @@ pub(super) fn house_lights(ui: &mut egui::Ui, lights: &mut crate::settings::Hous
     });
 }
 
-/// Where a cinema seats you: its row and how much its screen curves, now
-/// and when reset.
+/// Where a cinema seats you: its row and how much its screen curves, and in
+/// a room whose screen comes in sizes the size, now and when reset.
 struct Seat {
     row: u8,
     row_default: u8,
     curvature: f32,
     curvature_default: f32,
+    size: u8,
+    /// Metres from the screen, `None` where the room has you.
+    distance: Option<f32>,
+    distance_default: Option<f32>,
 }
 
-/// The row of `room` to sit in and how much its screen curves; what was
-/// changed.
-fn seat_sliders(ui: &mut egui::Ui, room: CinemaRoom, seat: Seat) -> (Option<u8>, Option<f32>) {
+/// What was changed of a [`Seat`].
+#[derive(Default)]
+struct SeatPick {
+    row: Option<u8>,
+    curvature: Option<f32>,
+    size: Option<u8>,
+    distance: Option<f32>,
+}
+
+/// A screen size's name: Small, Medium or Large of three.
+pub(crate) fn screen_size_name(size: u8, sizes: u8) -> &'static str {
+    match (size, sizes) {
+        (1, _) => tr!("screen-size-small"),
+        (s, n) if s >= n => tr!("screen-size-large"),
+        _ => tr!("screen-size-medium"),
+    }
+}
+
+/// The row of `room` to sit in or how far from its screen, how large that is
+/// and how much it curves: what the room offers of those.
+fn seat_sliders(ui: &mut egui::Ui, room: CinemaRoom, seat: Seat) -> SeatPick {
     let rows = room.rows();
+    let sizes = room.sizes();
     let mut row = f32::from(seat.row.clamp(1, rows));
     let mut curvature = seat.curvature;
     let desc = tr!("adjust-row-desc", rows = rows);
-    let (mut new_row, mut new_curvature) = (None, None);
+    let mut pick = SeatPick::default();
+    let mut distance = room.distance(seat.distance);
+    // A room with one seat, a flat screen and one screen size has nothing
+    // to pick.
+    if rows < 2 && !room.curves() && sizes < 2 && room.distances().is_none() {
+        return pick;
+    }
     widgets::rows(ui, |r| {
-        if r.slider(
-            tr!("adjust-row"),
-            Some(&desc),
-            &mut row,
-            1.0..=f32::from(rows),
-            f32::from(seat.row_default.clamp(1, rows)),
-            "",
-            0,
-        ) {
-            new_row = Some(row.round() as u8);
+        if sizes > 1 {
+            r.row(
+                tr!("adjust-screen-size"),
+                Some(tr!("adjust-screen-size-desc")),
+                |ui| {
+                    // Laid out from the right: the largest first.
+                    let now = seat.size.clamp(1, sizes);
+                    for size in (1..=sizes).rev() {
+                        let name = screen_size_name(size, sizes);
+                        if widgets::chip(ui, name, size == now).clicked() {
+                            pick.size = Some(size);
+                        }
+                    }
+                },
+            );
         }
-        if r.slider(
-            tr!("adjust-curvature"),
-            Some(tr!("adjust-cinema-curvature-desc")),
-            &mut curvature,
-            0.0..=1.0,
-            seat.curvature_default,
-            "",
-            2,
-        ) {
-            new_curvature = Some(curvature);
+        if rows > 1
+            && r.slider(
+                tr!("adjust-row"),
+                Some(&desc),
+                &mut row,
+                1.0..=f32::from(rows),
+                f32::from(seat.row_default.clamp(1, rows)),
+                "",
+                0,
+            )
+        {
+            pick.row = Some(row.round() as u8);
+        }
+        if let Some(all) = room.distances()
+            && r.slider(
+                tr!("adjust-distance"),
+                Some(tr!("adjust-seat-distance-desc")),
+                &mut distance,
+                all,
+                room.distance(seat.distance_default),
+                " m",
+                0,
+            )
+        {
+            pick.distance = Some(distance.round());
+        }
+        if room.curves()
+            && r.slider(
+                tr!("adjust-curvature"),
+                Some(tr!("adjust-cinema-curvature-desc")),
+                &mut curvature,
+                0.0..=1.0,
+                seat.curvature_default,
+                "",
+                2,
+            )
+        {
+            pick.curvature = Some(curvature);
         }
     });
-    (new_row, new_curvature)
+    pick
 }
 
 /// A video's background: with `rooms`, a cinema room can be chosen too.
@@ -2708,14 +2960,15 @@ fn video_background(
                 .cinema_curvature
                 .unwrap_or_else(|| settings.cinema_curvature()),
             curvature_default: settings.cinema_curvature(),
+            size: view.screen_size.unwrap_or_else(|| settings.screen_size()),
+            distance: view.seat_distance.or_else(|| settings.seat_distance()),
+            distance_default: settings.seat_distance(),
         };
-        let (row, curvature) = seat_sliders(ui, room, seat);
-        if row.is_some() {
-            view.cinema_row = row;
-        }
-        if curvature.is_some() {
-            view.cinema_curvature = curvature;
-        }
+        let pick = seat_sliders(ui, room, seat);
+        view.cinema_row = pick.row.or(view.cinema_row);
+        view.cinema_curvature = pick.curvature.or(view.cinema_curvature);
+        view.screen_size = pick.size.or(view.screen_size);
+        view.seat_distance = pick.distance.or(view.seat_distance);
         return;
     }
     // While it follows the global colour that one shows, and changing it
@@ -2778,9 +3031,69 @@ fn colour_picker(
     });
 }
 
-/// Chapters tab: the video's chapters and bookmarks to go to, and how
-/// playback is going.
+/// The row that marks a part of the video to repeat.
+fn loop_part_row(r: &mut widgets::Rows, pb: &crate::playback::Playback, actions: &mut Vec<Action>) {
+    let part = pb.part.range(pb.player.duration());
+    let desc = match part {
+        Some((start, end)) => tr!(
+            "adjust-loop-part-range",
+            start = fmt_time(start),
+            end = fmt_time(end)
+        ),
+        None => tr!("adjust-loop-part-desc").to_string(),
+    };
+    r.row(tr!("adjust-loop-part"), Some(&desc), |ui| {
+        // Laid out right to left.
+        for (label, mark) in [
+            (tr!("adjust-loop-part-end"), PartMark::End),
+            (tr!("adjust-loop-part-start"), PartMark::Start),
+        ] {
+            if widgets::button_sized(ui, None, label, Kind::Secondary, 44.0).clicked() {
+                actions.push(Action::LoopPart(mark));
+            }
+        }
+        if part.is_some()
+            && widgets::icon_button(ui, icons::X, 40.0, false)
+                .tip(tr!("adjust-loop-part-stop"))
+                .clicked()
+        {
+            actions.push(Action::LoopPart(PartMark::Clear));
+        }
+    });
+}
+
+/// The row that goes through the video a frame at a time.
+fn frames_row(r: &mut widgets::Rows, actions: &mut Vec<Action>) {
+    r.row(
+        tr!("action-frames"),
+        Some(tr!("adjust-frames-desc")),
+        |ui| {
+            // Laid out right to left.
+            for (icon, tip, forward) in [
+                (icons::CARET_RIGHT, tr!("action-frame-forward"), true),
+                (icons::CARET_LEFT, tr!("action-frame-back"), false),
+            ] {
+                if widgets::icon_button(ui, icon, 44.0, false)
+                    .tip(tip)
+                    .clicked()
+                {
+                    actions.push(Action::StepFrame(forward));
+                }
+            }
+        },
+    );
+}
+
+/// Chapters tab: single frames, a part of the video to repeat, its chapters
+/// and bookmarks to go to, and how playback is going.
 fn chapters_tab(ui: &mut egui::Ui, pb: &crate::playback::Playback, actions: &mut Vec<Action>) {
+    if pb.player.can_seek() {
+        widgets::rows(ui, |r| {
+            frames_row(r, actions);
+            loop_part_row(r, pb, actions);
+        });
+        ui.add_space(6.0);
+    }
     if pb.markers.is_empty() {
         ui.label(RichText::new(tr!("adjust-no-chapters")).color(theme::TEXT_2));
     } else {
@@ -2915,11 +3228,11 @@ struct Choices<'a> {
 
 impl<'a> Choices<'a> {
     fn new(pb: &'a crate::playback::Playback, language: &str) -> Choices<'a> {
-        let info = pb.player.info();
+        let info = pb.tracks();
         Choices {
             pb,
             server_tracks: pb.transcoding.is_some() && !pb.source_tracks.is_empty(),
-            videos: crate::subtitles::video_rows(info),
+            videos: crate::subtitles::video_rows(pb.player.info()),
             audio: info.audio_streams().collect(),
             subtitles: crate::subtitles::rows(language, info, &pb.subtitle_files),
         }
@@ -2969,11 +3282,11 @@ impl<'a> Choices<'a> {
                     .map_or_else(off, |t| t.title.clone())
             }
             Section::Audio => {
-                let playing = pb.player.audio_stream();
+                let playing = pb.audio_playing();
                 self.audio
                     .iter()
                     .find(|s| playing == Some(s.index))
-                    .map_or_else(off, |s| crate::subtitles::track_name(pb.player.info(), s))
+                    .map_or_else(off, |s| crate::subtitles::track_name(pb.tracks(), s))
             }
             Section::Subtitles => {
                 let server = pb
@@ -3006,7 +3319,7 @@ pub fn tracks_panel(ctx: &egui::Context, v: &mut View) {
     let Some(pb) = v.playback.as_deref() else {
         return;
     };
-    let choices = Choices::new(pb, &v.settings.subtitle_language);
+    let choices = Choices::new(pb, v.settings.subtitle_language());
     let sections = choices.sections();
     let server_tracks = choices.server_tracks;
     let can_time = |kind| matches!(pb.timing(kind), Timing::Kept(_) | Timing::Download);
@@ -3187,7 +3500,7 @@ fn audio_list(
     actions: &mut Vec<Action>,
 ) -> bool {
     let pb = choices.pb;
-    let info = pb.player.info();
+    let info = pb.tracks();
     track_list(
         ui,
         rect,
@@ -3217,13 +3530,9 @@ fn audio_list(
                 }
                 return;
             }
-            let playing = pb.player.audio_stream();
+            let playing = pb.audio_playing();
             for s in &choices.audio {
-                let mut title = crate::subtitles::track_name(info, s);
-                if s.ambisonic {
-                    title += tr!("tracks-spatial");
-                }
-                let detail = format!("{} · {} ch", s.codec, s.channels);
+                let (title, detail) = crate::subtitles::audio_label(info, s);
                 let on = playing == Some(s.index);
                 let row = track_row(ui, &title, &detail, on);
                 if on && fresh {
@@ -3773,7 +4082,8 @@ fn video_list(
 }
 
 /// The Quality list: Automatic, Original, then the heights the server can
-/// transcode to. Picking one plays it from where the video is.
+/// transcode to, each at the data rates it offers. Picking one plays it from
+/// where the video is.
 fn quality_list(
     ui: &mut egui::Ui,
     rect: egui::Rect,
@@ -3812,12 +4122,16 @@ fn quality_list(
             );
             row(ui, tr!("tracks-quality-original"), "", Quality::Original);
             for t in &pb.targets {
-                let detail = if t.seekable {
-                    tr!("tracks-quality-transcode")
-                } else {
-                    tr!("tracks-quality-no-seek")
+                let detail = match t.bitrate {
+                    _ if !t.seekable => tr!("tracks-quality-no-seek").into(),
+                    None => tr!("tracks-quality-transcode").into(),
+                    Some(bits) => {
+                        let mbit = bits as f64 / 1e6;
+                        let rate = if mbit < 2.0 { mbit } else { mbit.round() };
+                        tr!("tracks-quality-rate", rate = rate.to_string())
+                    }
                 };
-                row(ui, &t.label, detail, Quality::Transcode(t.id.clone()));
+                row(ui, &t.label, &detail, Quality::Transcode(t.id.clone()));
             }
         },
     );
@@ -4164,12 +4478,17 @@ mod tests {
     #[test]
     fn the_vr_tab_shows_only_for_3d_vr_videos() {
         use fp_core::format::Projection as P;
-        let shown = |p, s| tabs_shown(VideoFormat::new(p, s), false).contains(&VR_TAB);
+        let shown = |p, s| tabs_shown(VideoFormat::new(p, s), false, true, false).contains(&VR_TAB);
         assert!(shown(P::EQUIRECT_180, StereoLayout::SideBySide));
         assert!(shown(P::EQUIRECT_360, StereoLayout::TopBottom));
         assert!(!shown(P::EQUIRECT_360, StereoLayout::Mono), "one picture");
         assert!(!shown(P::Flat, StereoLayout::SideBySide), "a flat screen");
         assert!(!shown(P::Flat, StereoLayout::Mono));
+        let vr180 = VideoFormat::new(P::EQUIRECT_180, StereoLayout::SideBySide);
+        assert!(
+            !tabs_shown(vr180, true, true, false).contains(&VR_TAB),
+            "in 2D"
+        );
     }
 
     #[test]
@@ -4182,8 +4501,9 @@ mod tests {
     #[test]
     fn hidden_tabs_keep_the_others_places() {
         let flat = VideoFormat::new(Projection::Flat, StereoLayout::Mono);
-        assert_eq!(tabs_shown(flat, false), [0, 1, 3, 4, 5]);
-        assert_eq!(tabs_shown(flat, true), [0, 1, 3, 4, 5, HAPTICS_TAB]);
+        let shown = |sound, haptics| tabs_shown(flat, false, sound, haptics);
+        assert_eq!(shown(true, false), [0, 1, 3, SOUND_TAB, 5, CHAPTERS_TAB]);
+        assert_eq!(shown(false, true), [0, 1, 3, 5, CHAPTERS_TAB, HAPTICS_TAB]);
     }
 
     #[test]

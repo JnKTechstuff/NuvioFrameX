@@ -7,7 +7,7 @@
 use fp_core::source::Entry;
 use fp_sources::{Source, WatchEvent, WatchKind, WatchSession};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
@@ -21,8 +21,8 @@ struct Report {
     source: Arc<dyn Source>,
     session: Arc<WatchSession>,
     event: WatchEvent,
-    /// Set once the server takes one of the playback's reports.
-    heard: Arc<AtomicBool>,
+    /// Told whether the server took it.
+    then: Option<Box<dyn FnOnce(bool) + Send>>,
 }
 
 /// Queues reports for the sending thread; cheap to clone.
@@ -76,8 +76,12 @@ fn deliver(rx: &Receiver<Report>, pending: &AtomicUsize) {
     for r in rx {
         // Behind a slow server, a newer report makes a position update moot.
         let stale = r.event.kind == WatchKind::Tick && pending.load(Ordering::Acquire) > 1;
-        match (!stale).then(|| r.source.report_watch(&r.session, r.event)) {
-            Some(Ok(())) => r.heard.store(true, Ordering::Release),
+        let result = (!stale).then(|| r.source.report_watch(&r.session, r.event));
+        if let Some(then) = r.then {
+            then(matches!(result, Some(Ok(()))));
+        }
+        match result {
+            Some(Ok(())) | None => {}
             Some(Err(e)) if failing != r.session.id => {
                 log::warn!(
                     "watch sync with {}: {:?} not taken: {e}",
@@ -87,7 +91,6 @@ fn deliver(rx: &Receiver<Report>, pending: &AtomicUsize) {
                 failing.clone_from(&r.session.id);
             }
             Some(Err(e)) => log::debug!("watch sync: {:?} not taken: {e}", r.event.kind),
-            None => {}
         }
         pending.fetch_sub(1, Ordering::AcqRel);
     }
@@ -101,7 +104,6 @@ pub struct Watch {
     /// Position, pause and speed seen last frame, and when.
     seen: (f64, bool, f64, Instant),
     last_report: Instant,
-    heard: Arc<AtomicBool>,
 }
 
 impl Watch {
@@ -137,9 +139,8 @@ impl Watch {
             session,
             seen: (position, false, 1.0, Instant::now()),
             last_report: Instant::now(),
-            heard: Arc::default(),
         };
-        w.send(WatchKind::Start, position, false, 1.0);
+        w.send(WatchKind::Start, position, false, 1.0, None);
         w
     }
 
@@ -160,22 +161,31 @@ impl Watch {
         .or_else(|| (self.last_report.elapsed() >= TICK).then_some(WatchKind::Tick));
         self.seen = (position, paused, speed, Instant::now());
         if let Some(kind) = kind {
-            self.send(kind, position, paused, speed);
+            self.send(kind, position, paused, speed, None);
         }
     }
 
-    /// Whether the server has taken a report of this playback.
-    pub fn heard(&self) -> bool {
-        self.heard.load(Ordering::Acquire)
-    }
-
-    /// Tells the server the video closed at `position`.
-    pub fn stop(mut self, position: f64) {
+    /// Tells the server the video closed at `position`, and `then` whether
+    /// it took that, on the sending thread.
+    pub fn stop(mut self, position: f64, then: impl FnOnce(bool) + Send + 'static) {
         let (_, paused, speed, _) = self.seen;
-        self.send(WatchKind::Stop, position, paused, speed);
+        self.send(
+            WatchKind::Stop,
+            position,
+            paused,
+            speed,
+            Some(Box::new(then)),
+        );
     }
 
-    fn send(&mut self, kind: WatchKind, position: f64, paused: bool, speed: f64) {
+    fn send(
+        &mut self,
+        kind: WatchKind,
+        position: f64,
+        paused: bool,
+        speed: f64,
+        then: Option<Box<dyn FnOnce(bool) + Send>>,
+    ) {
         self.last_report = Instant::now();
         self.reports.send(Report {
             source: self.source.clone(),
@@ -186,7 +196,7 @@ impl Watch {
                 paused,
                 speed,
             },
-            heard: self.heard.clone(),
+            then,
         });
     }
 }
@@ -311,11 +321,11 @@ mod tests {
         let rec = Arc::new(Recorder(Mutex::default()));
         let video = |l: &str| Entry::new(l, l, fp_core::EntryKind::Video);
         let a = Watch::start(&reports, rec.clone(), &video("a"), 0.0).unwrap();
-        a.stop(5.0);
+        a.stop(5.0, |_| ());
         let mut b = Watch::start(&reports, rec.clone(), &video("b"), 0.0).unwrap();
         b.update(0.0, false, 1.0, true);
         b.update(0.0, true, 1.0, true);
-        b.stop(0.0);
+        b.stop(0.0, |_| ());
         reports.flush(Duration::from_secs(5));
         let got = rec.0.lock().unwrap().clone();
         let want: Vec<(String, WatchKind)> = [
@@ -341,7 +351,7 @@ mod tests {
         w.update(0.0, false, 1.0, false);
         w.update(120.0, false, 1.0, false);
         w.update(120.0, false, 1.0, true);
-        w.stop(120.0);
+        w.stop(120.0, |_| ());
         reports.flush(Duration::from_secs(5));
         let kinds: Vec<WatchKind> = rec.0.lock().unwrap().iter().map(|r| r.1).collect();
         assert_eq!(kinds, [WatchKind::Start, WatchKind::Stop]);

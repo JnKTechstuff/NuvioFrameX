@@ -11,7 +11,7 @@ use super::{
     video_3d_format,
 };
 use crate::Source;
-use crate::catalog::{CatalogVideoType, CatalogWidth};
+use crate::catalog::{CatalogLanguage, CatalogVideoType, CatalogWidth, continue_watching};
 use crate::error::{Error, Result};
 use crate::json::{array, boolean, get, num, text};
 use crate::timeutil::parse_iso8601;
@@ -35,15 +35,11 @@ const TAGGED: [&str; 5] = ["Movie", "Series", "Episode", "Video", "MusicVideo"];
 /// Image types listings ask tags for.
 const IMAGES: &str = "EnableImageTypes=Primary,Backdrop,Thumb&ImageTypeLimit=1";
 
+/// What a playlist's page lists: the kinds that play.
+const PLAYABLE: &str = "Movie,Episode,Video,MusicVideo,Trailer";
+
 /// Library kinds (`CollectionType`) without video.
-const NOT_VIDEO: [&str; 6] = [
-    "music",
-    "books",
-    "photos",
-    "livetv",
-    "playlists",
-    "audiobooks",
-];
+const NOT_VIDEO: [&str; 5] = ["music", "books", "photos", "livetv", "audiobooks"];
 
 pub use crate::catalog::{
     CatalogFacets as MbFacets, CatalogFilter as MbFilter, CatalogHome as MbHome,
@@ -58,9 +54,10 @@ impl MbKind {
             "Series" => MbKind::Series,
             "Season" => MbKind::Season,
             "Episode" => MbKind::Episode,
-            "Video" => MbKind::Video,
+            "Video" | "Trailer" => MbKind::Video,
             "MusicVideo" => MbKind::MusicVideo,
             "BoxSet" => MbKind::BoxSet,
+            "Playlist" => MbKind::Playlist,
             "Folder" => MbKind::Folder,
             "CollectionFolder" | "UserView" => MbKind::Library,
             "Person" => MbKind::Person,
@@ -78,6 +75,7 @@ fn kind_api(kind: MbKind) -> &'static str {
         MbKind::Video => "Video",
         MbKind::MusicVideo => "MusicVideo",
         MbKind::BoxSet => "BoxSet",
+        MbKind::Playlist => "Playlist",
         MbKind::Folder => "Folder",
         MbKind::Library => "CollectionFolder",
         MbKind::Person => "Person",
@@ -146,11 +144,12 @@ impl MbFilter {
 }
 
 impl MbQuery {
-    /// Path and query string of `/Users/{user}/Items` for this listing.
+    /// Path and query string of this listing.
     pub(crate) fn path(&self, user: &str) -> String {
         let mut q = format!(
-            "/Users/{user}/Items?Recursive={}&SortBy={}&SortOrder={}&StartIndex={}&Limit={}\
+            "{}Recursive={}&SortBy={}&SortOrder={}&StartIndex={}&Limit={}\
              &Fields={LIST_FIELDS}&{IMAGES}&EnableTotalRecordCount=true",
+            self.items_path(user),
             self.recursive,
             self.sort.api(),
             if self.descending {
@@ -177,12 +176,26 @@ impl MbQuery {
         q + &self.filter_params()
     }
 
+    /// Path and query string of a playlist's videos in its own order. Listed
+    /// by their playlist with no sort, Jellyfin and Emby keep that order and
+    /// leave out what isn't a video, which `/Playlists/{id}/Items` doesn't.
+    pub(crate) fn playlist_path(&self, user: &str) -> String {
+        format!(
+            "/Users/{user}/Items?ParentId={}&IncludeItemTypes={PLAYABLE}&StartIndex={}\
+             &Limit={}&Fields={LIST_FIELDS}&{IMAGES}&EnableTotalRecordCount=true",
+            encode_form_value(self.parent.as_deref().unwrap_or_default()),
+            self.start,
+            self.limit.max(1),
+        )
+    }
+
     /// The listing's every item, shuffled by the server, as ids alone: what
     /// a shuffle pages through, so each item comes once.
     pub(crate) fn shuffled_path(&self, user: &str) -> String {
         let mut q = format!(
-            "/Users/{user}/Items?Recursive={}&SortBy=Random&EnableImages=false\
+            "{}Recursive={}&SortBy=Random&EnableImages=false\
              &EnableUserData=false&EnableTotalRecordCount=false",
+            self.items_path(user),
             self.recursive,
         );
         if let Some(p) = &self.parent {
@@ -201,7 +214,8 @@ impl MbQuery {
         q + &self.filter_params()
     }
 
-    /// The tags, genres, years, studios, width, types and ids asked for.
+    /// The tags, genres, years, studios, width, types, age ratings,
+    /// languages and ids asked for.
     fn filter_params(&self) -> String {
         let mut q = String::new();
         let any_of = |values: &[String]| encode_form_value(&values.join("|"));
@@ -226,11 +240,14 @@ impl MbQuery {
         if self.video_types.contains(&CatalogVideoType::ThreeD) {
             q += "&Is3D=true";
         }
+        if self.video_types.contains(&CatalogVideoType::Hdr) {
+            q += "&ExtendedVideoTypes=Hdr10,Hdr10Plus,HyperLogGamma,DolbyVision";
+        }
         let discs: Vec<&str> = self
             .video_types
             .iter()
             .filter_map(|t| match t {
-                CatalogVideoType::ThreeD => None,
+                CatalogVideoType::ThreeD | CatalogVideoType::Hdr => None,
                 CatalogVideoType::Dvd => Some("Dvd"),
                 CatalogVideoType::BluRay => Some("BluRay"),
                 CatalogVideoType::Iso => Some("Iso"),
@@ -239,6 +256,18 @@ impl MbQuery {
         if !discs.is_empty() {
             q += &format!("&VideoTypes={}", discs.join(","));
         }
+        if !self.age_ratings.is_empty() {
+            q += &format!("&OfficialRatings={}", any_of(&self.age_ratings));
+        }
+        for (name, languages) in [
+            ("AudioLanguages", &self.audio_languages),
+            ("SubtitleLanguages", &self.subtitle_languages),
+        ] {
+            if !languages.is_empty() {
+                let any = CatalogLanguage::any_of(languages);
+                q += &format!("&{name}={}", encode_form_value(&any));
+            }
+        }
         if let Some(p) = &self.person {
             q += &format!("&PersonIds={}", encode_form_value(p));
         }
@@ -246,6 +275,16 @@ impl MbQuery {
             q += &format!("&Ids={}", self.ids.join(","));
         }
         q
+    }
+
+    /// Where a listing is asked for. Jellyfin takes languages only at its
+    /// newer address, which older servers don't keep the same.
+    fn items_path(&self, user: &str) -> String {
+        if self.audio_languages.is_empty() && self.subtitle_languages.is_empty() {
+            format!("/Users/{user}/Items?")
+        } else {
+            format!("/Items?UserId={user}&")
+        }
     }
 
     /// The query string a listing's genres, years, studios and tags are
@@ -498,6 +537,7 @@ pub(crate) fn parse_item(v: &Value, base: &str) -> Option<MbItem> {
             .filter(|n| *n >= 0.0)
             .map(|n| n as u32),
         added: text(v, "DateCreated").and_then(|d| parse_iso8601(&d)),
+        last_played: user.and_then(last_played),
         poster,
         landscape,
         backdrop,
@@ -507,8 +547,30 @@ pub(crate) fn parse_item(v: &Value, base: &str) -> Option<MbItem> {
         version: None,
         can_delete: kind.playable() && boolean(v, "CanDelete") == Some(true),
         can_download: kind.playable() && boolean(v, "CanDownload") == Some(true),
+        extra: text(v, "ExtraType").map(|t| extra_kind(&t)),
+        extra_of: None,
         id,
     })
+}
+
+/// When an item was last played, by its `UserData`, Unix seconds.
+pub(super) fn last_played(user: &Value) -> Option<i64> {
+    text(user, "LastPlayedDate").and_then(|d| parse_iso8601(&d))
+}
+
+/// An `ExtraType`'s kind. Emby calls featurettes and shorts clips.
+fn extra_kind(t: &str) -> crate::catalog::ExtraKind {
+    use crate::catalog::ExtraKind;
+    match t {
+        "Trailer" => ExtraKind::Trailer,
+        "Featurette" => ExtraKind::Featurette,
+        "BehindTheScenes" => ExtraKind::BehindTheScenes,
+        "Interview" => ExtraKind::Interview,
+        "DeletedScene" => ExtraKind::DeletedScene,
+        "Scene" | "Sample" => ExtraKind::Scene,
+        "Short" => ExtraKind::Short,
+        _ => ExtraKind::Other,
+    }
 }
 
 pub(super) fn strings(v: &Value, key: &str) -> Vec<String> {
@@ -613,16 +675,24 @@ impl MediaBrowserSource {
         Ok(self
             .libraries()?
             .iter()
-            .filter(|l| !l.is_folder_view() && l.collection_type.as_deref() != Some("boxsets"))
+            .filter(|l| {
+                !l.is_folder_view()
+                    && !matches!(l.collection_type.as_deref(), Some("boxsets" | "playlists"))
+            })
             .map(MbItem::to_entry)
             .collect())
     }
 
     /// One page of a listing; a page of a shuffle (`query.ids`) in the
-    /// shuffle's order.
+    /// shuffle's order, of a playlist in the playlist's.
     pub fn items(&self, query: &MbQuery) -> Result<MbPage> {
         let user = self.user()?;
-        let v = self.api_get_json(&query.path(&user))?;
+        let path = if query.playlist {
+            query.playlist_path(&user)
+        } else {
+            query.path(&user)
+        };
+        let v = self.api_get_json(&path)?;
         let mut page = parse_page(&v, &self.base_url);
         if !query.ids.is_empty() {
             page.items = in_order(page.items, &query.ids);
@@ -638,9 +708,10 @@ impl MediaBrowserSource {
         Ok(ids(&v))
     }
 
-    /// The genres, years, studios and tags of a listing's library, to
-    /// filter it by. Emby has no `/Items/Filters`; its tags are a list of
-    /// their own, as are both servers' genres, studios and years.
+    /// The genres, years, studios, tags, age ratings and languages of a
+    /// listing's library, to filter it by. Emby has no `/Items/Filters`; its
+    /// tags, ratings and languages are lists of their own, as are both
+    /// servers' genres, studios and years.
     pub fn facets(&self, query: &MbQuery) -> Result<MbFacets> {
         let user = self.user()?;
         let scope = query.scope_params(&user);
@@ -652,28 +723,61 @@ impl MediaBrowserSource {
             .filter_map(|y| y.parse().ok())
             .collect();
         years.sort_unstable_by(|a, b| b.cmp(a));
+        // What older servers don't have isn't offered.
+        let newer = |path: String| {
+            self.api_get_json(&path).unwrap_or_else(|e| {
+                log::debug!("filters of {}: {e}", self.name);
+                Value::Null
+            })
+        };
         // Emby (4.7 and 4.10) lists nothing for any disc type.
         let mut video_types = vec![CatalogVideoType::ThreeD];
-        let tags = match self.api_get_json(&format!("/Items/Filters?{scope}")) {
-            Ok(v) => {
-                video_types.extend([
-                    CatalogVideoType::Dvd,
-                    CatalogVideoType::BluRay,
-                    CatalogVideoType::Iso,
-                ]);
-                let mut tags = strings(&v, "Tags");
-                tags.sort_by_key(|t| t.to_lowercase());
-                tags
-            }
-            Err(Error::NotFound(_)) => list("Tags")?,
-            Err(e) => return Err(e),
-        };
+        let (tags, age_ratings, [audio_languages, subtitle_languages]) =
+            match self.api_get_json(&format!("/Items/Filters?{scope}")) {
+                Ok(v) => {
+                    video_types.extend([
+                        CatalogVideoType::Dvd,
+                        CatalogVideoType::BluRay,
+                        CatalogVideoType::Iso,
+                    ]);
+                    let mut tags = strings(&v, "Tags");
+                    tags.sort_by_key(|t| t.to_lowercase());
+                    let filters = newer(format!("/Items/Filters2?{scope}"));
+                    let languages = ["AudioLanguages", "SubtitleLanguages"].map(|kind| {
+                        CatalogLanguage::of(
+                            array(&filters, kind)
+                                .iter()
+                                .filter_map(|l| text(l, "Value")),
+                        )
+                    });
+                    (tags, strings(&v, "OfficialRatings"), languages)
+                }
+                Err(Error::NotFound(_)) => {
+                    let named = |kind: &str| names(&newer(format!("/{kind}{scope}")));
+                    // Emby finds no series by its episodes' languages or HDR.
+                    let videos = query.types.is_empty() || query.types.iter().any(|t| t.playable());
+                    let languages = ["Audio", "Subtitle"].map(|kind| {
+                        if !videos {
+                            return Vec::new();
+                        }
+                        CatalogLanguage::of(named(&format!("StreamLanguages?StreamType={kind}&")))
+                    });
+                    if videos && named("ExtendedVideoTypes?").iter().any(|t| t != "SDR") {
+                        video_types.push(CatalogVideoType::Hdr);
+                    }
+                    (list("Tags")?, named("OfficialRatings?"), languages)
+                }
+                Err(e) => return Err(e),
+            };
         Ok(MbFacets {
             genres: list("Genres")?,
             years,
             studios: list("Studios")?,
             tags,
             video_types,
+            age_ratings,
+            audio_languages,
+            subtitle_languages,
         })
     }
 
@@ -782,6 +886,18 @@ impl MediaBrowserSource {
         Ok(self.stable_items(parse_list(&v, &self.base_url)))
     }
 
+    /// The episodes finished last, the latest first, for when each series was
+    /// last watched.
+    fn finished(&self, limit: usize) -> Result<Vec<MbItem>> {
+        let user = self.user()?;
+        let v = self.api_get_json(&format!(
+            "/Users/{user}/Items?Recursive=true&IncludeItemTypes=Episode&Filters=IsPlayed\
+             &SortBy=DatePlayed&SortOrder=Descending&Limit={limit}&EnableImages=false\
+             &EnableTotalRecordCount=false"
+        ))?;
+        Ok(parse_list(&v, &self.base_url))
+    }
+
     /// Newest additions to a library.
     pub fn latest(&self, library: &str, limit: usize) -> Result<Vec<MbItem>> {
         let user = self.user()?;
@@ -816,36 +932,97 @@ impl MediaBrowserSource {
         Ok(self.stable_items(parse_list(&v, &self.base_url)))
     }
 
+    /// The trailers, then the other extras, of a film, series, season or
+    /// episode. Emby answers only the `/Users/{id}/Items` routes, which
+    /// Jellyfin keeps for older clients.
+    pub fn extras(&self, id: &str) -> Result<Vec<MbItem>> {
+        let user = self.user()?;
+        let mut extras = Vec::new();
+        for list in ["LocalTrailers", "SpecialFeatures"] {
+            let v = self.api_get_json(&format!(
+                "/Users/{user}/Items/{}/{list}",
+                encode_form_value(id)
+            ))?;
+            extras.extend(
+                v.as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|raw| {
+                        !matches!(
+                            text(raw, "ExtraType").as_deref(),
+                            Some("ThemeSong" | "ThemeVideo")
+                        )
+                    })
+                    .filter_map(|raw| parse_item(raw, &self.base_url))
+                    .filter(|item| item.kind.playable()),
+            );
+        }
+        Ok(self.stable_items(extras))
+    }
+
     /// The front page: libraries, then rows that are left out when the
     /// server cannot give them.
     pub fn home(&self) -> Result<MbHome> {
         self.sign_in.ask_again();
-        let mut libraries = self.libraries()?;
-        let soft = |r: Result<Vec<MbItem>>, what: &str| {
-            r.unwrap_or_else(|e| {
-                log::debug!("{what} on {}: {e}", self.name);
-                Vec::new()
-            })
-        };
-        let resume = soft(self.resume(16), "resume");
-        let next_up = soft(self.next_up(None, 16), "next up");
+        let libraries = self.libraries()?;
+        let resume = self.or_none(self.resume(16), "resume");
+        let next_up = self.or_none(self.next_up(None, 16), "next up");
         let latest = libraries
             .iter()
-            .filter(|l| l.collection_type.as_deref() != Some("boxsets"))
-            .map(|l| (l.clone(), soft(self.latest(&l.id, 16), "latest")))
+            .filter(|l| !matches!(l.collection_type.as_deref(), Some("boxsets" | "playlists")))
+            .map(|l| (l.clone(), self.or_none(self.latest(&l.id, 16), "latest")))
             .filter(|(_, items)| !items.is_empty())
             .collect();
+        Ok(MbHome {
+            libraries: self.with_folders(libraries),
+            resume,
+            next_up,
+            latest,
+        })
+    }
+
+    /// The server's part of the app's Home (see [`Catalog::front`]).
+    ///
+    /// [`Catalog::front`]: crate::Catalog::front
+    pub fn front(&self, retry: bool) -> Result<MbHome> {
+        if retry {
+            self.sign_in.ask_again();
+        }
+        let libraries = self.with_folders(self.libraries()?);
+        let resume = self.or_none(self.resume(20), "resume");
+        let next_up = self.or_none(self.next_up(None, 20), "next up");
+        // Emby has them in `resume` already, and none here.
+        let finished = if next_up.is_empty() {
+            Vec::new()
+        } else {
+            self.or_none(self.finished(100), "finished episodes")
+        };
+        let mut resume = continue_watching(resume, next_up, &finished);
+        resume.truncate(20);
+        Ok(MbHome {
+            libraries,
+            resume,
+            ..MbHome::default()
+        })
+    }
+
+    /// A row of a page, which goes on without it when it fails.
+    fn or_none(&self, row: Result<Vec<MbItem>>, what: &str) -> Vec<MbItem> {
+        row.unwrap_or_else(|e| {
+            log::debug!("{what} on {}: {e}", self.name);
+            Vec::new()
+        })
+    }
+
+    /// `libraries`, and our own Folders library where it is asked for and
+    /// the server shows none.
+    fn with_folders(&self, mut libraries: Vec<MbItem>) -> Vec<MbItem> {
         if self.folders_library && !libraries.iter().any(MbItem::is_folder_view) {
             let key = format!("view={FOLDERS_LIBRARY}");
             let location = crate::location::encode(&self.id, "mb", &key);
             libraries.push(MbItem::folders_library(location));
         }
-        Ok(MbHome {
-            libraries,
-            resume,
-            next_up,
-            latest,
-        })
+        libraries
     }
 
     /// Marks or unmarks an item as a favourite on the server.
@@ -871,6 +1048,9 @@ impl crate::Catalog for MediaBrowserSource {
     fn home(&self) -> Result<MbHome> {
         Self::home(self)
     }
+    fn front(&self, retry: bool) -> Result<MbHome> {
+        Self::front(self, retry)
+    }
     fn search(&self, text: &str, limit: usize) -> Result<Vec<(&'static str, Vec<MbItem>)>> {
         Self::search(self, text, limit)
     }
@@ -894,6 +1074,9 @@ impl crate::Catalog for MediaBrowserSource {
     }
     fn episodes(&self, series: &str, season: Option<&str>) -> Result<Vec<MbItem>> {
         Self::episodes(self, series, season)
+    }
+    fn extras(&self, id: &str) -> Result<Vec<MbItem>> {
+        Self::extras(self, id)
     }
     fn set_favorite(&self, id: &str, favorite: bool) -> Result<()> {
         Self::set_favorite(self, id, favorite)
@@ -1097,6 +1280,38 @@ mod tests {
     }
 
     #[test]
+    fn playlists_are_listed_by_kind_and_their_videos_in_their_order() {
+        let library = parse_item(
+            &json!({"Id": "v", "Name": "Playlists", "Type": "UserView", "CollectionType": "playlists"}),
+            BASE,
+        )
+        .unwrap();
+        assert!(holds_video(library.collection_type.as_deref()));
+        let listed = MbQuery::children(&library).path("u");
+        assert!(
+            listed.contains("&ParentId=v&IncludeItemTypes=Playlist"),
+            "{listed}"
+        );
+        let list = parse_item(
+            &json!({"Id": "p 1", "Type": "Playlist", "MediaType": "Video", "ChildCount": 3}),
+            BASE,
+        )
+        .unwrap();
+        assert_eq!((list.kind, list.child_count), (MbKind::Playlist, Some(3)));
+        let page = MbQuery {
+            start: 60,
+            ..MbQuery::children(&list)
+        };
+        assert_eq!(
+            page.playlist_path("u"),
+            format!(
+                "/Users/u/Items?ParentId=p%201&IncludeItemTypes={PLAYABLE}&StartIndex=60\
+                 &Limit=60&Fields={LIST_FIELDS}&{IMAGES}&EnableTotalRecordCount=true"
+            )
+        );
+    }
+
+    #[test]
     fn listing_paths() {
         let q = MbQuery {
             parent: Some("lib 1".into()),
@@ -1170,6 +1385,33 @@ mod tests {
             ..q.clone()
         };
         assert!(page.path("u1").contains("&Ids=b,a"));
+    }
+
+    #[test]
+    fn languages_age_ratings_and_hdr_go_to_the_server() {
+        let tags = |all: &[&str]| CatalogLanguage::of(all.iter().map(ToString::to_string));
+        let q = MbQuery {
+            age_ratings: vec!["PG-13".into(), "R".into()],
+            audio_languages: tags(&["ger", "und", "jpn"]),
+            subtitle_languages: tags(&["en", "eng"]),
+            video_types: vec![CatalogVideoType::Hdr],
+            ..MbQuery::default()
+        };
+        assert_eq!(q.audio_languages.len(), 2);
+        assert_eq!(q.subtitle_languages.len(), 1, "one language, two words");
+        for p in [q.path("u1"), q.shuffled_path("u1")] {
+            // `/Users/u1/Items` ignores languages on Jellyfin.
+            assert!(p.starts_with("/Items?UserId=u1&Recursive="), "{p}");
+            for part in [
+                "&OfficialRatings=PG-13%7CR",
+                "&AudioLanguages=ger%2Cjpn",
+                "&SubtitleLanguages=en%2Ceng",
+                "&ExtendedVideoTypes=Hdr10,",
+            ] {
+                assert!(p.contains(part), "{part} missing from {p}");
+            }
+            assert!(!p.contains("&VideoTypes"));
+        }
     }
 
     #[test]

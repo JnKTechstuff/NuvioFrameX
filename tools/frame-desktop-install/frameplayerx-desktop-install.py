@@ -5,7 +5,7 @@ and adds it to the Steam library. No Developer Mode, PC or SSH needed.
 Runs on the headset as the normal user, with the Python 3 that SteamOS ships
 (standard library only). Install-FramePlayerX.desktop downloads it from the
 latest release and runs it in a terminal, Uninstall-FramePlayerX.desktop
-the same with --remove; by hand:
+the same with --remove, install.sh the same with any options; by hand:
 
   python3 frameplayerx-desktop-install.py                     # latest stable release
   python3 frameplayerx-desktop-install.py --beta              # newest release, betas too
@@ -932,6 +932,9 @@ def main():
             icon = next((p for p in (os.path.join(dest, i) for i in app['icons']) if os.path.isfile(p)), '')
             methods.add(add_to_steam(args.steam, name, exe, dest, icon, os.path.join(dest, app['art'])))
 
+    # An install that failed keeps its download, so the next try is quicker.
+    if not args.zip:
+        shutil.rmtree(cache, ignore_errors=True)
     methods.discard(None)
     say('\nDone.')
     if 'file' in methods and os.environ.get('XDG_CURRENT_DESKTOP') and shutil.which('steamos-session-select'):

@@ -22,7 +22,11 @@ impl App {
             } => self.folder_play_all(source, location, sort, filter, from),
             Action::CancelFolderPlayAll => self.cancel_folder_play_all(),
             Action::PlayFoundFolderVideos => self.play_found_folder_videos(),
-            Action::CatalogPlayAll { source, query } => self.catalog_play_all(source, query),
+            Action::CatalogPlayAll {
+                source,
+                query,
+                from,
+            } => self.catalog_play_all(source, query, from),
             Action::Queue { req, next } => self.queue_video(req, next),
             Action::QueueJump(i) => {
                 if let Some(req) = self.queue.jump(i).cloned() {
@@ -77,6 +81,11 @@ impl App {
                     p.seek_relative(d);
                 }
             }
+            Action::StepFrame(forward) => {
+                if let Some(p) = self.player() {
+                    p.step_frame(forward);
+                }
+            }
             Action::SetSpeed(s) => {
                 if let Some(p) = self.player() {
                     p.set_speed(s.clamp(0.25, 3.0));
@@ -87,6 +96,13 @@ impl App {
                     p.set_volume(v);
                 }
                 self.settings.volume = v;
+            }
+            Action::SetAudioOutput(output) => {
+                self.settings.audio_device = "default".into();
+                self.settings.audio_output = output;
+                if let Some(p) = self.player() {
+                    p.set_audio_output(self.settings.audio_backend());
+                }
             }
             Action::ClosePlayback => self.close_playback(),
             Action::SetFormat(f) => {
@@ -155,9 +171,28 @@ impl App {
             Action::ClearKeyframes => self.edit_view(|p, _| p.keyframes = Default::default()),
             Action::AddBookmark => self.add_bookmark(),
             Action::RemoveBookmark(i) => self.remove_bookmark(i),
+            Action::LoopPart(mark) => {
+                if let Some(p) = &mut self.playback {
+                    let t = p.player.position();
+                    match mark {
+                        ui::PartMark::Start => p.part.mark_start(t),
+                        ui::PartMark::End => p.part.mark_end(t, p.player.seeks()),
+                        ui::PartMark::Clear => p.part.clear(),
+                    }
+                }
+            }
             Action::SelectVideo(i) => self.play_video_track(i),
             Action::SelectAudio(i) => {
                 if let Some(p) = &mut self.playback {
+                    if p.file_tracks.is_some() {
+                        if p.audio_playing() == Some(i) {
+                            return;
+                        }
+                        p.picked.audio = Some(i);
+                        p.save_tracks(&self.services.library);
+                        self.reopen();
+                        return;
+                    }
                     p.player.select_audio(i);
                     p.picked.audio = Some(i);
                     p.request.source_audio = p
@@ -180,9 +215,11 @@ impl App {
                 let r = self.services.library.set_favorite(id, f);
                 self.library_changed("the favorite", |e| tr!("error-save-favorite", error = e), r);
             }
-            Action::SetRating(id, r) => {
-                let r = self.services.library.set_rating(id, r);
-                self.library_changed("the rating", |e| tr!("error-save-rating", error = e), r);
+            Action::SetRating(id, rating) => {
+                self.save_rating(id, rating);
+                if let Ok(Some(r)) = self.services.library.get(id) {
+                    self.rate_feed(&r.source_id, r.location, rating);
+                }
             }
             Action::SetUserFormat(id, f) => {
                 let r = self.services.library.set_user_format(id, f);
@@ -237,6 +274,7 @@ impl App {
             Action::SetSourcePin { source, pin } => self.set_source_pin(&source, pin),
             Action::OpenSource(source) => self.open_source(source),
             Action::Browse { source, location } => self.browse(source, location),
+            Action::TrustKey { source, key } => self.trust_key(source, key),
             Action::Catalog { source, seq, load } => {
                 self.catalog_job(source, seq, load, Duration::ZERO);
             }
@@ -269,6 +307,31 @@ impl App {
             } => self.queue_feed_scenes(&source, urls, front),
             Action::FeedScene { source, url } => self.load_feed_scene(source, url),
             Action::FeedFavorite { source, url, on } => self.mark_feed_favorite(&source, url, on),
+            Action::FeedRating {
+                source,
+                url,
+                rating,
+            } => {
+                if let Ok(Some(r)) = self.services.library.get_by_location(&url) {
+                    self.save_rating(r.id, rating);
+                }
+                self.rate_feed(&source, url, rating);
+            }
+            Action::FeedVersion {
+                source,
+                url,
+                version,
+            } => {
+                if let Some(feed) = self
+                    .services
+                    .opener
+                    .source(&source)
+                    .as_deref()
+                    .and_then(|s| s.as_scene_feed())
+                {
+                    feed.set_version(&url, version.as_deref());
+                }
+            }
             Action::CheckDelete {
                 source_id,
                 location,
@@ -371,15 +434,16 @@ impl App {
                 }
             }
             Action::RetryHardwareDecoder => self.retry_hardware_decoder(),
+            Action::FreeDecoder => self.free_decoder(),
         }
     }
 
     /// What the last credits offer: the series' next episode, when it is
-    /// next in Up next, unless Loop video keeps to this one.
+    /// next in Up next, unless this one, or part of it, repeats.
     pub(super) fn up_next_after_credits(&self) -> Option<usize> {
-        self.queue
-            .next_episode()
-            .filter(|_| !self.settings.loop_video)
+        let repeats =
+            self.settings.loop_video || self.playback.as_ref().is_some_and(Playback::repeats_part);
+        self.queue.next_episode().filter(|_| !repeats)
     }
 
     /// The open video's player.
@@ -516,17 +580,21 @@ impl App {
                 let _ = playback::wait_closed(Duration::from_secs(5));
             }
             let result = opener.delete_in(target.source_id.as_deref(), &target.location);
-            Job::Deleted { target, result }
+            Job::Deleted {
+                target,
+                playing: wait_playback,
+                result,
+            }
         });
     }
 
     /// Closes `p`, and shows on its row in the folder listed, which isn't
     /// listed again, how far it got, as its server or the watch history
-    /// now has it: neither keeps a play with the history off and no
-    /// server, and a video once watched stays watched.
+    /// now has it: neither keeps a play with the history off or paused and
+    /// no server, and a video once watched stays watched.
     pub(super) fn close_video(&mut self, p: Playback) {
         let location = p.request.location.clone();
-        let kept = p.reports_watching() || self.settings.watch_history;
+        let kept = p.reports_watching() || p.kept_in_history();
         let (at, length) = (p.player.position(), p.player.duration());
         let ended = p.player.state() == PlayerState::Ended;
         p.close(&self.services.library);
@@ -687,6 +755,14 @@ impl App {
         self.ui.invalidate();
         // The frames where videos were left off go.
         self.services.wake_worker();
+    }
+
+    fn save_rating(&mut self, id: fp_library::MediaId, rating: u8) {
+        if let Some(p) = self.playback.as_mut().filter(|p| p.record_id == Some(id)) {
+            p.rating = rating;
+        }
+        let r = self.services.library.set_rating(id, rating);
+        self.library_changed("the rating", |e| tr!("error-save-rating", error = e), r);
     }
 
     /// After a change to the library: re-query what shows it, and say so

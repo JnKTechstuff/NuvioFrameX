@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "Choose the language videos start in when they have several audio tracks. It's under Settings › Sound and subtitles, Audio language. Pick Automatic there, or for subtitles, to follow the app's language.",
+  "de": "Wählen Sie die Sprache, in der Videos mit mehreren Tonspuren beginnen, unter Einstellungen › Ton und Untertitel, „Tonsprache“. Mit „Automatisch“ folgt sie der Sprache der App, auch bei Untertiteln.",
+  "es": "Elige el idioma en el que empiezan los vídeos con varias pistas de audio, en Ajustes › Sonido y subtítulos, Idioma del audio. Con Automático sigue el idioma de la aplicación, también en los subtítulos.",
+  "fr": "Choisissez la langue dans laquelle démarrent les vidéos qui ont plusieurs pistes audio, dans Paramètres › Son et sous-titres, Langue audio. Avec Automatique, elle suit la langue de l’application, pour les sous-titres aussi.",
+  "pl": "Wybierz język, w którym zaczynają się filmy z kilkoma ścieżkami dźwięku, w Ustawienia › Dźwięk i napisy, Język dźwięku. Opcja Automatycznie oznacza język aplikacji, także dla napisów.",
+  "ja": "音声が複数ある映像を、どの言語で始めるか選べるようになりました。設定 › 音声と字幕の「音声の言語」で選べます。「自動」を選ぶとアプリの言語に従います。字幕でも選べます。",
+  "zh-CN": "视频有多条音轨时，可以选择用哪种语言开始播放。请在“设置 › 声音和字幕”的“音频语言”中选择。选择“自动”会跟随应用的语言，字幕也可以这样设置。",
+  "zh-TW": "影片有多條音軌時，可以選擇用哪種語言開始播放。請在「設定 › 聲音與字幕」的「音訊語言」中選擇。選擇「自動」會使用應用程式的語言，字幕也可以這樣設定。"
+}

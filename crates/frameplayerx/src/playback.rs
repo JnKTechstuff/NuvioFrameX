@@ -1,12 +1,14 @@
 //! The media currently open: player, format, adjustments, scripts,
 //! subtitles and markers, plus progress bookkeeping in the library.
 
-use crate::services::Opener;
+use crate::audio_track;
+use crate::file_tracks::FileTracks;
+use crate::services::{OpenError, Opener};
 use crate::settings::Settings;
 use crate::subtitles::{self, Pick};
 use crate::watch::{Reports, Watch};
 use fp_core::format::{self, ContainerHints, DetectedFormat, Evidence, VideoFormat};
-use fp_core::source::{Entry, EntryKind, SubtitleFile};
+use fp_core::source::{Entry, EntryKind, ServerView, SubtitleFile};
 use fp_core::sync::lock;
 use fp_core::view::{BackgroundEnvironment, Keyframes, ViewSettings};
 use fp_core::{PlaybackStatus, playback::now_ms};
@@ -80,7 +82,7 @@ pub enum Timing {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Quality {
     /// The file; when it can't play here, the server transcodes it to the
-    /// tallest height it offers.
+    /// tallest height it offers, at the data rate that suits it.
     #[default]
     Automatic,
     /// The file, whatever happens.
@@ -119,6 +121,9 @@ pub struct Playback {
     pub request: OpenRequest,
     pub title: String,
     pub record_id: Option<MediaId>,
+    /// Its stars, 0 for none: its server's where that takes new ones, else
+    /// the library's.
+    pub rating: u8,
     session: Option<SessionId>,
     pub format: VideoFormat,
     pub evidence: Evidence,
@@ -140,10 +145,13 @@ pub struct Playback {
     /// identifies. None once it has, and for another video track than the
     /// file's own, as the library keeps only that one's format.
     format_search: Option<SecondReader<DetectedFormat>>,
-    /// No colour is picked for this video's chroma key, so it starts with
-    /// the one found in it: none had its own key when opened, and none was
-    /// picked since.
+    /// No colour is known for this video's chroma key, so it starts with the
+    /// one found in it: neither it nor its server had one when opened, and
+    /// none was picked since.
     colour_open: bool,
+    /// How far apart the lenses that filmed it were, metres, if its server
+    /// says.
+    pub lens_spacing: Option<f32>,
     pub heatmap: Option<Heatmap>,
     pub markers: Vec<Marker>,
     pub(crate) trickplay: Option<crate::trickplay::Preview>,
@@ -153,12 +161,20 @@ pub struct Playback {
     pub subtitle_signature: fp_library::OriginalSubtitleSignature,
     /// The subtitles Subtitles on / off last turned off, to turn back on.
     pub last_subtitles: Option<Pick>,
+    /// [`Settings::audio_delay_ms`], put on the player with its track's own.
+    pub audio_delay_ms: i32,
     /// The video track, audio and subtitles picked for this video in the
     /// player (see [`Self::save_tracks`]).
     pub picked: fp_library::PickedTracks,
     pub script_count: usize,
     last_save: Instant,
     pub notice: Option<Notice>,
+    /// This open already tried freeing the hardware decoder: don't offer it
+    /// a second time if decoding still went to software.
+    pub after_free_decoder: bool,
+    /// Free decoder showed, and was weighed up once for freeing it
+    /// automatically (see [`Self::take_free_offer`]).
+    free_offer_taken: bool,
     /// Last decoding check: when, and the player's stall and frame counts.
     decode_check: (Instant, u64, u64, u64),
     /// Damaged stretches jumped over so far, and the seconds of video they
@@ -181,8 +197,28 @@ pub struct Playback {
     /// What the server is transcoding it to; `None` for the file as it is.
     pub transcoding: Option<TranscodeTarget>,
     pub source_tracks: Vec<fp_sources::PlaybackTrack>,
+    /// The file's own tracks, while Jellyfin or Emby transcodes it.
+    pub file_tracks: Option<FileTracks>,
     /// Skip intro, Skip credits and Up next as it plays.
     pub skips: crate::skips::Skips,
+    pub part: crate::loop_part::LoopPart,
+}
+
+/// What [`Playback::next_audio`] found, and its name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NextAudio {
+    Stream(usize, String),
+    /// One the server puts in the stream it transcodes, by its id.
+    Source(String, String),
+}
+
+/// The one after the one that is `on`, the first after the last. None with
+/// fewer than two.
+fn after<T>(items: &[T], on: impl Fn(&T) -> bool) -> Option<&T> {
+    let next = items.iter().position(on).map_or(0, |i| i + 1);
+    items
+        .get(next % items.len().max(1))
+        .filter(|_| items.len() > 1)
 }
 
 /// The size, each way, the backdrop's picture is scaled to fit: plenty of
@@ -351,6 +387,9 @@ fn middle_backdrop(grabber: &mut Grabber, length: f64) -> fp_media::Result<Optio
 pub struct Opened {
     pub playback: Playback,
     pub scripts: Vec<(Axis, Script)>,
+    /// Where the video was before its file was renamed, moved or replaced
+    /// ([`crate::follow`]).
+    pub were: Vec<String>,
 }
 
 fn title_from_name(name: &str) -> String {
@@ -383,14 +422,64 @@ fn kept_with_video(mut s: ViewSettings, format: VideoFormat) -> ViewSettings {
     s
 }
 
-/// Opens media; blocking (network probing), so run it on a job thread.
+/// The adjustments a video with none saved starts with: `view`, and the
+/// chroma key its server asks for (`told`), unless it has its own mask.
+/// True when the key's colour is still to be found in the picture.
+fn starting_view(mut view: ViewSettings, told: &ServerView) -> (ViewSettings, bool) {
+    if !told.chroma_key || told.masked {
+        return (view, false);
+    }
+    view.chroma_key = true;
+    view.key_own = Some(true);
+    if let Some(c) = told.key_color {
+        view.key_color = fp_render::backdrop::pure(c);
+    }
+    (view, told.key_color.is_none())
+}
+
+/// Opens media; blocking (network probing), so run it on a job thread. A
+/// video whose file is gone opens from where that is now, if it is found.
 pub fn open(
-    mut req: OpenRequest,
+    req: OpenRequest,
     opener: &Opener,
     library: &Library,
     settings: &Settings,
     reports: &Reports,
 ) -> Result<Opened, String> {
+    let asked = req.clone();
+    open_request(req, None, opener, library, settings, reports)
+        .or_else(|e| {
+            let Some((was, entry)) = e
+                .gone
+                .then(|| crate::follow::find(opener, library, &asked))
+                .flatten()
+            else {
+                return Err(e);
+            };
+            log::info!("gone from where it was: opening {}", entry.location);
+            let now = OpenRequest {
+                location: entry.location.clone(),
+                entry: Some(entry),
+                // The other file's tracks.
+                source_audio: None,
+                source_subtitle: None,
+                ..asked
+            };
+            open_request(now, Some(was), opener, library, settings, reports)
+        })
+        .map_err(|e| e.message)
+}
+
+/// Opens `req` where it says. `was`: the video asked for, whose file is gone
+/// and which `req` was found to be.
+fn open_request(
+    mut req: OpenRequest,
+    was: Option<MediaId>,
+    opener: &Opener,
+    library: &Library,
+    settings: &Settings,
+    reports: &Reports,
+) -> Result<Opened, OpenError> {
     req.source_id = req.bound_source_id()?;
     let legacy_record = (!fp_sources::is_source_location(&req.location))
         .then(|| library.get_by_location(&req.location).ok().flatten())
@@ -416,7 +505,7 @@ pub fn open(
             e
         }),
         (Some(e), Some(src)) if fp_sources::is_source_location(&e.location) => {
-            Some(src.details(e).map_err(|e| crate::ui::errors::source(&e))?)
+            Some(src.details(e).map_err(|e| OpenError::from(&e))?)
         }
         (Some(e), Some(src)) => Some(src.details(e).unwrap_or_else(|_| e.clone())),
         // From the library or home: a server's details still carry the
@@ -431,7 +520,7 @@ pub fn open(
             let e = Entry::new(title, req.location.clone(), EntryKind::Video);
             let details = src.details(&e);
             if fp_sources::is_source_location(&req.location) {
-                Some(details.map_err(|e| crate::ui::errors::source(&e))?)
+                Some(details.map_err(|e| OpenError::from(&e))?)
             } else {
                 details.ok()
             }
@@ -494,7 +583,17 @@ pub fn open(
             Some(_) => {}
         }
     }
-    let failed = |e: String| {
+    let were = match &record {
+        Some(r) if download.is_none() => {
+            crate::follow::take_over(opener, library, r, entry.as_ref(), was)
+        }
+        _ => Vec::new(),
+    };
+    if !were.is_empty() {
+        created = None;
+        record = record.and_then(|r| library.get(r.id).ok().flatten());
+    }
+    let failed = |e: OpenError| {
         if let Some(id) = created
             && let Err(err) = library.remove_media(id)
         {
@@ -504,15 +603,18 @@ pub fn open(
     };
 
     // Watched offline last time, the headset's resume point is the newer.
-    let played_offline = download.as_ref().is_some_and(|(_, d)| d.played_offline);
+    let played_offline = record
+        .as_ref()
+        .is_some_and(|r| library.played_offline(r.id).unwrap_or(false));
     let start_at = req
         .start_at
         .or_else(|| {
             resume_point(
+                // To the server, one that takes over from another is new.
                 entry
                     .as_ref()
                     .and_then(|e| e.resume)
-                    .filter(|_| !played_offline),
+                    .filter(|at| !played_offline && (were.is_empty() || *at > 0.0)),
                 record.as_ref().map(|r| r.resume_position),
                 settings,
             )
@@ -604,26 +706,39 @@ pub fn open(
     }
     // The video stream the file plays when none is picked.
     let own_video = std::cell::Cell::new(None);
-    let open_player = |src: Arc<dyn fp_core::ByteSource>, config: PlayerConfig| {
+    // `asked`: the subtitles its server was asked to put in a transcode.
+    let open_player = |src: Arc<dyn fp_core::ByteSource>,
+                       config: PlayerConfig,
+                       asked: Option<Pick>| {
         let direct = config.timeline.is_none();
         let server_tracks = !direct && !source_tracks.is_empty();
         let mut pick = Pick::Off;
         Player::open(src, &name, config, |info| {
             own_video.set(info.video);
+            if let Some(asked) = asked {
+                pick = asked;
+                let own = info.subtitle_streams().next().map(|s| s.index);
+                return fp_media::Tracks {
+                    video: None,
+                    audio: None,
+                    subtitle: own.filter(|_| pick.stream().is_some()),
+                };
+            }
             let audio = if server_tracks {
                 None
             } else {
-                req.source_audio
+                let asked = req
+                    .source_audio
                     .as_ref()
                     .and_then(|id| source_tracks.iter().find(|t| !t.subtitle && t.id == *id))
-                    .and_then(|t| t.index)
-                    .or(picked.audio)
+                    .and_then(|t| t.index);
+                audio_track::starting(asked.or(picked.audio), settings.audio_language(), info)
             };
             pick = subtitles::starting(
                 picked.subtitles.as_ref(),
                 audio,
                 settings.subtitles,
-                &settings.subtitle_language,
+                settings.subtitle_language(),
                 info,
                 &starting_files,
                 &name,
@@ -680,9 +795,7 @@ pub fn open(
         .is_some_and(|s| s.kind() == fp_sources::SourceKind::Plex)
         && let Some(session) = source_session.as_mut()
     {
-        if req.source_audio.is_some() {
-            session.audio_stream = req.source_audio.clone();
-        }
+        session.audio_stream = req.source_audio.clone();
         session.subtitle_stream = Some(req.source_subtitle.clone().unwrap_or_else(|| "0".into()));
     }
     let targets = source
@@ -695,7 +808,6 @@ pub fn open(
             src.transcode_targets(&video)
         })
         .unwrap_or_default();
-    let user_format = record.as_ref().and_then(|r| r.user_format);
     let duration = entry
         .as_ref()
         .and_then(|e| e.duration)
@@ -703,26 +815,69 @@ pub fn open(
         .unwrap_or(0.0);
     // From where it was asked to start when the server can start it there
     // (and so seek), else from the beginning.
+    let file_tracks = std::cell::RefCell::new(None);
     let transcoded = |t: &TranscodeTarget| {
-        let fail = |e: String| format!("{label} ({}): {e}", t.label);
+        let fail = |e: String| OpenError::from(format!("{label} ({}): {e}", t.label));
         let src = source.clone().ok_or_else(|| fail("no server".into()))?;
-        let restart = restart_at(src, &location, t, source_session.clone());
+        let mut session = source_session.clone();
+        let mut asked = None;
+        // Plex would save them for its other apps too, so there only picked
+        // tracks are asked for.
+        if src.kind() == fp_sources::SourceKind::MediaBrowser
+            && let Some(session) = &mut session
+        {
+            let video = entry
+                .clone()
+                .unwrap_or_else(|| Entry::new(name.clone(), location.clone(), EntryKind::Video));
+            let tracks = src.playback_tracks(&video).unwrap_or_else(|e| {
+                log::warn!("{label}: the file's tracks: {e}");
+                Vec::new()
+            });
+            let mut tracks = FileTracks::new(&name, &tracks);
+            asked =
+                tracks.as_mut().map(
+                    |t| match t.ask(session, &picked, settings, &starting_files) {
+                        Pick::File(i) => Pick::File(eligible[i]),
+                        pick => pick,
+                    },
+                );
+            file_tracks.replace(tracks);
+        }
         let first = if t.seekable { start_at } else { 0.0 };
-        let stream = restart(first).map_err(fail)?;
+        let mut restart = restart_at(src.clone(), &location, t, session.clone());
+        let mut stream = restart(first);
+        // The video goes before subtitles its server can't put in.
+        if let Err(e) = &stream
+            && let Some(session) = session.as_mut().filter(|s| s.subtitle_stream.is_some())
+            && let Some(tracks) = file_tracks.borrow_mut().as_mut()
+        {
+            log::warn!("{label}: {e}; asking for it without subtitles");
+            session.subtitle_stream = None;
+            tracks.subtitles = None;
+            asked = Some(Pick::Off);
+            restart = restart_at(src, &location, t, Some(session.clone()));
+            stream = restart(first);
+        }
+        let stream = stream.map_err(fail)?;
         let config = PlayerConfig {
             timeline: Some(fp_media::Timeline {
                 start: first,
                 duration,
                 restart: t.seekable.then_some(restart),
             }),
-            ..player_config(settings, 0.0, user_format)
+            ..player_config(settings, 0.0, record.as_ref())
         };
-        open_player(stream, config).map_err(|e| fail(crate::ui::errors::media(&e)))
+        open_player(stream, config, asked).map_err(|e| fail(crate::ui::errors::media(&e)))
     };
     let asked = req
         .transcode
         .as_ref()
         .and_then(|id| targets.iter().find(|t| &t.id == id))
+        .cloned();
+    let automatic = targets
+        .iter()
+        .find(|t| t.automatic)
+        .filter(|_| req.quality == Quality::Automatic)
         .cloned();
     let mut notice = None;
     // Read over a network: downloads wait while it plays.
@@ -735,54 +890,49 @@ pub fn open(
         None => {
             let src = match (&source, &source_session) {
                 (Some(src), Some(session)) => match src.open_playback(&location, session) {
-                    Ok(bytes) => Ok(Some(bytes)),
-                    Err(e)
-                        if src.kind() == fp_sources::SourceKind::Plex
-                            && req.quality == Quality::Automatic
-                            && !targets.is_empty()
-                            && matches!(e, fp_sources::Error::Unsupported(_)) =>
-                    {
-                        log::info!("{label}: {e}; asking Plex to transcode");
-                        Ok(None)
-                    }
-                    Err(e) => Err(crate::ui::errors::source(&e)),
+                    Ok(bytes) => Ok(Ok(bytes)),
+                    Err(e) => match &automatic {
+                        Some(t)
+                            if src.kind() == fp_sources::SourceKind::Plex
+                                && matches!(e, fp_sources::Error::Unsupported(_)) =>
+                        {
+                            log::info!("{label}: {e}; asking Plex to transcode");
+                            Ok(Err(t.clone()))
+                        }
+                        _ => Err(OpenError::from(&e)),
+                    },
                 },
                 _ => match &download {
-                    Some((_, d)) => opener.open_in(None, &d.video_location()),
-                    None => opener.open_in(req.source_id.as_deref(), &location),
+                    Some((_, d)) => opener.open_video(None, &d.video_location()),
+                    None => opener.open_video(req.source_id.as_deref(), &location),
                 }
-                .map(Some),
+                .map(Ok),
             }
             .map_err(failed)?;
-            streams = src.as_ref().is_none_or(|s| s.remote());
-            match src.map(|src| open_player(src, player_config(settings, start_at, user_format))) {
-                Some(Ok((p, pick))) => (p, pick, None),
-                Some(Err(e))
-                    if e.cannot_play_here()
-                        && req.quality == Quality::Automatic
-                        && !targets.is_empty() =>
-                {
-                    let t = targets[0].clone();
-                    log::warn!("{label}: {e}; the server transcodes it to {}", t.label);
-                    let (p, pick) = transcoded(&t).map_err(failed)?;
+            streams = src.as_ref().map_or(true, |s| s.remote());
+            let config = player_config(settings, start_at, record.as_ref());
+            let mut instead = |t: TranscodeTarget| {
+                transcoded(&t).map(|(p, pick)| {
                     notice = Some(Notice::new(
                         tr!("notice-pill-transcoding"),
                         tr!("transcode-cannot-play", quality = t.label.as_str()),
                     ));
                     (p, pick, Some(t))
-                }
-                Some(Err(e)) => {
-                    return Err(failed(format!("{label}: {}", crate::ui::errors::media(&e))));
-                }
-                None => {
-                    let t = targets[0].clone();
-                    let (p, pick) = transcoded(&t).map_err(failed)?;
-                    notice = Some(Notice::new(
-                        tr!("notice-pill-transcoding"),
-                        tr!("transcode-cannot-play", quality = t.label.as_str()),
-                    ));
-                    (p, pick, Some(t))
-                }
+                })
+            };
+            match src {
+                Ok(src) => match (open_player(src, config, None), automatic) {
+                    (Ok((p, pick)), _) => (p, pick, None),
+                    (Err(e), Some(t)) if e.cannot_play_here() => {
+                        log::warn!("{label}: {e}; the server transcodes it to {}", t.label);
+                        instead(t).map_err(failed)?
+                    }
+                    (Err(e), _) => {
+                        let e = format!("{label}: {}", crate::ui::errors::media(&e));
+                        return Err(failed(e.into()));
+                    }
+                },
+                Err(t) => instead(t).map_err(failed)?,
             }
         }
     };
@@ -793,8 +943,21 @@ pub fn open(
     }
     let info = player.info().clone();
     let other_video = info.video != own_video.get();
+    let st = player.stats();
     if settings.hardware_decoding {
-        warn_if_software(&label, &info, &player.stats());
+        warn_if_software(&label, &info, &st);
+        if notice.is_none()
+            && !st.hardware
+            && st.hardware_holders.browser_blocks
+            && let Some(v) = info.video_stream()
+        {
+            notice = Some(slow_decode_notice(
+                v,
+                true,
+                st.hardware_error.as_deref(),
+                &st.hardware_holders,
+            ));
+        }
     }
     let (resolved, detected) = detect_format(
         &name,
@@ -848,10 +1011,12 @@ pub fn open(
         _ => None,
     };
 
-    let settings_v = record
+    let told = entry.as_ref().map(|e| e.view).unwrap_or_default();
+    let (settings_v, find_colour) = record
         .as_ref()
         .and_then(|r| r.view_settings)
-        .unwrap_or_else(|| settings.new_video_view());
+        .map(|saved| (saved, false))
+        .unwrap_or_else(|| starting_view(settings.new_video_view(), &told));
     let keyframes = record
         .as_ref()
         .map(|r| r.keyframes.clone())
@@ -865,10 +1030,15 @@ pub fn open(
         .unwrap_or_else(|| title_from_name(&name));
     let markers = markers(&info, entry.as_ref(), record.as_ref(), library);
     let record_id = record.as_ref().map(|r| r.id);
+    let rating = entry
+        .as_ref()
+        .and_then(|e| e.rating)
+        .or(record.as_ref().map(|r| r.rating))
+        .unwrap_or(0);
     // Without a session nothing of this play is kept: no history, no
     // resume point.
     let session = record_id
-        .filter(|_| settings.watch_history)
+        .filter(|_| settings.watch_history && !settings.history_paused)
         .and_then(|id| library.start_playback(id).ok());
     // The server's are of the file's own video track.
     let trickplay = source
@@ -912,6 +1082,7 @@ pub fn open(
         },
         title,
         record_id,
+        rating,
         session,
         format: resolved.format,
         evidence: resolved.evidence,
@@ -922,7 +1093,8 @@ pub fn open(
         key_saved_at: Instant::now(),
         backdrop,
         format_search,
-        colour_open: !settings_v.own_key(),
+        colour_open: find_colour || !settings_v.own_key(),
+        lens_spacing: told.lens_spacing,
         keyframes,
         settings_dirty: false,
         heatmap,
@@ -933,10 +1105,13 @@ pub fn open(
         managed_subtitles,
         subtitle_signature: original,
         last_subtitles: None,
+        audio_delay_ms: settings.audio_delay_ms,
         picked,
         script_count: scripts.len(),
         last_save: Instant::now(),
         notice,
+        after_free_decoder: false,
+        free_offer_taken: false,
         decode_check: (Instant::now(), 0, 0, 0),
         damaged_jumps: 0,
         damaged_skipped: 0.0,
@@ -949,10 +1124,16 @@ pub fn open(
         targets,
         transcoding,
         source_tracks,
+        file_tracks: file_tracks.into_inner(),
         skips: Default::default(),
+        part: Default::default(),
     };
     playback.apply_timing();
-    Ok(Opened { playback, scripts })
+    Ok(Opened {
+        playback,
+        scripts,
+        were,
+    })
 }
 
 /// The finished download of the video at `location`, under the location
@@ -1025,27 +1206,28 @@ fn restart_at(
     })
 }
 
-/// The player's settings for a video, frame sequential and interlaced or not
-/// as the viewer last said in `user_format`, else by its labels and headers.
+/// The player's settings for a video, with the sound saved in its `record`,
+/// and frame sequential and interlaced or not as the viewer last said there,
+/// else by its labels and headers.
 fn player_config(
     settings: &Settings,
     start_at: f64,
-    user_format: Option<VideoFormat>,
+    record: Option<&fp_library::MediaRecord>,
 ) -> PlayerConfig {
+    let user_format = record.and_then(|r| r.user_format);
+    let view = record.and_then(|r| r.view_settings).unwrap_or_default();
     PlayerConfig {
         hw_decode: if settings.hardware_decoding {
             fp_media::HwDecode::Auto
         } else {
             fp_media::HwDecode::Off
         },
-        audio: fp_media::audio::output::Backend::Alsa {
-            device: settings.audio_device.clone(),
-            latency_ms: 80,
-        },
+        audio: settings.audio_backend(),
         start_at,
         volume: settings.volume,
         frame_sequential: user_format.map(|f| f.stereo == format::StereoLayout::FrameSequential),
         deinterlace: user_format.and_then(|f| f.interlaced),
+        sound: settings.sound.of(&view).into(),
         ..Default::default()
     }
 }
@@ -1139,9 +1321,12 @@ fn detect_format(
         .unwrap_or((0, 0));
     let user = record.and_then(|r| r.user_format);
     let declared = declared_format(entry, record);
-    let hints = if info.hints.projection.is_some() || info.hints.stereo.is_some() {
+    let told = entry.map(|e| e.view).unwrap_or_default();
+    let mut masked = told.masked;
+    let mut hints = if info.hints.projection.is_some() || info.hints.stereo.is_some() {
         declared.map_or(info.hints, |f| info.hints.with_projection_of(&f))
     } else if let Some(f) = declared {
+        masked |= f.alpha_packed;
         ContainerHints {
             projection: Some(f.projection),
             stereo: Some(f.stereo),
@@ -1150,6 +1335,8 @@ fn detect_format(
     } else {
         info.hints
     };
+    // The server was told of eyes the file has the wrong way round.
+    hints.eyes_swapped |= told.eyes_swapped && hints.stereo.is_some_and(|s| s.is_stereo());
     let seen = record
         .map(|r| r.detected)
         .filter(|d| d.evidence == Evidence::Picture && !other_video);
@@ -1160,6 +1347,7 @@ fn detect_format(
         if d.evidence == Evidence::Default {
             d.format = settings.default_format;
         }
+        d.format.alpha_packed |= masked && d.evidence != Evidence::User;
         d
     };
     let resolved = unidentified(format::resolve(user, hints, name, w, h));
@@ -1404,11 +1592,18 @@ pub fn room_for(environment: BackgroundEnvironment) -> Option<fp_render::CinemaR
     let room = match environment {
         BackgroundEnvironment::Classic => fp_render::CinemaRoom::Classic,
         BackgroundEnvironment::Luxe => fp_render::CinemaRoom::Luxe,
+        BackgroundEnvironment::Den => fp_render::CinemaRoom::Den,
+        BackgroundEnvironment::Park => fp_render::CinemaRoom::Park,
         BackgroundEnvironment::Colour
         | BackgroundEnvironment::Aurora
         | BackgroundEnvironment::UseGlobal => return None,
     };
     room.is_available().then_some(room)
+}
+
+/// What the server marks in the video.
+fn segments(request: &OpenRequest) -> &[fp_core::source::Segment] {
+    request.entry.as_ref().map_or(&[], |e| &e.segments)
 }
 
 impl Playback {
@@ -1432,8 +1627,27 @@ impl Playback {
     pub fn subtitles_showing(&self) -> Pick {
         match (self.active_subtitle_file, self.player.subtitle_stream()) {
             (Some(i), _) => Pick::File(i),
-            (None, Some(s)) => Pick::Stream(s),
+            (None, Some(s)) => {
+                let file = self.file_tracks.as_ref();
+                Pick::Stream(file.map_or(Some(s), |t| t.subtitles).unwrap_or(s))
+            }
             (None, None) => Pick::Off,
+        }
+    }
+
+    /// The audio and subtitles to choose from: what plays has them, or the
+    /// file does that Jellyfin or Emby transcodes.
+    pub fn tracks(&self) -> &fp_media::MediaInfo {
+        self.file_tracks
+            .as_ref()
+            .map_or_else(|| self.player.info(), |t| &t.info)
+    }
+
+    /// The one of [`Self::tracks`] that is heard.
+    pub fn audio_playing(&self) -> Option<usize> {
+        match &self.file_tracks {
+            Some(t) => t.audio,
+            None => self.player.audio_stream(),
         }
     }
 
@@ -1441,6 +1655,23 @@ impl Playback {
     /// the stream it transcodes.
     pub fn server_tracks(&self) -> bool {
         self.transcoding.is_some() && !self.source_tracks.is_empty()
+    }
+
+    /// The audio track after the one playing, in the picker's order and
+    /// round to its first; None with no other.
+    pub fn next_audio(&self) -> Option<NextAudio> {
+        if self.server_tracks() {
+            let tracks: Vec<_> = self.source_tracks.iter().filter(|t| !t.subtitle).collect();
+            let picked = self.request.source_audio.as_deref();
+            let next = after(&tracks, |t| picked.map_or(t.selected, |id| id == t.id))?;
+            return Some(NextAudio::Source(next.id.clone(), next.title.clone()));
+        }
+        let info = self.tracks();
+        let tracks: Vec<_> = info.audio_streams().collect();
+        let playing = self.audio_playing();
+        let next = after(&tracks, |s| playing == Some(s.index))?;
+        let (title, detail) = subtitles::audio_label(info, next);
+        Some(NextAudio::Stream(next.index, format!("{title} · {detail}")))
     }
 
     /// Whether one of the server's own subtitles is showing, drawn into the
@@ -1459,6 +1690,11 @@ impl Playback {
         self.watch.is_some() || self.pending_watch.is_some()
     }
 
+    /// The watch history keeps this play and where it got.
+    pub fn kept_in_history(&self) -> bool {
+        self.session.is_some()
+    }
+
     pub fn timing(&self, kind: TrackKind) -> Timing {
         let kept = |track: Option<TimedTrack>| track.map_or(Timing::Nothing, Timing::Kept);
         match kind {
@@ -1472,7 +1708,7 @@ impl Playback {
                         .map(TimedTrack::Audio),
                 )
             }
-            TrackKind::Audio => kept(self.player.audio_stream().map(TimedTrack::Audio)),
+            TrackKind::Audio => kept(self.audio_playing().map(TimedTrack::Audio)),
             TrackKind::Subtitles if self.server_subtitles_active() => Timing::InPicture,
             TrackKind::Subtitles if self.active_managed_subtitle().is_some() => Timing::Download,
             TrackKind::Subtitles => kept(match self.subtitles_showing() {
@@ -1510,7 +1746,8 @@ impl Playback {
 
     /// Puts the playing tracks' timing on the player.
     pub fn apply_timing(&self) {
-        self.player.set_audio_delay(self.delay_ms(TrackKind::Audio));
+        self.player
+            .set_audio_delay(self.delay_ms(TrackKind::Audio) + self.audio_delay_ms);
         let subtitles = self
             .delay_ms(TrackKind::Subtitles)
             .max(self.earliest_delay_ms(TrackKind::Subtitles));
@@ -1572,6 +1809,22 @@ impl Playback {
         self.current_settings()
             .cinema_row
             .unwrap_or_else(|| settings.cinema_row())
+    }
+
+    /// The size of the room's screen for this video, its own or the global
+    /// one.
+    pub fn screen_size(&self, settings: &Settings) -> u8 {
+        self.current_settings()
+            .screen_size
+            .unwrap_or_else(|| settings.screen_size())
+    }
+
+    /// How far from the screen this video is watched in a room without rows,
+    /// its own distance or the global one; `None` where the room has you.
+    pub fn seat_distance(&self, settings: &Settings) -> Option<f32> {
+        self.current_settings()
+            .seat_distance
+            .or_else(|| settings.seat_distance())
     }
 
     /// How much the cinema's screen curves for this video, its own or the
@@ -1763,10 +2016,27 @@ impl Playback {
 
     /// Every few seconds: when software decoding falls behind, says why in
     /// the control bar (the picture stutters with no other explanation).
-    /// `hardware_on` is the hardware decoding setting.
-    pub fn watch_decoding(&mut self, hardware_on: bool) {
+    /// When Steam's browser holds the decoder and ending its helper makes
+    /// room, Free decoder shows right away. `hardware_on` is the hardware
+    /// decoding setting; returns true when a notice was just put up.
+    pub fn watch_decoding(&mut self, hardware_on: bool) -> bool {
+        if hardware_on && !self.after_free_decoder && self.notice.is_none() {
+            let st = self.player.stats();
+            if !st.hardware
+                && st.hardware_holders.browser_blocks
+                && let Some(v) = self.player.info().video_stream()
+            {
+                self.notice = Some(slow_decode_notice(
+                    v,
+                    true,
+                    st.hardware_error.as_deref(),
+                    &st.hardware_holders,
+                ));
+                return true;
+            }
+        }
         if self.decode_check.0.elapsed().as_secs_f64() < DECODE_CHECK_SECS {
-            return;
+            return false;
         }
         let st = self.player.stats();
         let (_, stalls, dropped, shown) = self.decode_check;
@@ -1777,24 +2047,23 @@ impl Playback {
             st.frames_shown,
         );
         if st.hardware || self.notice.is_some() || self.player.is_paused() {
-            return;
+            return false;
         }
         if !falling_behind(
             st.stalls - stalls,
             st.frames_dropped - dropped,
             st.frames_shown - shown,
         ) {
-            return;
+            return false;
         }
         let Some(v) = self.player.info().video_stream() else {
-            return;
+            return false;
         };
-        let notice = slow_decode_notice(
-            v,
-            hardware_on,
-            st.hardware_error.as_deref(),
-            &st.hardware_holders,
-        );
+        let mut holders = st.hardware_holders.clone();
+        if self.after_free_decoder {
+            holders.browser_blocks = false;
+        }
+        let notice = slow_decode_notice(v, hardware_on, st.hardware_error.as_deref(), &holders);
         log::info!(
             "software decoding ({}, {} {}x{} {}) behind: {} stalls, {} of {} frames dropped; \
              hardware: {}; {}",
@@ -1818,6 +2087,36 @@ impl Playback {
             hardware_holders()
         );
         self.notice = Some(notice);
+        true
+    }
+
+    /// Whether Free decoder shows, the first time this is asked while it does.
+    pub fn take_free_offer(&mut self) -> bool {
+        let offered = self.notice.as_ref().is_some_and(|n| n.free_decoder);
+        offered && !std::mem::replace(&mut self.free_offer_taken, true)
+    }
+
+    /// Stops offering Free decoder on this open (freeing failed, or the
+    /// reopen after it still fell back to software), showing the plain busy
+    /// notice instead.
+    pub fn suppress_free_decoder(&mut self, hardware_on: bool) {
+        self.after_free_decoder = true;
+        let st = self.player.stats();
+        if st.hardware {
+            return;
+        }
+        if self.notice.as_ref().is_none_or(|n| n.free_decoder)
+            && let Some(v) = self.player.info().video_stream()
+        {
+            let mut holders = st.hardware_holders;
+            holders.browser_blocks = false;
+            self.notice = Some(slow_decode_notice(
+                v,
+                hardware_on,
+                st.hardware_error.as_deref(),
+                &holders,
+            ));
+        }
     }
 
     pub fn set_format(&mut self, library: &Library, format: Option<VideoFormat>) {
@@ -1838,16 +2137,57 @@ impl Playback {
     /// the last credits when `next` (another video follows), counting down
     /// with `autoplay`.
     pub fn skip_offer(&mut self, next: bool, autoplay: bool) -> Option<crate::skips::Offer> {
-        let segments = self
-            .request
-            .entry
-            .as_ref()
-            .map_or(&[][..], |e| e.segments.as_slice());
         let (t, duration) = (self.player.position(), self.player.duration());
+        let segments = segments(&self.request);
         if segments.is_empty() || duration <= 0.0 {
             return None;
         }
         self.skips.offer(segments, t, duration, next, autoplay)
+    }
+
+    /// With `automatic`, goes past the intro the video got to; whether it
+    /// did. Called without it too, to know how far the video has been.
+    pub fn skip_intro(&mut self, automatic: bool) -> bool {
+        // Counted as got to, the end would make the intro one gone back to
+        // when the video is played again.
+        if self.player.state() == PlayerState::Ended {
+            return false;
+        }
+        let (t, duration) = (self.player.position(), self.player.duration());
+        let to = self
+            .skips
+            .past_intro(segments(&self.request), t, duration)
+            .filter(|_| {
+                automatic
+                    && self.player.can_seek()
+                    && matches!(
+                        self.player.state(),
+                        PlayerState::Playing | PlayerState::Buffering
+                    )
+            });
+        if let Some(to) = to {
+            self.player.seek(to, true);
+        }
+        to.is_some()
+    }
+
+    /// Goes back to the start of the part that repeats once its end is
+    /// reached.
+    pub fn repeat_part(&mut self) {
+        let state = self.player.state();
+        if matches!(state, PlayerState::Paused | PlayerState::Failed) {
+            return;
+        }
+        let (t, seeks) = (self.player.position(), self.player.seeks());
+        if let Some(start) = self.part.again(t, seeks, state == PlayerState::Ended) {
+            self.player.seek(start, true);
+            self.player.play();
+        }
+    }
+
+    /// Whether a part of it repeats now, so it doesn't get to its end.
+    pub fn repeats_part(&self) -> bool {
+        self.part.repeats(self.player.seeks())
     }
 
     /// Puts a flat screen the way the browse panel is turned, `yaw`
@@ -1993,18 +2333,28 @@ impl Playback {
         self.trickplay = None;
         self.save_progress(library, true);
         self.save_key(library, true);
-        let heard = self.watch.as_ref().is_some_and(Watch::heard);
-        if let Some(w) = self.watch.take() {
-            // Near the end, the server counts it as watched.
-            w.stop(self.player.position());
-        }
-        // A download watched while its server heard nothing: its resume
-        // point is the headset's next time.
+        // Until its server takes where a download was left, the headset's
+        // resume point is the newer one, and [`crate::offline_plays`] tells
+        // it. Without a session the headset kept none.
+        let note = |library: &Library, id, offline| {
+            if let Err(e) = library.set_played_offline(id, offline) {
+                log::warn!("noting where the download was watched: {e}");
+            }
+        };
         if self.downloaded
+            && self.session.is_some()
             && let Some(id) = self.record_id
-            && let Err(e) = library.set_played_offline(id, !heard)
         {
-            log::warn!("noting where the download was watched: {e}");
+            note(library, id, true);
+        }
+        if let Some(w) = self.watch.take() {
+            let (library, id) = (library.clone(), self.record_id);
+            // Near the end, the server counts it as watched.
+            w.stop(self.player.position(), move |heard| {
+                if let Some(id) = id.filter(|_| heard) {
+                    note(&library, id, false);
+                }
+            });
         }
         let player = self.player;
         let closing = std::thread::Builder::new()
@@ -2152,6 +2502,9 @@ pub struct Notice {
     /// Selecting the pill opens the video again, to try the hardware
     /// decoder once more.
     pub retry: bool,
+    /// Pressing the pill ends the Steam browser helpers holding the hardware
+    /// decoder and reopens the video.
+    pub free_decoder: bool,
 }
 
 impl Notice {
@@ -2160,6 +2513,14 @@ impl Notice {
             label: label.into(),
             detail: detail.into(),
             retry: false,
+            free_decoder: false,
+        }
+    }
+
+    fn free_decoder(label: impl Into<String>, detail: impl Into<String>) -> Notice {
+        Notice {
+            free_decoder: true,
+            ..Notice::new(label, detail)
         }
     }
 }
@@ -2201,6 +2562,12 @@ pub(crate) fn slow_decode_notice(
         return Notice::new(
             tr!("decoder-pill-too-big"),
             tr!("decoder-notice-too-big", stream = desc, size = size),
+        );
+    }
+    if holders.browser_blocks {
+        return Notice::free_decoder(
+            tr!("decoder-pill-free"),
+            tr!("decoder-notice-browser", stream = desc),
         );
     }
     if holders.recording_blocks {
@@ -2290,6 +2657,16 @@ fn damage_skip_step(seen_jumps: &mut u64, skipping: bool, total_jumps: u64) -> (
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_next_track_goes_round_and_needs_another() {
+        let next = |items: &[u8], on: Option<u8>| after(items, |x| Some(*x) == on).copied();
+        assert_eq!(next(&[4, 7, 9], Some(4)), Some(7));
+        assert_eq!(next(&[4, 7, 9], Some(9)), Some(4));
+        assert_eq!(next(&[4, 7, 9], None), Some(4), "none playing");
+        assert_eq!(next(&[4], Some(4)), None);
+        assert_eq!(next(&[], None), None);
+    }
 
     #[test]
     fn repeated_bookmarks_show_once_and_are_removed_together() {
@@ -2501,6 +2878,43 @@ mod tests {
     }
 
     #[test]
+    fn with_the_history_paused_a_play_keeps_nothing_and_the_history_still_resumes() {
+        let library = Library::open_in_memory().unwrap();
+        let stable = fp_sources::location::encode("rooted", "http", "clip.mp4");
+        let id = library
+            .upsert(&fp_library::MediaUpsert::new(&stable, "rooted"))
+            .unwrap()
+            .id;
+        let opener = Opener::new();
+        opener.insert_source(Arc::new(RootedClip {
+            root: "http://old.example/videos/",
+            opened: Default::default(),
+        }));
+        let settings = Settings {
+            hardware_decoding: false,
+            haptics_enabled: false,
+            history_paused: true,
+            ..Default::default()
+        };
+        let request = OpenRequest {
+            location: stable.clone(),
+            source_id: Some("rooted".into()),
+            entry: Some(Entry::new("Clip", &stable, EntryKind::Video)),
+            paused: true,
+            ..Default::default()
+        };
+        let playback = open(request, &opener, &library, &settings, &Reports::start())
+            .unwrap()
+            .playback;
+        assert_eq!(playback.record_id, Some(id));
+        assert!(!playback.kept_in_history());
+        playback.close(&library);
+        assert!(library.history(10).unwrap().is_empty());
+        // Where a video already in the history was left still counts.
+        assert_eq!(resume_point(None, Some(60.0), &settings), Some(60.0));
+    }
+
+    #[test]
     fn titles_from_names() {
         assert_eq!(title_from_name("My.Video_2024.mkv"), "My Video 2024");
     }
@@ -2680,7 +3094,9 @@ mod tests {
         asked: Mutex<Vec<(String, f64)>>,
         plex: bool,
         original_available: bool,
+        refuses_subtitles: bool,
         transcode_subtitles: Mutex<Vec<Option<String>>>,
+        transcode_audio: Mutex<Vec<Option<String>>>,
     }
 
     fn open_test_clip() -> fp_sources::Result<Arc<dyn fp_core::ByteSource>> {
@@ -2722,27 +3138,38 @@ mod tests {
             Ok(Arc::new(fp_core::source::MemorySource(vec![7; 64 << 10])))
         }
         fn watch_session(&self, _: &Entry) -> Option<fp_sources::WatchSession> {
-            self.plex.then(|| fp_sources::WatchSession {
+            Some(fp_sources::WatchSession {
                 item: "1".into(),
                 title: "Film".into(),
                 endpoint: None,
                 id: "session".into(),
                 duration_ms: Some(300000),
-                media_id: Some("10".into()),
+                media_id: self.plex.then(|| "10".into()),
                 audio_stream: None,
                 subtitle_stream: None,
             })
         }
         fn playback_tracks(&self, _: &Entry) -> fp_sources::Result<Vec<fp_sources::PlaybackTrack>> {
-            Ok(vec![fp_sources::PlaybackTrack {
-                id: "301".into(),
-                index: Some(2),
+            let track = |id: &str, index, subtitle, language: &str| fp_sources::PlaybackTrack {
+                id: id.into(),
+                index: Some(index),
                 location: None,
-                subtitle: true,
-                title: "Server subtitles".into(),
-                codec: "srt".into(),
-                selected: true,
-            }])
+                subtitle,
+                title: "Server track".into(),
+                language: Some(language.into()),
+                codec: String::new(),
+                selected: index != 3,
+                ..Default::default()
+            };
+            Ok(if self.plex {
+                vec![track("301", 2, true, "eng")]
+            } else {
+                vec![
+                    track("2", 1, false, "eng"),
+                    track("4", 3, false, "ger"),
+                    track("5", 4, true, "eng"),
+                ]
+            })
         }
         fn transcode_targets(&self, _: &Entry) -> Vec<TranscodeTarget> {
             [1080, 720]
@@ -2750,6 +3177,8 @@ mod tests {
                     id: h.to_string(),
                     label: format!("{h}p"),
                     height: Some(h),
+                    bitrate: None,
+                    automatic: true,
                     seekable: true,
                 })
                 .to_vec()
@@ -2771,6 +3200,10 @@ mod tests {
             session: &fp_sources::WatchSession,
         ) -> fp_sources::Result<Arc<dyn fp_core::ByteSource>> {
             lock(&self.transcode_subtitles).push(session.subtitle_stream.clone());
+            lock(&self.transcode_audio).push(session.audio_stream.clone());
+            if self.refuses_subtitles && session.subtitle_stream.is_some() {
+                return Err(fp_sources::Error::Unsupported("subtitles".into()));
+            }
             self.open_transcode(location, id, start)
         }
     }
@@ -2916,7 +3349,8 @@ mod tests {
         reports.flush(Duration::from_secs(5));
         pb.close(&library);
         assert!(wait_closed(Duration::from_secs(5)));
-        let offline = library.download(id).unwrap().unwrap().played_offline;
+        reports.flush(Duration::from_secs(5));
+        let offline = library.played_offline(id).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         offline
     }
@@ -2979,6 +3413,118 @@ mod tests {
         assert_eq!(pb.player.duration(), 300.0);
         assert!(pb.player.can_seek());
         assert_eq!(pb.targets.len(), 2);
+    }
+
+    #[test]
+    fn free_decoder_is_offered_to_do_unasked_once() {
+        let mut pb = open_from(Arc::new(Unplayable::default()), Quality::Automatic, None)
+            .unwrap()
+            .playback;
+        assert!(!pb.take_free_offer(), "another notice");
+        pb.notice = Some(Notice::free_decoder("Free decoder", ""));
+        assert!(pb.take_free_offer());
+        assert!(!pb.take_free_offer());
+    }
+
+    #[test]
+    fn a_video_starts_in_the_audio_language_unless_a_track_is_picked() {
+        let clip = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../fp-media/tests/data/audio_languages.mkv");
+        // English, a German commentary, German.
+        let plays = |language: Option<&str>, picked| {
+            let req = OpenRequest {
+                location: clip.to_string_lossy().into_owned(),
+                picked: fp_library::PickedTracks {
+                    audio: picked,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let settings = Settings {
+                audio_language: language.map(Into::into),
+                ..Settings::default()
+            };
+            let lib = Library::open_in_memory().unwrap();
+            let reports = Reports::start();
+            let opened = open(req, &Opener::new(), &lib, &settings, &reports).unwrap();
+            opened.playback.player.audio_stream()
+        };
+        assert_eq!(plays(None, None), Some(1));
+        assert_eq!(plays(Some("de"), None), Some(3), "not the commentary");
+        assert_eq!(plays(Some("fr"), None), Some(1));
+        assert_eq!(plays(Some("de"), Some(2)), Some(2), "picked");
+        assert_eq!(plays(Some("de"), Some(9)), Some(3), "picked, but gone");
+    }
+
+    #[test]
+    fn a_transcode_is_asked_for_in_the_audio_language() {
+        let asked = |language: Option<&str>, picked, plex| {
+            let server = Arc::new(Unplayable {
+                plex,
+                ..Default::default()
+            });
+            let opener = Opener::new();
+            opener.insert_source(server.clone());
+            let req = OpenRequest {
+                location: "mb:http://s#item=1".into(),
+                source_id: Some("server".into()),
+                quality: Quality::Transcode("720".into()),
+                transcode: Some("720".into()),
+                picked: fp_library::PickedTracks {
+                    audio: picked,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let settings = Settings {
+                audio_language: language.map(Into::into),
+                ..Settings::default()
+            };
+            let lib = Library::open_in_memory().unwrap();
+            open(req, &opener, &lib, &settings, &Reports::start()).unwrap();
+            lock(&server.transcode_audio).clone()
+        };
+        assert_eq!(asked(None, None, false), [Some("2".into())], "its default");
+        assert_eq!(asked(Some("de"), None, false), [Some("4".into())]);
+        assert_eq!(asked(Some("de"), Some(1), false), [Some("2".into())]);
+        assert_eq!(asked(Some("de"), None, true), [None], "Plex's own");
+    }
+
+    #[test]
+    fn a_transcode_carries_the_files_subtitles_when_the_server_can() {
+        for refuses_subtitles in [false, true] {
+            let server = Arc::new(Unplayable {
+                refuses_subtitles,
+                ..Default::default()
+            });
+            let opener = Opener::new();
+            opener.insert_source(server.clone());
+            let req = OpenRequest {
+                location: "mb:http://s#item=1".into(),
+                source_id: Some("server".into()),
+                quality: Quality::Transcode("720".into()),
+                transcode: Some("720".into()),
+                picked: fp_library::PickedTracks {
+                    subtitles: Some(fp_library::PickedSubtitles::Stream(4)),
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let lib = Library::open_in_memory().unwrap();
+            let pb = open(req, &opener, &lib, &Settings::default(), &Reports::start())
+                .unwrap()
+                .playback;
+            let mut asked = vec![Some("5".into())];
+            asked.extend(refuses_subtitles.then_some(None));
+            assert_eq!(*lock(&server.transcode_subtitles), asked);
+            let listed: Vec<_> = pb.tracks().streams.iter().map(|s| s.index).collect();
+            assert_eq!(listed, [1, 3, 4], "the file's, not the stream's");
+            assert_eq!(pb.audio_playing(), Some(1));
+            assert_eq!(
+                pb.file_tracks.unwrap().subtitles.is_none(),
+                refuses_subtitles
+            );
+        }
     }
 
     #[test]
@@ -3174,6 +3720,44 @@ mod tests {
                 changed |= pb.poll_format(&self.library);
             }
             changed
+        }
+    }
+
+    #[test]
+    fn an_intro_is_skipped_again_when_the_video_is_played_again() {
+        use fp_core::source::{Segment, SegmentKind};
+
+        let clip = Clip::new("camera_clip.mp4");
+        let mut pb = clip.play();
+        let mut entry = Entry::new("clip", &clip.location, EntryKind::Video);
+        entry.segments = vec![Segment {
+            kind: SegmentKind::Intro,
+            start: 0.0,
+            end: Some(1.5),
+        }];
+        pb.request.entry = Some(entry);
+        let mut skips = 0;
+        for played in 1..=3 {
+            let until = Instant::now() + Duration::from_secs(20);
+            while pb.player.state() != PlayerState::Ended {
+                assert!(
+                    Instant::now() < until,
+                    "never ended: {:?}",
+                    pb.player.error()
+                );
+                skips += usize::from(pb.skip_intro(true));
+                // It plays on only as its frames are shown.
+                pb.player.current_frame();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!(skips, played);
+            // As the app does in each frame while it waits at the end.
+            for _ in 0..3 {
+                pb.skips.ended();
+                assert!(!pb.skip_intro(true));
+            }
+            pb.player.seek(0.0, false);
+            pb.player.play();
         }
     }
 
@@ -3440,6 +4024,85 @@ mod tests {
     }
 
     #[test]
+    fn a_servers_word_on_the_eyes_and_the_mask_counts() {
+        use fp_core::format::{Projection, StereoLayout};
+        let vr180 = VideoFormat::new(Projection::EQUIRECT_180, StereoLayout::SideBySide);
+        let mut e = Entry::new("Scene", "http://vr:9999/heresphere/7", EntryKind::Video);
+        e.format = Some(VideoFormat {
+            eyes_swapped: true,
+            alpha_packed: true,
+            ..vr180
+        });
+        e.view = ServerView {
+            eyes_swapped: true,
+            masked: true,
+            ..ServerView::default()
+        };
+        let settings = Settings::default();
+        let detect = |hints, entry: &Entry, record| {
+            let info = fp_media::MediaInfo {
+                name: "7".into(),
+                container: "mp4".into(),
+                duration: 60.0,
+                streams: Vec::new(),
+                chapters: Vec::new(),
+                hints,
+                video: None,
+                audio: None,
+                title: None,
+            };
+            detect_format("7", &info, Some(entry), record, false, &settings).0
+        };
+        let file = ContainerHints {
+            projection: Some(Projection::EQUIRECT_180),
+            stereo: Some(StereoLayout::SideBySide),
+            eyes_swapped: false,
+        };
+        // Whether or not the file says how it is packed.
+        for hints in [ContainerHints::default(), file] {
+            let f = detect(hints, &e, None).format;
+            assert_eq!(f.projection, vr180.projection);
+            assert!(f.eyes_swapped && f.alpha_packed, "{hints:?}");
+        }
+        // Without it, as the file has it: a format read from a name doesn't
+        // turn a file's eyes round.
+        e.view = ServerView::default();
+        let f = detect(file, &e, None).format;
+        assert!(!f.eyes_swapped && !f.alpha_packed);
+    }
+
+    #[test]
+    fn a_servers_chroma_key_starts_a_video_nothing_is_saved_for() {
+        let view = Settings::default().new_video_view();
+        let key = ServerView {
+            chroma_key: true,
+            key_color: Some([0.24, 0.69, 0.25]),
+            ..ServerView::default()
+        };
+        let (s, find) = starting_view(view, &key);
+        assert!(s.chroma_key && s.own_key() && !find);
+        // At full strength, as a colour found in the picture is.
+        assert_eq!(s.key_color[..2], [0.0, 1.0]);
+        assert_eq!(s.key_similarity, view.key_similarity);
+        // No colour to go by: it is found in the picture.
+        let (s, find) = starting_view(
+            view,
+            &ServerView {
+                key_color: None,
+                ..key
+            },
+        );
+        assert!(s.chroma_key && find);
+        // Its own mask does the cutting out.
+        let masked = ServerView {
+            masked: true,
+            ..key
+        };
+        assert_eq!(starting_view(view, &masked), (view, false));
+        assert_eq!(starting_view(view, &ServerView::default()), (view, false));
+    }
+
+    #[test]
     fn where_a_flat_screen_was_moved_is_not_saved() {
         let turned = ViewSettings {
             yaw: 30.0,
@@ -3485,6 +4148,7 @@ mod tests {
             default: true,
             forced: false,
             hearing_impaired: false,
+            aside: false,
             width: 8192,
             height: 4096,
             fps: 59.94,
@@ -3586,6 +4250,23 @@ mod tests {
         );
         // Busy notices aren't selectable.
         assert!(!slow_decode_notice(&stream("hevc", 8), true, Some(busy), &held).retry);
+        // Steam's browser helper holds the decoder and ending it makes room:
+        // Free decoder offers to do so, ahead of turning recording off when
+        // either alone would fit.
+        let browser = fp_media::SessionHolders {
+            programs: vec!["steam".into(), "steamwebhelper".into()],
+            recording_blocks: true,
+            browser_blocks: true,
+            ..Default::default()
+        };
+        let n = slow_decode_notice(&stream("hevc", 8), true, Some(busy), &browser);
+        assert_eq!(n.label, "Free decoder");
+        assert!(n.free_decoder);
+        assert!(
+            n.detail.contains("Steam's browser") && n.detail.contains("Free decoder"),
+            "{}",
+            n.detail
+        );
         // Too big says so, whoever else is open.
         let too_big = "too big for the hardware decoder: 8192x8192, even with nothing else open";
         let mut square = stream("hevc", 8);
@@ -3663,8 +4344,9 @@ mod tests {
                 location: location.map(Into::into),
                 subtitle,
                 title: String::new(),
+                language: None,
                 codec: String::new(),
-                selected: false,
+                ..Default::default()
             };
         let tracks = [
             track("201", Some(1), None, false),

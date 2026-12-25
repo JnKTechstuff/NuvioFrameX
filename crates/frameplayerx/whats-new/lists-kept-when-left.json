@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "Leave a library, a feed or a media server and come back: your search, filters, sort order and place in the list are as you left them, until you close the app.",
+  "de": "Wenn Sie eine Bibliothek, einen Feed oder einen Medienserver verlassen und zurückkehren, sind Suche, Filter, Sortierung und Ihre Stelle in der Liste so, wie Sie sie verlassen haben, bis Sie die App schließen.",
+  "es": "Al salir de una biblioteca, un feed o un servidor multimedia y volver, la búsqueda, los filtros, el orden y tu lugar en la lista siguen como los dejaste, hasta que cierres la app.",
+  "fr": "Quittez une bibliothèque, un flux ou un serveur multimédia, puis revenez : la recherche, les filtres, l’ordre de tri et votre place dans la liste sont tels que vous les aviez laissés, jusqu’à la fermeture de l’application.",
+  "pl": "Gdy wyjdziesz z biblioteki, kanału lub serwera multimediów i wrócisz, wyszukiwanie, filtry, kolejność i miejsce na liście będą takie jak przedtem, dopóki nie zamkniesz aplikacji.",
+  "ja": "ライブラリ、フィード、メディアサーバーを離れて戻っても、検索、フィルター、並べ替え、リストの位置がそのまま残るようになりました（アプリを閉じるまで）。",
+  "zh-CN": "离开媒体库、订阅源或媒体服务器后再回来，搜索、筛选、排序和列表中的位置都会保持原样，直到您关闭应用。",
+  "zh-TW": "離開媒體庫、feed 或媒體伺服器後再回來，搜尋、篩選、排序和清單中的位置都會維持原樣，直到您關閉應用程式。"
+}

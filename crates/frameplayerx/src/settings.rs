@@ -1,8 +1,11 @@
 //! Persistent user settings (`~/.config/frameplayerx/settings.json`).
 //! Source credentials live separately in `sources.json` (mode 0600).
 
-use fp_core::view::{BackgroundEnvironment, Preset, ViewSettings};
+use crate::audio_outputs::AudioOutput;
+use fp_core::unread::{self, Unread};
+use fp_core::view::{BackgroundEnvironment, Dialogue, Preset, ViewSettings};
 use fp_haptics::HapticsSettings;
+use fp_media::audio::{mix, output::Backend};
 use fp_remote::config::RemoteConfig;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -45,6 +48,67 @@ pub enum SubtitleMode {
     Always,
 }
 
+/// How videos sound, beyond their volume, until one is given its own on the
+/// adjust panel.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SoundSettings {
+    pub clearer_dialogue: Dialogue,
+    pub softer_loud_scenes: bool,
+    /// Surround comes from speakers that stay in place as the head turns,
+    /// else it is mixed down to stereo.
+    pub virtual_surround: bool,
+    /// In a cinema those speakers stand behind its screen and along its
+    /// walls, else around every seat alike.
+    pub cinema_speakers: bool,
+    /// The level of a surround track's bass channel.
+    pub bass: f32,
+}
+
+impl Default for SoundSettings {
+    fn default() -> Self {
+        SoundSettings {
+            clearer_dialogue: Dialogue::Off,
+            softer_loud_scenes: false,
+            virtual_surround: true,
+            cinema_speakers: true,
+            bass: 1.0,
+        }
+    }
+}
+
+impl SoundSettings {
+    /// How a video with `view`'s adjustments sounds: its own settings where
+    /// it has them, else these.
+    pub fn of(self, view: &ViewSettings) -> SoundSettings {
+        SoundSettings {
+            clearer_dialogue: view.clearer_dialogue.unwrap_or(self.clearer_dialogue),
+            softer_loud_scenes: view.softer_loud_scenes.unwrap_or(self.softer_loud_scenes),
+            virtual_surround: view.virtual_surround.unwrap_or(self.virtual_surround),
+            cinema_speakers: view.cinema_speakers.unwrap_or(self.cinema_speakers),
+            bass: view.bass.unwrap_or(self.bass),
+        }
+    }
+}
+
+impl From<SoundSettings> for mix::Sound {
+    fn from(s: SoundSettings) -> Self {
+        mix::Sound {
+            surround: s.virtual_surround,
+            dialogue: match s.clearer_dialogue {
+                Dialogue::Off => mix::Dialogue::Off,
+                Dialogue::Low => mix::Dialogue::Low,
+                Dialogue::High => mix::Dialogue::High,
+            },
+            even: s.softer_loud_scenes,
+            bass: s.bass.clamp(0.0, BASS_MAX),
+        }
+    }
+}
+
+/// The bass channel's highest level.
+pub const BASS_MAX: f32 = 2.0;
+
 /// Settings › Interface size: the sizes offered.
 pub const UI_SCALES: std::ops::RangeInclusive<f32> = 0.8..=1.5;
 
@@ -63,6 +127,8 @@ pub const DEFAULT_PLAY_ALL_LIMIT: usize = 300;
 /// The cinema row videos start in: the second, about as large a picture as
 /// the floating screen's default.
 pub const DEFAULT_CINEMA_ROW: u8 = 2;
+/// Medium, of Small, Medium and Large.
+pub const DEFAULT_SCREEN_SIZE: u8 = 2;
 
 /// Settings › Video position's screen glow: the background round a flat
 /// screen lit by the colours at the picture's edges. Brightness and spread
@@ -127,17 +193,36 @@ pub const DEFAULT_HOUSE_LIGHTS_DIM_SECS: f32 = 1.4;
 pub const HANDS_FREE_HOLD_SECS: std::ops::RangeInclusive<f32> = 0.4..=2.0;
 pub const DEFAULT_HANDS_FREE_HOLD_SECS: f32 = 0.75;
 
+/// [`Settings::audio_language`] when it is
+/// [`Settings::automatic_language`].
+pub const AUTOMATIC: &str = "automatic";
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// Use the V4L2 hardware decoder when available.
     pub hardware_decoding: bool,
-    /// ALSA device ("default" routes to PipeWire on SteamOS).
+    /// Do what Free decoder does when it would show, without a press.
+    pub free_decoder: bool,
+    /// ALSA device ("default" routes to PipeWire on SteamOS), for a play
+    /// without an [`Settings::audio_output`]. It could be typed up to 0.24.
     pub audio_device: String,
+    /// The output picked for the sound; none is the one the headset uses.
+    pub audio_output: Option<AudioOutput>,
+    /// Milliseconds later (earlier when negative) every video's sound plays,
+    /// on top of its track's own timing.
+    pub audio_delay_ms: i32,
     pub volume: f32,
+    pub sound: SoundSettings,
+    /// The language videos start their audio in: ISO 639-1 or
+    /// [`AUTOMATIC`]; none leaves it to each video.
+    pub audio_language: Option<String>,
     pub subtitles: SubtitleMode,
-    /// The language subtitles are wanted in (ISO 639-1).
-    pub subtitle_language: String,
+    /// The language subtitles are wanted in (ISO 639-1); none is
+    /// [`Settings::automatic_language`]. Left out of the file then, as up to
+    /// 0.24 a null there loses every setting.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subtitle_language: Option<String>,
     /// The interface's language, one of [`crate::i18n::LANGUAGES`]; none
     /// follows Steam's.
     pub language: Option<String>,
@@ -164,6 +249,14 @@ pub struct Settings {
     /// and Home shows Continue watching. Off, nothing is kept, and videos
     /// resume only from their server's resume points.
     pub watch_history: bool,
+    /// The media server whose rows open Home while no watch history is
+    /// kept.
+    pub home_server: Option<String>,
+    /// Watch history is paused: nothing played from now is kept, until it is
+    /// resumed or the app closes. What it holds stays, and resumes. Never
+    /// saved.
+    #[serde(skip)]
+    pub history_paused: bool,
     /// Resume videos where they were left.
     pub resume: bool,
     /// The format a video starts in when nothing identifies it (no
@@ -179,6 +272,8 @@ pub struct Settings {
     pub auto_hide_secs: f32,
     /// Pointing along the seek bar shows the server's picture of that moment.
     pub seek_previews: bool,
+    /// Intros the server marks are skipped without a press.
+    pub skip_intros: bool,
     /// Point with the head; holding the dot on a control presses it.
     pub hands_free: bool,
     pub hands_free_hold_secs: f32,
@@ -247,6 +342,9 @@ pub struct Settings {
     /// others.
     #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub(crate) queue_all_off: std::collections::BTreeSet<String>,
+    /// What the file holds that this version can't read, saved again with it.
+    #[serde(skip)]
+    pub(crate) unread: Unread,
 }
 
 /// How far the control bar, the Adjust panel beside it and the performance
@@ -392,13 +490,15 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             hardware_decoding: true,
+            free_decoder: false,
             audio_device: "default".into(),
+            audio_output: None,
+            audio_delay_ms: 0,
             volume: 1.0,
+            sound: SoundSettings::default(),
+            audio_language: None,
             subtitles: SubtitleMode::default(),
-            subtitle_language: crate::i18n::system_language()
-                .and_then(|l| fp_core::language::from_locale(&l))
-                .unwrap_or("en")
-                .to_string(),
+            subtitle_language: None,
             language: None,
             keyboard: None,
             clock_24_hour: false,
@@ -410,12 +510,15 @@ impl Default for Settings {
             crop_bars: false,
             house_lights: HouseLights::default(),
             watch_history: true,
+            home_server: None,
+            history_paused: false,
             resume: true,
             default_format: fp_core::format::VideoFormat::FALLBACK,
             fisheye_presets: FISHEYE_PRESETS.to_vec(),
             fisheye_start: FISHEYE_START,
             auto_hide_secs: 4.0,
             seek_previews: true,
+            skip_intros: false,
             hands_free: false,
             hands_free_hold_secs: DEFAULT_HANDS_FREE_HOLD_SECS,
             seek_step: 10.0,
@@ -451,6 +554,7 @@ impl Default for Settings {
             source_pins: Default::default(),
             play_all_limits: Default::default(),
             queue_all_off: Default::default(),
+            unread: Default::default(),
         }
     }
 }
@@ -475,6 +579,26 @@ impl Settings {
 
     pub fn set_cinema_row(&mut self, row: u8) {
         self.default_view.cinema_row = Some(row);
+    }
+
+    /// The den's screen size for videos that follow Settings ›
+    /// Video position, 1 being the smallest.
+    pub fn screen_size(&self) -> u8 {
+        self.default_view.screen_size.unwrap_or(DEFAULT_SCREEN_SIZE)
+    }
+
+    pub fn set_screen_size(&mut self, size: u8) {
+        self.default_view.screen_size = Some(size);
+    }
+
+    /// How far from the park's screen videos that follow Settings › Video
+    /// position are watched, metres; `None` where the room has you.
+    pub fn seat_distance(&self) -> Option<f32> {
+        self.default_view.seat_distance
+    }
+
+    pub fn set_seat_distance(&mut self, metres: f32) {
+        self.default_view.seat_distance = Some(metres);
     }
 
     /// The cinema screen's curve for videos that follow Settings › Video
@@ -525,7 +649,7 @@ impl Settings {
 
     /// Adjustments for a video that has none saved: the defaults, following
     /// the global chroma key, comfort focus, background, cinema seat, screen
-    /// glow and subtitle colour.
+    /// glow, subtitle colour and sound.
     pub fn new_video_view(&self) -> ViewSettings {
         ViewSettings {
             key_own: Some(false),
@@ -537,6 +661,11 @@ impl Settings {
             screen_glow: None,
             glow_brightness: None,
             glow_spread: None,
+            clearer_dialogue: None,
+            softer_loud_scenes: None,
+            virtual_surround: None,
+            cinema_speakers: None,
+            bass: None,
             ..self.default_view
         }
     }
@@ -565,12 +694,60 @@ impl Settings {
             .unwrap_or_else(|| self.interface_language())
     }
 
+    /// What Automatic is for subtitles and audio (ISO 639-1): the
+    /// interface's language when one is picked, else Steam's, which can be
+    /// one the interface doesn't come in.
+    pub fn automatic_language(&self) -> &'static str {
+        self.language
+            .as_deref()
+            .or(crate::i18n::system_language())
+            .and_then(fp_core::language::from_locale)
+            .unwrap_or("en")
+    }
+
+    /// The language subtitles are wanted in (ISO 639-1).
+    pub fn subtitle_language(&self) -> &str {
+        self.subtitle_language
+            .as_deref()
+            .unwrap_or_else(|| self.automatic_language())
+    }
+
+    /// The language videos start their audio in (ISO 639-1), if any.
+    pub fn audio_language(&self) -> Option<&str> {
+        match self.audio_language.as_deref() {
+            Some(AUTOMATIC) => Some(self.automatic_language()),
+            picked => picked,
+        }
+    }
+
+    /// Where the sound plays.
+    pub fn audio_backend(&self) -> Backend {
+        // Short, as sound that stays in place follows the head this much
+        // later. The headset adds about 37 ms of its own.
+        let latency_ms = 40;
+        match &self.audio_output {
+            Some(output) => Backend::Output {
+                name: output.name.clone(),
+                latency_ms,
+            },
+            None => Backend::Alsa {
+                device: self.audio_device.clone(),
+                latency_ms,
+            },
+        }
+    }
+
     /// Loads settings, falling back to defaults (and logging why) when the
-    /// file is missing or unreadable.
+    /// file is missing or isn't JSON. A setting this version can't read, as
+    /// a newer one may have saved, is alone in falling back, and stays in
+    /// the file.
     pub fn load(path: &Path) -> Settings {
         match std::fs::read_to_string(path) {
-            Ok(text) => match serde_json::from_str::<Settings>(&text) {
-                Ok(mut s) => {
+            Ok(text) => match serde_json::from_str(&text).map(|saved| {
+                let read = unread::read::<Settings>(&saved);
+                (saved, read.unwrap_or_default())
+            }) {
+                Ok((saved, (mut s, kept))) => {
                     s.display = s.display.offered();
                     s.hands_free_hold_secs = s
                         .hands_free_hold_secs
@@ -591,10 +768,7 @@ impl Settings {
                         s.default_view.set_key(&ViewSettings::default());
                         s.default_view.key_own = Some(false);
                     }
-                    let saved = serde_json::from_str::<serde_json::Value>(&text).ok();
-                    let saved_without = |at: &str, field: &str| {
-                        saved.as_ref().is_some_and(|v| v[at].get(field).is_none())
-                    };
+                    let saved_without = |at: &str, field: &str| saved[at].get(field).is_none();
                     // Saved before height existed: the right grip's up / down
                     // was free then, so it gets the new default.
                     if saved_without("default_view", "height")
@@ -620,6 +794,14 @@ impl Settings {
                             o.raised[3] += straight_down(PERF_DISTANCE);
                         }
                     }
+                    s.unread = Unread::new(&saved, &kept, &s);
+                    if !s.unread.is_empty() {
+                        log::info!(
+                            "settings {}: kept as they are, unread: {}",
+                            path.display(),
+                            s.unread.names().join(", ")
+                        );
+                    }
                     s
                 }
                 Err(e) => {
@@ -637,7 +819,15 @@ impl Settings {
             std::fs::create_dir_all(dir)?;
         }
         let tmp = path.with_extension("json.tmp");
-        let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
+        let json = if self.unread.is_empty() {
+            serde_json::to_string_pretty(self)
+        } else {
+            serde_json::to_value(self).and_then(|mut v| {
+                self.unread.put_back(&mut v);
+                serde_json::to_string_pretty(&v)
+            })
+        }
+        .map_err(std::io::Error::other)?;
         std::fs::write(&tmp, json)?;
         std::fs::rename(&tmp, path)
     }
@@ -646,6 +836,147 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sound_settings_reach_the_player() {
+        let plain = mix::Sound::from(SoundSettings::default());
+        assert_eq!(plain, mix::Sound::default());
+        let saved = r#"{"sound": {"clearer_dialogue": "high", "bass": 9.0}}"#;
+        let s: Settings = serde_json::from_str(saved).unwrap();
+        let heard = mix::Sound {
+            dialogue: mix::Dialogue::High,
+            bass: BASS_MAX,
+            ..plain
+        };
+        assert_eq!(mix::Sound::from(s.sound), heard);
+    }
+
+    #[test]
+    fn a_video_keeps_its_own_sound_and_follows_the_rest() {
+        let global = SoundSettings {
+            clearer_dialogue: Dialogue::High,
+            softer_loud_scenes: true,
+            ..SoundSettings::default()
+        };
+        assert_eq!(global.of(&Settings::default().new_video_view()), global);
+        // Saved with a video, and with one before it had any sound.
+        let own = r#"{"clearer_dialogue": "off", "bass": 1.5}"#;
+        let own: ViewSettings = serde_json::from_str(own).unwrap();
+        let heard = SoundSettings {
+            clearer_dialogue: Dialogue::Off,
+            bass: 1.5,
+            ..global
+        };
+        assert_eq!(global.of(&own), heard);
+        let old: ViewSettings = serde_json::from_str(r#"{"zoom": 1.2}"#).unwrap();
+        assert_eq!(global.of(&old), global);
+    }
+
+    #[test]
+    fn subtitles_and_audio_follow_the_apps_language_until_one_is_picked() {
+        let mut s = Settings {
+            language: Some("zh-TW".into()),
+            ..Settings::default()
+        };
+        assert_eq!(s.subtitle_language(), "zh");
+        assert_eq!(s.audio_language(), None, "left to each video");
+        s.audio_language = Some(AUTOMATIC.into());
+        assert_eq!(s.audio_language(), Some("zh"));
+        s.language = Some("de".into());
+        assert_eq!(
+            (s.subtitle_language(), s.audio_language()),
+            ("de", Some("de"))
+        );
+        // Up to 0.24 a null here would lose every setting.
+        let json = serde_json::to_value(&s).unwrap();
+        assert!(json.get("subtitle_language").is_none());
+        assert_eq!(serde_json::from_value::<Settings>(json).unwrap(), s);
+
+        // As 0.24 saves it, picked or not: it stays.
+        let saved = r#"{"language": "de", "subtitle_language": "en", "audio_language": "ja"}"#;
+        let s: Settings = serde_json::from_str(saved).unwrap();
+        assert_eq!(
+            (s.subtitle_language(), s.audio_language()),
+            ("en", Some("ja"))
+        );
+    }
+
+    #[test]
+    fn a_newer_versions_settings_survive_an_older_one() {
+        use crate::bindings::AxisAction;
+        let dir = std::env::temp_dir().join(format!("fp-newer-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let mut mine = Settings {
+            volume: 0.25,
+            seek_step: 30.0,
+            ..Settings::default()
+        };
+        mine.controls.left.stick_x = AxisAction::Nothing;
+        mine.save(&path).unwrap();
+        let read = |path: &Path| -> serde_json::Value {
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+        };
+        let mut newer = read(&path);
+        newer["subtitles"] = "karaoke".into();
+        newer["controls"]["right"]["grip_y"] = "juggle".into();
+        newer["scent"] = serde_json::json!({"on": true});
+        std::fs::write(&path, newer.to_string()).unwrap();
+
+        let mut s = Settings::load(&path);
+        assert_eq!((s.volume, s.seek_step), (0.25, 30.0));
+        assert_eq!(s.controls.left.stick_x, AxisAction::Nothing);
+        assert_eq!(s.subtitles, SubtitleMode::default());
+        s.volume = 0.5;
+        s.save(&path).unwrap();
+        let after = read(&path);
+        assert_eq!(after["volume"], 0.5);
+        for at in ["/subtitles", "/controls/right/grip_y", "/scent"] {
+            assert_eq!(after.pointer(at), newer.pointer(at), "{at}");
+        }
+
+        s.subtitles = SubtitleMode::Always;
+        s.save(&path).unwrap();
+        assert_eq!(read(&path)["subtitles"], "always", "chosen here since");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stepping_frames_and_a_chosen_nothing_survive_every_start() {
+        use crate::bindings::AxisAction;
+
+        let dir = std::env::temp_dir().join(format!("fp-frames-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        for (saved, on_the_grip) in [
+            // Before frames could be stepped.
+            (r#"{"grip_x": "nothing"}}"#, AxisAction::Frames),
+            // 0.25.0-beta.4, which put the old default back as it saved.
+            (
+                r#"{"grip_x": "nothing"}, "steps_frames": true}"#,
+                AxisAction::Frames,
+            ),
+            (
+                r#"{"grip_x": "nothing"}, "steps_frames": false}"#,
+                AxisAction::Nothing,
+            ),
+            (r#"{"grip_x": "zoom"}}"#, AxisAction::Zoom),
+        ] {
+            let saved = format!(r#"{{"controls": {{"right": {saved}}}"#);
+            std::fs::write(&path, &saved).unwrap();
+            for start in 1..=3 {
+                let s = Settings::load(&path);
+                assert_eq!(
+                    s.controls.right.grip_x, on_the_grip,
+                    "start {start}: {saved}"
+                );
+                s.save(&path).unwrap();
+                let json = std::fs::read_to_string(&path).unwrap();
+                assert!(!json.contains("\"frames\""), "{json}");
+            }
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn presets_get_free_names_and_next_goes_round() {
@@ -799,6 +1130,40 @@ mod tests {
             (1.0, 1.4)
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_paused_history_starts_again_with_the_app() {
+        let s = Settings {
+            history_paused: true,
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(!json.contains("history_paused"), "never saved");
+        let loaded: Settings = serde_json::from_str(&json).unwrap();
+        assert!(!loaded.history_paused);
+    }
+
+    #[test]
+    fn sound_plays_through_the_output_picked_or_the_device_typed_before() {
+        let alsa = |device: &str| Backend::Alsa {
+            device: device.into(),
+            latency_ms: 40,
+        };
+        assert_eq!(Settings::default().audio_backend(), alsa("default"));
+        // From when the device was typed.
+        let mut s: Settings = serde_json::from_str(r#"{"audio_device": "hw:1"}"#).unwrap();
+        assert_eq!(s.audio_backend(), alsa("hw:1"));
+        s.audio_output = Some(AudioOutput {
+            name: "usb".into(),
+            description: "Headphones".into(),
+        });
+        let s: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        let usb = Backend::Output {
+            name: "usb".into(),
+            latency_ms: 40,
+        };
+        assert_eq!(s.audio_backend(), usb);
     }
 
     #[test]

@@ -12,7 +12,13 @@
 //! per display frame; that call also resolves buffering and end of stream.
 
 use crate::audio::{
-    self, ambisonic, output, resample::Resampler, stretch::Stretch, timing::Timing,
+    self, ambisonic,
+    mix::{self, Mixer, Sound},
+    output,
+    resample::{Layout, Resampler},
+    stretch::Stretch,
+    surround,
+    timing::Timing,
 };
 use crate::clock::Clock;
 use crate::decode::{Decoder, Frame, HwDecode, Packet};
@@ -86,6 +92,9 @@ pub struct PlayerConfig {
     /// Whether the viewer says the video is interlaced; None goes by its
     /// headers.
     pub deinterlace: Option<bool>,
+    /// How to mix the sound; it can be changed while playing with
+    /// [`Player::set_sound`].
+    pub sound: Sound,
     /// Test hook: run the Annex B bitstream filter even on non-V4L2 software
     /// decoders so tests exercise damaged-stretch skipping without `/dev/video*`.
     #[cfg(test)]
@@ -107,6 +116,7 @@ impl Default for PlayerConfig {
             timeline: None,
             frame_sequential: None,
             deinterlace: None,
+            sound: Sound::default(),
             #[cfg(test)]
             check_annexb: false,
         }
@@ -242,8 +252,76 @@ impl PacketQueue {
 #[derive(Clone, Copy)]
 struct SeekRequest {
     target: f64,
-    precise: bool,
+    /// Which frame shows first; without one, the keyframe before the target.
+    floor: Option<Floor>,
 }
+
+impl SeekRequest {
+    /// Where the clock waits for the first frame. A step back's stays at the
+    /// frame on screen, as reading ahead goes by it and has to get there.
+    fn waits_at(&self) -> f64 {
+        match self.floor {
+            Some(Floor::Back(back)) => back.from,
+            _ => self.target,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Floor {
+    /// The frame at this time.
+    At(f64),
+    /// One before the frame on screen.
+    Back(Back),
+}
+
+/// A step back. Decoders only go forwards, so it reads again from `lead`
+/// seconds before the frame on screen and shows the last ones before it.
+#[derive(Clone, Copy)]
+struct Back {
+    /// The time of the frame on screen.
+    from: f64,
+    frames: usize,
+    lead: f64,
+}
+
+impl Back {
+    fn target(&self) -> f64 {
+        (self.from - self.lead).max(0.0)
+    }
+
+    /// Reading from further back, for when no frame came before the one on
+    /// screen: a transport stream's seeks land on the keyframe after their
+    /// target, and a video can hold one frame for seconds. `None` when it
+    /// read from the beginning.
+    fn earlier(self) -> Option<Back> {
+        (self.target() > 0.0).then(|| Back {
+            lead: (self.lead * 4.0).max(2.0),
+            ..self
+        })
+    }
+}
+
+/// What a step back has decoded so far: the last frames before the one on
+/// screen.
+struct Held {
+    back: Back,
+    frames: VecDeque<Arc<VideoFrame>>,
+}
+
+impl Held {
+    fn keep(&mut self, frame: Arc<VideoFrame>) {
+        self.frames.push_back(frame);
+        if self.frames.len() > self.back.frames {
+            self.frames.pop_front();
+        }
+    }
+}
+
+/// The most frames one step back goes, when more were asked for while the
+/// last decoded: until they show they can hold as many of the decoder's
+/// buffers.
+const MOST_BACK: i32 = 3;
 
 #[derive(Clone, Copy)]
 struct DamageSkip {
@@ -256,6 +334,8 @@ struct DamageSkip {
 struct Control {
     paused: bool,
     seek: Option<SeekRequest>,
+    /// Frames still to step while paused, back when negative.
+    steps: i32,
     skip_damaged: Option<DamageSkip>,
     audio_stream: Option<usize>,
     audio_changed: bool,
@@ -280,9 +360,11 @@ struct Shared {
     read_enough: AtomicBool,
     /// When the open or seek waiting for its picture began, and if a seek.
     jump: Mutex<Option<(Instant, bool)>>,
+    /// [`Player::seeks`].
+    seeks: AtomicU64,
     net: Option<Arc<NetCounters>>,
-    /// Precise seek: frames before this time (in serial) are dropped.
-    seek_floor: Mutex<Option<(u64, f64)>>,
+    /// The [`SeekRequest::floor`] of the seek that began this serial.
+    seek_floor: Mutex<Option<(u64, Floor)>>,
     /// Waiting for the first frame after open/seek before the clock runs.
     buffering: AtomicBool,
     /// Currently jumping over a damaged stretch refused by the Annex B filter.
@@ -303,9 +385,14 @@ struct Shared {
     /// the sound plays.
     subtitle_delay_ms: AtomicI32,
     audio_delay_ms: AtomicI32,
+    /// Where the sound is to play from now on, until the audio thread has
+    /// opened it.
+    audio_output: Mutex<Option<output::Backend>>,
     /// [`PlayerConfig::read_ahead_secs`].
     read_ahead_secs: f64,
     head: Mutex<ambisonic::Quat>,
+    listener: Mutex<surround::Listener>,
+    sound: Mutex<Sound>,
     volume: Mutex<f32>,
     speed: Mutex<f64>,
     stats: Mutex<Stats>,
@@ -416,6 +503,7 @@ impl Player {
             ctl: Mutex::new(Control {
                 paused: config.start_paused,
                 seek: None,
+                steps: 0,
                 skip_damaged: None,
                 audio_stream,
                 audio_changed: false,
@@ -432,6 +520,7 @@ impl Player {
             read_target: AtomicU64::new(config.read_ahead_secs.to_bits()),
             read_enough: AtomicBool::new(false),
             jump: Mutex::new(Some((started, false))),
+            seeks: AtomicU64::new(0),
             net,
             seek_floor: Mutex::new(None),
             buffering: AtomicBool::new(true),
@@ -448,8 +537,11 @@ impl Player {
             external_ass: Mutex::default(),
             subtitle_delay_ms: AtomicI32::new(0),
             audio_delay_ms: AtomicI32::new(0),
+            audio_output: Mutex::default(),
             read_ahead_secs: config.read_ahead_secs,
             head: Mutex::new(ambisonic::IDENTITY),
+            listener: Mutex::new(surround::Listener::default()),
+            sound: Mutex::new(config.sound),
             volume: Mutex::new(config.volume),
             speed: Mutex::new(1.0),
             stats: Mutex::new(Stats::default()),
@@ -503,11 +595,18 @@ impl Player {
             .collect();
         let fonts = Arc::new(subtitle::attached_fonts(&input));
 
+        // There from the first, not at 0 until the start is read: closing the
+        // video before that would save 0 as where it was left.
+        let start = config
+            .timeline
+            .as_ref()
+            .map_or(config.start_at, |t| t.start);
+        shared.clock.set(start);
         let mut threads = Vec::new();
         if config.start_at > 0.0 && config.timeline.is_none() {
             shared.ctl().seek = Some(SeekRequest {
                 target: config.start_at,
-                precise: true,
+                floor: Some(Floor::At(config.start_at)),
             });
         }
         {
@@ -525,14 +624,22 @@ impl Player {
         }
         if !audio_decoders.is_empty() {
             let sh = shared.clone();
-            let ambi: Vec<usize> = info
+            let layouts: Vec<(usize, Layout)> = info
                 .audio_streams()
-                .filter(|s| s.ambisonic && s.channels == 4)
-                .map(|s| s.index)
+                .map(|s| {
+                    let layout = if s.ambisonic && s.channels == 4 {
+                        Layout::Ambisonic
+                    } else if s.channels > 2 && !s.ambisonic {
+                        Layout::Surround
+                    } else {
+                        Layout::Stereo
+                    };
+                    (s.index, layout)
+                })
                 .collect();
             let backend = config.audio.clone();
             threads.push(spawn("fp-audio", move || {
-                audio_thread(sh, audio_decoders, ambi, backend);
+                audio_thread(sh, audio_decoders, layouts, backend);
             }));
         } else {
             shared.has_audio.store(false, Ordering::Release);
@@ -593,7 +700,11 @@ impl Player {
         if s.ended.load(Ordering::Acquire) {
             self.seek(0.0, true);
         }
-        s.ctl().paused = false;
+        {
+            let mut c = s.ctl();
+            c.paused = false;
+            c.steps = 0;
+        }
         if !s.buffering.load(Ordering::Acquire) {
             s.clock.resume();
         }
@@ -628,6 +739,15 @@ impl Player {
         } else {
             target.max(0.0)
         };
+        s.ctl().steps = 0;
+        self.request(SeekRequest {
+            target,
+            floor: precise.then_some(Floor::At(target)),
+        });
+    }
+
+    fn request(&self, req: SeekRequest) {
+        let s = &self.shared;
         *lock(&s.jump) = Some((Instant::now(), true));
         if let Some(net) = &s.net {
             net.expect_first_read();
@@ -641,14 +761,69 @@ impl Player {
             s.buffering.store(true, Ordering::Release);
             s.skipping_damaged.store(false, Ordering::Release);
             c.skip_damaged = None;
-            c.seek = Some(SeekRequest { target, precise });
+            c.seek = Some(req);
         }
         // Reflect the new position immediately in the UI.
         s.clock.pause();
-        s.clock.set(target);
+        s.clock.set(req.waits_at());
+        s.seeks.fetch_add(1, Ordering::Release);
         s.ended.store(false, Ordering::Release);
         s.ctl_cv.notify_all();
         s.frames_cv.notify_all();
+    }
+
+    /// Pauses, and shows the next frame or the one before. Asked again
+    /// before that shows, it goes a frame further. Back reads again from the
+    /// keyframe before, as a seek does; forward only decodes on.
+    pub fn step_frame(&self, forward: bool) {
+        self.pause();
+        self.shared.ctl().steps += if forward { 1 } else { -1 };
+    }
+
+    /// Carries out steps asked for while paused: the frame to show, from
+    /// those decoded ahead. A step back seeks instead.
+    fn step(&self, ahead: &mut VecDeque<Arc<VideoFrame>>) -> Option<Arc<VideoFrame>> {
+        let s = &self.shared;
+        let mut c = s.ctl();
+        if c.steps > 0 {
+            let next = ahead.pop_front();
+            if let Some(f) = &next {
+                c.steps -= 1;
+                s.clock.set(f.pts);
+            } else if s.video_done.load(Ordering::Acquire) {
+                c.steps = 0;
+            }
+            return next;
+        }
+        if c.steps == 0 {
+            return None;
+        }
+        let from = lock(&s.current).as_ref().map_or(0.0, |f| f.pts);
+        if !s.seekable || from <= 0.0 {
+            c.steps = 0;
+            return None;
+        }
+        let frames = (-c.steps).min(MOST_BACK);
+        c.steps += frames;
+        drop(c);
+        let back = Back {
+            from,
+            frames: frames as usize,
+            // Whole frames: a server starts a transcode at the first frame
+            // from there on.
+            lead: f64::from(frames) / s.video_fps.max(1.0),
+        };
+        self.request(SeekRequest {
+            target: back.target(),
+            floor: Some(Floor::Back(back)),
+        });
+        None
+    }
+
+    /// How many times [`Self::seek`] was carried out: tells a time played up
+    /// to from one jumped to.
+    pub fn seeks(&self) -> u64 {
+        self.shared.seeks.load(Ordering::Acquire)
     }
 
     /// Whether [`Self::seek`] does anything: not in a stream a server
@@ -698,7 +873,11 @@ impl Player {
     pub fn select_subtitle(&self, index: Option<usize>) {
         self.shared.ctl().subtitle_stream = index;
         lock(&self.shared.cues).clear();
-        self.seek(self.position(), true);
+        // Only a stream to show has to be read again from here: a server that
+        // transcodes would start over.
+        if index.is_some() {
+            self.seek(self.position(), true);
+        }
     }
 
     pub fn subtitle_stream(&self) -> Option<usize> {
@@ -760,6 +939,11 @@ impl Player {
             .store(delay_ms, Ordering::Relaxed);
     }
 
+    /// Moves the sound to another output, from where it is.
+    pub fn set_audio_output(&self, output: output::Backend) {
+        *lock(&self.shared.audio_output) = Some(output);
+    }
+
     /// Seconds the video is always read ahead, so embedded subtitles are
     /// decoded at least this long before they are due.
     pub fn embedded_subtitle_lead(&self) -> f64 {
@@ -780,6 +964,10 @@ impl Player {
         if !ext.is_empty() {
             return subtitle::active(&ext, at).into_iter().cloned().collect();
         }
+        // One being decoded as they were hidden can still have been added.
+        if self.subtitle_stream().is_none() {
+            return Vec::new();
+        }
         let cues = lock(&self.shared.cues);
         subtitle::active(&cues, at).into_iter().cloned().collect()
     }
@@ -787,6 +975,16 @@ impl Player {
     /// Head orientation for ambisonic audio (OpenXR quaternion x, y, z, w).
     pub fn set_head_orientation(&self, q: [f32; 4]) {
         *lock(&self.shared.head) = q;
+    }
+
+    /// Where the head is among surround sound's speakers.
+    pub fn set_listener(&self, listener: surround::Listener) {
+        *lock(&self.shared.listener) = listener;
+    }
+
+    /// Mixes the sound this way, from the next sound out.
+    pub fn set_sound(&self, sound: Sound) {
+        *lock(&self.shared.sound) = sound;
     }
 
     pub fn stats(&self) -> Stats {
@@ -911,6 +1109,8 @@ impl Player {
                 frames.drain(..i);
                 dropped = i as u64;
                 shown = frames.pop_front();
+            } else if paused {
+                shown = self.step(&mut frames);
             }
             if let Some(f) = shown {
                 *lock(&s.current) = Some(f);
@@ -923,7 +1123,9 @@ impl Player {
                 !s.has_video || (s.video_done.load(Ordering::Acquire) && frames.is_empty());
             let audio_drained =
                 !s.has_audio.load(Ordering::Acquire) || s.audio_done.load(Ordering::Acquire);
-            if video_drained && audio_drained && s.demux_eof.load(Ordering::Acquire) {
+            // Paused on its last frame, stepped to, it hasn't played to its
+            // end.
+            if video_drained && audio_drained && !paused && s.demux_eof.load(Ordering::Acquire) {
                 if !s.ended.swap(true, Ordering::AcqRel) {
                     s.skipping_damaged.store(false, Ordering::Release);
                     s.clock.pause();
@@ -1078,6 +1280,8 @@ fn demux_thread(
     // keyframes aren't marked.
     let mut await_key: Option<f64> = None;
     let mut read_errors = 0;
+    // The streams `input` was last told to read.
+    let mut reading = None;
     while !sh.quit.load(Ordering::Acquire) {
         let (seek, skip_damaged, audio_stream, sub_stream) = {
             let mut c = sh.ctl();
@@ -1093,11 +1297,12 @@ fn demux_thread(
             sh.vpkts.clear();
             sh.apkts.clear();
             sh.frames().clear();
-            *lock(&sh.seek_floor) = req.precise.then_some((serial, req.target));
+            *lock(&sh.seek_floor) = req.floor.map(|floor| (serial, floor));
             if let Some(restart) = &restart {
                 match reopen(restart, &input, req.target, sh.quit.clone()) {
                     Ok(next) => {
                         input = next;
+                        reading = None;
                         time_base = time_bases(&input);
                         shift = origin - input.origin();
                         annexb = None;
@@ -1121,7 +1326,7 @@ fn demux_thread(
             for (_, d) in subs.0.iter_mut() {
                 d.flush();
             }
-            read_again_at(&sh, req.target, true);
+            read_again_at(&sh, req.waits_at(), true);
             first_video_ts = None;
             await_key = Some(req.target + 20.0);
             sh.frames_cv.notify_all();
@@ -1250,6 +1455,10 @@ fn demux_thread(
             let c = sh.ctl();
             let _ = sh.ctl_cv.wait_timeout(c, Duration::from_millis(10));
             continue;
+        }
+        let playing = [video_index, audio_stream, sub_stream];
+        if reading.replace(playing) != Some(playing) {
+            input.read_only(&playing.into_iter().flatten().collect::<Vec<_>>());
         }
         match input.read(pkt.as_ptr()) {
             Ok(true) => {
@@ -1810,12 +2019,68 @@ fn reopen(restart: &Restart, current: &Input, at: f64, quit: Arc<AtomicBool>) ->
     Ok(next)
 }
 
+/// Queues a frame once there is room, sooner full for frames that hold a
+/// decoder buffer.
+fn queue_frame(sh: &Shared, frame: Arc<VideoFrame>, cap: usize, serial: u64) {
+    let cap = if frame.shared().is_some() {
+        cap.min(crate::v4l2::SHARED_QUEUE)
+    } else {
+        cap
+    };
+    let mut q = sh.frames();
+    while q.len() >= cap && !sh.quit.load(Ordering::Acquire) && sh.serial() == serial {
+        q = sh
+            .frames_cv
+            .wait_timeout(q, Duration::from_millis(20))
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .0;
+    }
+    if sh.serial() == serial {
+        q.push_back(frame);
+    }
+}
+
+/// Queues what a step back held, having got to the frame on screen; false
+/// when it held none, and it was asked for again from further back.
+fn stepped_back(sh: &Shared, held: Option<Held>, cap: usize, serial: u64) -> bool {
+    let Some(held) = held else { return true };
+    if held.frames.is_empty()
+        && let Some(back) = held.back.earlier()
+    {
+        {
+            let mut c = sh.ctl();
+            if sh.serial() == serial && c.seek.is_none() {
+                c.seek = Some(SeekRequest {
+                    target: back.target(),
+                    floor: Some(Floor::Back(back)),
+                });
+            }
+        }
+        sh.ctl_cv.notify_all();
+        let mut c = sh.ctl();
+        while !sh.quit.load(Ordering::Acquire) && sh.serial() == serial {
+            c = sh
+                .ctl_cv
+                .wait_timeout(c, Duration::from_millis(20))
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .0;
+        }
+        return false;
+    }
+    for frame in held.frames {
+        queue_frame(sh, frame, cap, serial);
+    }
+    true
+}
+
 fn video_thread(sh: Arc<Shared>, mut dec: Decoder, cap: usize) {
     dec.set_interrupt(sh.quit.clone());
     let mut serial = 0u64;
     let mut frame = Frame::new();
     let mut conv = FrameConverter::default();
     let default_duration = 1.0 / sh.video_fps.max(1.0);
+    // Until a step back gets to the frame on screen.
+    let mut held: Option<Held> = None;
     let mut hardware = dec.hardware;
     while !sh.quit.load(Ordering::Acquire) {
         let Some((pkt_serial, pkt)) = sh.vpkts.pop(Duration::from_millis(20)) else {
@@ -1827,10 +2092,21 @@ fn video_thread(sh: Arc<Shared>, mut dec: Decoder, cap: usize) {
         if pkt_serial != serial {
             serial = pkt_serial;
             dec.flush();
-            if let Some((fs, target)) = *lock(&sh.seek_floor)
-                && fs == serial
-            {
-                dec.skip_before(target, default_duration);
+            held = None;
+            match *lock(&sh.seek_floor) {
+                Some((fs, Floor::At(target))) if fs == serial => {
+                    dec.skip_before(target, default_duration);
+                }
+                Some((fs, Floor::Back(back))) if fs == serial => {
+                    // Frames can last longer than the video's rate says.
+                    let keep = (back.lead + default_duration).max(0.5);
+                    dec.skip_before(back.from - keep, default_duration);
+                    held = Some(Held {
+                        back,
+                        frames: VecDeque::new(),
+                    });
+                }
+                _ => {}
             }
         }
         let pkt_ptr = pkt
@@ -1919,30 +2195,17 @@ fn video_thread(sh: Arc<Shared>, mut dec: Decoder, cap: usize) {
                                 continue;
                             }
                         };
-                        // Wait for room in the frame queue, shorter for
-                        // frames that hold a decoder buffer.
-                        let cap = if vf.shared().is_some() {
-                            cap.min(crate::v4l2::SHARED_QUEUE)
-                        } else {
-                            cap
-                        };
-                        let mut q = sh.frames();
-                        while q.len() >= cap
-                            && !sh.quit.load(Ordering::Acquire)
-                            && sh.serial() == serial
+                        let tolerance = (default_duration * 0.25).min(0.01);
+                        if let Some(h) = &mut held
+                            && vf.pts < h.back.from - tolerance
                         {
-                            q = sh
-                                .frames_cv
-                                .wait_timeout(q, Duration::from_millis(20))
-                                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                                .0;
-                        }
-                        if sh.serial() == serial {
-                            q.push_back(vf);
+                            h.keep(vf);
+                        } else if stepped_back(&sh, held.take(), cap, serial) {
+                            queue_frame(&sh, vf, cap, serial);
                         }
                     }
                     Ok(Some(false)) => {
-                        if sh.serial() == serial {
+                        if stepped_back(&sh, held.take(), cap, serial) && sh.serial() == serial {
                             sh.video_done.store(true, Ordering::Release);
                         }
                         break;
@@ -1975,19 +2238,28 @@ fn timing_shift(wanted: f64, applied: f64, speed: f64) -> i64 {
 fn audio_thread(
     sh: Arc<Shared>,
     mut decoders: Vec<(usize, Decoder)>,
-    ambisonic_streams: Vec<usize>,
+    layouts: Vec<(usize, Layout)>,
     backend: output::Backend,
 ) {
+    let layout_of = |stream: Option<usize>| {
+        layouts
+            .iter()
+            .find(|(i, _)| Some(*i) == stream)
+            .map_or(Layout::Stereo, |&(_, l)| l)
+    };
     let mut sink = output::open(&backend, 2);
     sh.stats().audio_sink = sink.name();
     let mut serial = 0u64;
     let mut current = sh.ctl().audio_stream;
-    let mut resampler =
-        Resampler::new(current.filter(|i| ambisonic_streams.contains(i)).map(|_| 4));
+    let mut resampler = Resampler::new(layout_of(current));
+    let mut mixer = Mixer::default();
     let mut stretch = Stretch::new(2, audio::RATE);
     let mut timing = Timing::default();
     let mut frame = Frame::new();
     let mut was_paused = false;
+    // Whether the device has nothing of ours left to play, so what comes
+    // next can start exactly in time.
+    let mut fresh = true;
     // The timing the sound plays with so far, seconds: a change is put in
     // exactly, while the drift check below lets up to 60 ms pass.
     let mut applied = 0.0;
@@ -1995,14 +2267,20 @@ fn audio_thread(
         sh.stats().audio_decoder = d.name.clone();
     }
     while !sh.quit.load(Ordering::Acquire) {
+        let moved = lock(&sh.audio_output).take();
+        if let Some(backend) = moved {
+            sink = output::open(&backend, 2);
+            fresh = true;
+            sh.stats().audio_sink = sink.name();
+        }
         // Track switch.
         {
             let mut c = sh.ctl();
             if c.audio_changed {
                 c.audio_changed = false;
                 current = c.audio_stream;
-                resampler =
-                    Resampler::new(current.filter(|i| ambisonic_streams.contains(i)).map(|_| 4));
+                resampler = Resampler::new(layout_of(current));
+                mixer.reset();
                 if let Some((_, d)) = decoders.iter().find(|(i, _)| Some(*i) == current) {
                     sh.stats().audio_decoder = d.name.clone();
                 }
@@ -2012,6 +2290,7 @@ fn audio_thread(
         if paused || sh.buffering.load(Ordering::Acquire) {
             if paused && !was_paused {
                 sink.flush();
+                fresh = true;
             }
             was_paused = paused;
             if sh.apkts.len() > 0 && sh.serial() != serial {
@@ -2048,9 +2327,11 @@ fn audio_thread(
             serial = pkt_serial;
             dec.flush();
             resampler.reset();
+            mixer.reset();
             stretch.reset();
             timing.reset();
             sink.flush();
+            fresh = true;
             applied = 0.0;
         }
         let Some(pkt) = pkt else {
@@ -2071,17 +2352,22 @@ fn audio_thread(
             let secs = frame.sound_secs();
             // SAFETY: valid frame.
             unsafe { ff::av_frame_unref(frame.as_ptr()) };
-            for (pts, samples) in timing.add(time, secs, samples) {
-                let mut out = if resampler.out_channels == 4 {
-                    let head = *lock(&sh.head);
-                    ambisonic::render_stereo(&samples, head)
-                } else {
-                    samples
+            let timed = timing.add(time, secs, samples);
+            // In pieces, each mixed once the device has taken the last, so
+            // that sound in place goes by where the head is by then.
+            let pieces = timed.iter().flat_map(|(pts, samples)| {
+                let each = mix::PIECE * resampler.out_channels as usize;
+                (samples.chunks(each).enumerate())
+                    .map(move |(i, s)| (pts + (i * mix::PIECE) as f64 / audio::RATE as f64, s))
+            });
+            for (pts, samples) in pieces {
+                let head = mix::Head {
+                    rotation: *lock(&sh.head),
+                    listener: *lock(&sh.listener),
                 };
-                let volume = *lock(&sh.volume);
-                if (volume - 1.0).abs() > 1e-3 {
-                    out.iter_mut().for_each(|s| *s *= volume);
-                }
+                let (sound, volume) = (*lock(&sh.sound), *lock(&sh.volume));
+                let (layout, source) = (resampler.layout, resampler.source_mask);
+                let out = mixer.mix(samples, layout, source, &sound, volume, &head);
                 let speed = *lock(&sh.speed);
                 if (stretch.speed() - speed).abs() > 1e-6 {
                     stretch.set_speed(speed);
@@ -2111,7 +2397,8 @@ fn audio_thread(
                 // and what media time will the clock show then?
                 let heard_at = sh.clock.now() + sink.delay() * speed;
                 let diff = pts + applied - heard_at;
-                let samples: &[f32] = if diff < -0.06 {
+                let loose = if fresh { 0.0 } else { 0.06 };
+                let samples: &[f32] = if diff < -loose {
                     let skip = ((-diff / speed) * audio::RATE as f64) as usize * 2;
                     if skip >= out.len() {
                         continue;
@@ -2119,12 +2406,13 @@ fn audio_thread(
                         &out[skip..]
                     }
                 } else {
-                    if diff > 0.06 {
+                    if diff > loose {
                         let pad = ((diff / speed).min(0.5) * audio::RATE as f64) as usize * 2;
                         let _ = sink.write(&vec![0.0; pad]);
                     }
                     out
                 };
+                fresh = false;
                 if let Err(e) = sink.write(samples) {
                     log::warn!("{e}");
                     sink = output::open(&output::Backend::Null, 2);
@@ -2255,6 +2543,7 @@ mod tests {
         let p = transcode(100.0, Some(restart));
         assert!(p.can_seek());
         assert_eq!(p.duration(), 300.0);
+        assert_eq!(p.position(), 100.0, "before a frame shows");
         // Its own start, not start_at (the stream already begins there).
         let t = first_frame(&p);
         assert!((t - 100.0).abs() < 0.1, "first frame at {t}");
@@ -2369,6 +2658,50 @@ mod tests {
         }
     }
 
+    /// Reads wait while `stuck`, as over a network that stopped answering.
+    struct Stuck {
+        src: Arc<dyn ByteSource>,
+        stuck: AtomicBool,
+    }
+
+    impl ByteSource for Stuck {
+        fn size(&self) -> Option<u64> {
+            self.src.size()
+        }
+        fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
+            while self.stuck.load(Ordering::Acquire) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            self.src.read_at(offset, buf)
+        }
+        fn describe(&self) -> String {
+            self.src.describe()
+        }
+    }
+
+    #[test]
+    fn a_video_opened_partway_is_there_before_anything_is_read() {
+        let src = Arc::new(Stuck {
+            src: crate::ts_fixture::h264_aac_ts(0.0),
+            stuck: AtomicBool::new(false),
+        });
+        let config = PlayerConfig {
+            start_paused: true,
+            start_at: 1.2,
+            ..cfg()
+        };
+        let p = Player::open(src.clone(), "stream.ts", config, |_| {
+            src.stuck.store(true, Ordering::Release);
+            Tracks::default()
+        })
+        .unwrap();
+        // Time for its thread to be at the seek, waiting to read.
+        std::thread::sleep(Duration::from_millis(50));
+        let at = p.position();
+        src.stuck.store(false, Ordering::Release);
+        assert_eq!(at, 1.2);
+    }
+
     #[test]
     fn a_remote_read_ahead_starts_small_and_grows_as_the_video_plays() {
         let remote = cfg().for_source(&Remote(crate::ts_fixture::h264_aac_ts(0.0)));
@@ -2452,6 +2785,173 @@ mod tests {
         assert!((f.pts - 1.2333).abs() < 0.05, "landed at {}", f.pts);
         assert_eq!(p.state(), PlayerState::Paused);
         assert!((p.position() - f.pts).abs() < 1e-6);
+    }
+
+    /// Steps `p` and waits for the frame it shows, or for it to settle on
+    /// the one it had.
+    fn step(p: &Player, forward: bool) -> f64 {
+        let was = p.current_frame().unwrap().pts;
+        p.step_frame(forward);
+        run(p, 3.0, |p, f| {
+            f.is_some_and(|f| f.pts != was) && !p.shared.buffering.load(Ordering::Acquire)
+        });
+        assert_eq!(p.state(), PlayerState::Paused);
+        let shown = p.current_frame().unwrap().pts;
+        assert!(
+            (p.position() - shown).abs() < 1e-6,
+            "the position is the frame's"
+        );
+        shown
+    }
+
+    #[test]
+    fn stepping_shows_every_frame_both_ways() {
+        // With B-frames, across keyframes, and in containers without an
+        // index, whose seeks land on the keyframe after.
+        for name in [
+            "h264_bframes.mp4",
+            "h264_long_gop.mp4",
+            "hevc10_bframes.mp4",
+            "vp9.webm",
+            "interlaced_h264.mp4",
+            "fs3d_sei.mp4",
+            "mpeg1_mp2.mpg",
+        ] {
+            let p = open(
+                name,
+                PlayerConfig {
+                    start_paused: true,
+                    ..cfg()
+                },
+            );
+            run(&p, 3.0, |p, f| {
+                f.is_some() && !p.shared.buffering.load(Ordering::Acquire)
+            });
+            let mut there = vec![p.current_frame().unwrap().pts];
+            for _ in 0..14 {
+                there.push(step(&p, true));
+            }
+            assert!(there.is_sorted_by(|a, b| a < b), "{name}: {there:?}");
+            let gap = there[1] - there[0];
+            assert!(
+                there.windows(2).all(|w| w[1] - w[0] < gap * 1.6),
+                "{name}: {there:?}"
+            );
+            for was in there.iter().rev().skip(1) {
+                let now = step(&p, false);
+                assert!((now - was).abs() < 1e-3, "{name}: back to {was}, got {now}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_transport_stream_starts_over_from_its_first_frame() {
+        let p = Player::open(
+            crate::ts_fixture::h264_aac_ts(10.0),
+            "x.ts",
+            PlayerConfig {
+                start_paused: true,
+                ..cfg()
+            },
+            |_| Tracks::default(),
+        )
+        .unwrap();
+        let first = first_frame(&p);
+        for precise in [true, false] {
+            // Past its second keyframe, a second in.
+            p.set_speed(2.0);
+            p.play();
+            run(&p, 3.0, |_, f| f.is_some_and(|f| f.pts > 1.1));
+            p.pause();
+            p.seek(0.0, precise);
+            let shown = run(&p, 2.0, |_, f| f.is_some_and(|f| f.pts < 1.1));
+            assert_eq!(shown.last(), Some(&first), "precise {precise}: {shown:?}");
+        }
+    }
+
+    #[test]
+    fn a_transport_stream_steps_back() {
+        let p = Player::open(
+            crate::ts_fixture::h264_aac_ts(10.0),
+            "x.ts",
+            PlayerConfig {
+                start_paused: true,
+                ..cfg()
+            },
+            |_| Tracks::default(),
+        )
+        .unwrap();
+        first_frame(&p);
+        let there: Vec<f64> = (0..8).map(|_| step(&p, true)).collect();
+        for was in there.iter().rev().skip(1) {
+            let now = step(&p, false);
+            assert!((now - was).abs() < 1e-3, "back to {was}, got {now}");
+        }
+    }
+
+    #[test]
+    fn a_transcode_steps_back_by_opening_again() {
+        let restart: Restart =
+            Arc::new(|_| Ok(crate::ts_fixture::h264_aac_ts(10.0) as Arc<dyn ByteSource>));
+        let p = transcode(100.0, Some(restart));
+        let was = first_frame(&p);
+        let now = step(&p, false);
+        assert!((was - now - 1.0 / 30.0).abs() < 1e-3, "{was} back to {now}");
+        assert!((step(&p, true) - was).abs() < 1e-3, "and forward again");
+
+        let p = transcode(100.0, None);
+        let was = first_frame(&p);
+        p.step_frame(false);
+        run(&p, 0.2, |_, _| false);
+        assert_eq!(p.current_frame().unwrap().pts, was, "it can't start again");
+        assert!(step(&p, true) > was, "but plays on");
+    }
+
+    #[test]
+    fn steps_back_asked_for_together_go_as_far() {
+        let p = open("h264_long_gop.mp4", cfg());
+        run(&p, 3.0, |p, _| p.position() > 1.3);
+        let frame = 1.0 / p.info().video_stream().unwrap().fps;
+        p.step_frame(true);
+        run(&p, 0.3, |_, _| false);
+        let was = p.current_frame().unwrap().pts;
+        for _ in 0..5 {
+            p.step_frame(false);
+        }
+        let to = was - 5.0 * frame;
+        run(&p, 3.0, |_, f| f.is_some_and(|f| (f.pts - to).abs() < 1e-3));
+        run(&p, 0.3, |_, _| false);
+        let now = p.current_frame().unwrap().pts;
+        assert!((now - to).abs() < 1e-3, "from {was} to {now}, not {to}");
+        // Playing on goes from there.
+        p.play();
+        run(&p, 2.0, |p, _| p.position() > to + 0.2);
+        assert_eq!(p.state(), PlayerState::Playing);
+    }
+
+    #[test]
+    fn stepping_stops_at_either_end() {
+        let p = open(
+            "vp9.webm",
+            PlayerConfig {
+                start_paused: true,
+                ..cfg()
+            },
+        );
+        run(&p, 2.0, |_, f| f.is_some());
+        let first = p.current_frame().unwrap().pts;
+        p.step_frame(false);
+        run(&p, 0.3, |_, _| false);
+        assert_eq!(p.current_frame().unwrap().pts, first);
+        p.seek(p.duration(), true);
+        run(&p, 1.0, |_, f| f.is_some_and(|f| f.pts > first));
+        for _ in 0..5 {
+            p.step_frame(true);
+        }
+        run(&p, 0.3, |_, _| false);
+        let last = p.current_frame().unwrap().pts;
+        assert_eq!(p.state(), PlayerState::Paused, "still paused, not ended");
+        assert!(step(&p, false) < last, "back from the last frame");
     }
 
     #[test]
@@ -2648,6 +3148,26 @@ mod tests {
         });
         assert_eq!(p.subtitle_stream(), None);
         assert!(p.subtitles().is_empty());
+    }
+
+    #[test]
+    fn subtitles_picked_while_playing_show_after_none_were_read() {
+        for file in ["hevc10_tb.mkv", "mov_text.mp4"] {
+            let p = open_with(
+                file,
+                PlayerConfig {
+                    start_paused: true,
+                    ..cfg()
+                },
+                |_| Tracks::default(),
+            );
+            run(&p, 2.0, |_, f| f.is_some());
+            let own = p.info().subtitle_streams().next().map(|s| s.index);
+            assert!(own.is_some(), "{file}");
+            p.select_subtitle(own);
+            run(&p, 5.0, |p, _| !lock(&p.shared.cues).is_empty());
+            assert!(!lock(&p.shared.cues).is_empty(), "{file}");
+        }
     }
 
     #[test]

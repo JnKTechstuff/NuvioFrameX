@@ -1129,12 +1129,29 @@ pub(crate) struct Holder {
     pub name: String,
     pub decoder: u64,
     pub encoder: u64,
+    /// Of `decoder`, those held by helper processes of Steam's browser
+    /// ([`browser_helper`]), which Steam starts again when they end.
+    pub browser: u64,
 }
 
 impl Holder {
     fn sessions(&self) -> u64 {
         self.decoder + self.encoder
     }
+}
+
+/// Whether a process called `name`, run as `cmdline` (`/proc/<pid>/cmdline`,
+/// arguments ending in NULs), is a helper process of Steam's browser: a
+/// Chromium child (`--type=gpu-process`, `--type=utility` …), whose GPU
+/// process decodes the videos in Steam's menus. Steam starts one that ends
+/// again. Never the browser's main process (no `--type=`), which is Steam's
+/// whole window.
+pub(crate) fn browser_helper(name: &str, cmdline: &[u8]) -> bool {
+    name == "steamwebhelper"
+        && cmdline
+            .split(|&b| b == 0)
+            .skip(1)
+            .any(|arg| arg.starts_with(b"--type="))
 }
 
 /// Pictures in a row the decoder may flag as broken before it counts as
@@ -1226,6 +1243,7 @@ pub(crate) fn refused(
         .filter(|p| p.name == "steam")
         .map(|p| p.encoder)
         .sum();
+    let browser: u64 = holders.iter().map(|p| p.browser).sum();
     crate::Error::HardwareBusy(
         message,
         crate::SessionHolders {
@@ -1233,6 +1251,7 @@ pub(crate) fn refused(
             recording_blocks: steam_encoder > 0
                 && fits_beside(stream, primer, sessions - steam_encoder),
             nobody_else: false,
+            browser_blocks: browser > 0 && fits_beside(stream, primer, sessions - browser),
         },
     )
 }
@@ -1434,6 +1453,23 @@ impl Timestamps {
 
 #[cfg(target_os = "linux")]
 pub(crate) use linux::{V4l2Decoder, has_decoder};
+
+/// Ends the helper processes of Steam's browser that hold the hardware
+/// decoder, to make room on it for a video: Steam starts them again and
+/// redraws its window. Its main process, which is Steam's window, is never
+/// ended. Each is asked to end and killed if still there after a second;
+/// after three this gives up, blocking meanwhile. How many it ended, none
+/// when none held the decoder.
+#[cfg(target_os = "linux")]
+pub fn free_steam_browser_decoder() -> std::io::Result<usize> {
+    linux::free_steam_browser_decoder()
+}
+
+/// No Steam Frame, no decoder to free.
+#[cfg(not(target_os = "linux"))]
+pub fn free_steam_browser_decoder() -> std::io::Result<usize> {
+    Ok(0)
+}
 
 /// Whether the native decoder may be tried at all: Linux only, and
 /// `FRAMEPLAYERX_V4L2=0` turns it off.
@@ -1813,6 +1849,10 @@ mod linux {
     const Q10C: u32 = fourcc(b"Q10C");
     /// Give up when the device makes no progress for this long.
     const STALL: Duration = Duration::from_secs(5);
+    /// How long freeing the decoder from Steam's browser waits for a helper
+    /// process asked to end before killing it, and how long in all.
+    const FREE_KILL_AFTER: Duration = Duration::from_secs(1);
+    const FREE_GIVE_UP: Duration = Duration::from_secs(3);
     /// The wait before the second try at adding the first CAPTURE
     /// buffer after `STREAMON` ([`AddedCount`]), when the first found no
     /// memory. On SteamOS 0.5.10 the first adds succeeded on the first try
@@ -2201,49 +2241,202 @@ mod linux {
         find_device(codec).is_ok()
     }
 
+    /// A process with the driver's devices open: its `/proc` directory, and
+    /// how many times it has each open.
+    struct OnDriver {
+        process: std::path::PathBuf,
+        pid: libc::pid_t,
+        decoder: u64,
+        encoder: u64,
+    }
+
+    /// The other processes with `decoder` or `encoder` open, from `/proc`.
+    /// Another user's processes can't be read and are left out.
+    fn on_driver(decoder: &Path, encoder: &Path) -> Vec<OnDriver> {
+        let me = std::process::id();
+        let Ok(procs) = std::fs::read_dir("/proc") else {
+            return Vec::new();
+        };
+        procs
+            .flatten()
+            .filter_map(|process| {
+                let name = process.file_name();
+                let name = name.to_str()?;
+                if !name.bytes().all(|b| b.is_ascii_digit()) {
+                    return None;
+                }
+                let pid: libc::pid_t = name.parse().ok()?;
+                if u32::try_from(pid) == Ok(me) {
+                    return None;
+                }
+                let fds = std::fs::read_dir(process.path().join("fd")).ok()?;
+                let (mut on_decoder, mut on_encoder) = (0, 0);
+                for fd in fds.flatten() {
+                    match std::fs::read_link(fd.path()) {
+                        Ok(target) if target == decoder => on_decoder += 1,
+                        Ok(target) if target == encoder => on_encoder += 1,
+                        _ => {}
+                    }
+                }
+                (on_decoder + on_encoder > 0).then(|| OnDriver {
+                    process: process.path(),
+                    pid,
+                    decoder: on_decoder,
+                    encoder: on_encoder,
+                })
+            })
+            .collect()
+    }
+
     /// The other programs with the driver's `decoder` or `encoder` open, from
     /// `/proc`. Another user's processes can't be read and are left out.
     pub(super) fn session_holders(decoder: &Path, encoder: &Path) -> Vec<Holder> {
-        let me = std::process::id().to_string();
         let mut holders: Vec<Holder> = Vec::new();
-        let Ok(procs) = std::fs::read_dir("/proc") else {
-            return holders;
-        };
-        for process in procs.flatten() {
-            let pid = process.file_name();
-            let pid = pid.to_string_lossy();
-            if pid == me || !pid.bytes().all(|b| b.is_ascii_digit()) {
-                continue;
-            }
-            let Ok(fds) = std::fs::read_dir(process.path().join("fd")) else {
-                continue;
+        for p in on_driver(decoder, encoder) {
+            let name = program_name(&p.process);
+            let browser = if browser_helper(&name, &cmdline(&p.process)) {
+                p.decoder + p.encoder
+            } else {
+                0
             };
-            let (mut on_decoder, mut on_encoder) = (0, 0);
-            for fd in fds.flatten() {
-                match std::fs::read_link(fd.path()) {
-                    Ok(target) if target == decoder => on_decoder += 1,
-                    Ok(target) if target == encoder => on_encoder += 1,
-                    _ => {}
-                }
-            }
-            if on_decoder + on_encoder == 0 {
-                continue;
-            }
-            let name = program_name(&process.path());
             match holders.iter_mut().find(|h| h.name == name) {
                 Some(h) => {
-                    h.decoder += on_decoder;
-                    h.encoder += on_encoder;
+                    h.decoder += p.decoder;
+                    h.encoder += p.encoder;
+                    h.browser += browser;
                 }
                 None => holders.push(Holder {
                     name,
-                    decoder: on_decoder,
-                    encoder: on_encoder,
+                    decoder: p.decoder,
+                    encoder: p.encoder,
+                    browser,
                 }),
             }
         }
         holders.sort_by(|a, b| a.name.cmp(&b.name));
         holders
+    }
+
+    /// How the process was run, its arguments ending in NULs; empty when it
+    /// can't be read.
+    fn cmdline(process: &Path) -> Vec<u8> {
+        std::fs::read(process.join("cmdline")).unwrap_or_default()
+    }
+
+    /// The pids of Steam's browser's helper processes with `decoder` or
+    /// `encoder` open.
+    fn browser_helpers_on(decoder: &Path, encoder: &Path) -> Vec<libc::pid_t> {
+        on_driver(decoder, encoder)
+            .into_iter()
+            .filter(|p| browser_helper(&program_name(&p.process), &cmdline(&p.process)))
+            .map(|p| p.pid)
+            .collect()
+    }
+
+    /// Whether `pid` is still running: gone from `/proc` or a zombie (`Z`,
+    /// `X`) once the kernel has closed its files and torn down its driver
+    /// sessions.
+    fn still_running(pid: libc::pid_t) -> bool {
+        let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+            return false;
+        };
+        let Some((_, rest)) = stat.rsplit_once(')') else {
+            return false;
+        };
+        !matches!(rest.trim_start().chars().next(), Some('Z' | 'X' | 'x'))
+    }
+
+    /// Sends `signal` to each of `pids`: how many it reached, and the last
+    /// error (another user's process, one already gone).
+    fn signal(pids: &[libc::pid_t], signal: libc::c_int) -> (usize, Option<std::io::Error>) {
+        let (mut sent, mut error) = (0, None);
+        for &pid in pids {
+            // SAFETY: kill(2) takes plain integers and only sends a signal.
+            if unsafe { libc::kill(pid, signal) } == 0 {
+                sent += 1;
+            } else {
+                error = Some(std::io::Error::last_os_error());
+            }
+        }
+        (sent, error)
+    }
+
+    /// See [`super::free_steam_browser_decoder`]. The decoder is the device
+    /// [`find_device`] tries first.
+    pub(super) fn free_steam_browser_decoder() -> std::io::Result<usize> {
+        let path =
+            std::env::var("FRAMEPLAYERX_V4L2_DEVICE").unwrap_or_else(|_| "/dev/video-dec0".into());
+        let Ok(decoder) = std::fs::canonicalize(path) else {
+            return Ok(0);
+        };
+        let encoder = std::fs::canonicalize("/dev/video-enc0").unwrap_or_default();
+        free_steam_browser_decoder_on(&decoder, &encoder)
+    }
+
+    /// Ends only the helpers holding the driver when called: one Steam
+    /// starts again and that opens it again is left alone, as ending it
+    /// over and over could make Steam's browser give up on the GPU.
+    pub(super) fn free_steam_browser_decoder_on(
+        decoder: &Path,
+        encoder: &Path,
+    ) -> std::io::Result<usize> {
+        let ending = browser_helpers_on(decoder, encoder);
+        if ending.is_empty() {
+            log::info!("freeing the hardware decoder: Steam's browser holds none of it");
+            return Ok(0);
+        }
+        log::info!(
+            "freeing the hardware decoder: ending Steam's browser helper process(es) {ending:?}"
+        );
+        if let (0, Some(e)) = signal(&ending, libc::SIGTERM) {
+            return Err(e);
+        }
+        let start = Instant::now();
+        let mut killed = false;
+        loop {
+            std::thread::sleep(Duration::from_millis(50));
+            let left: Vec<libc::pid_t> = ending
+                .iter()
+                .copied()
+                .filter(|&pid| still_running(pid))
+                .collect();
+            if left.is_empty() {
+                log::info!(
+                    "freeing the hardware decoder: let go after {} ms",
+                    start.elapsed().as_millis()
+                );
+                let again = browser_helpers_on(decoder, encoder);
+                if !again.is_empty() {
+                    log::info!(
+                        "freeing the hardware decoder: Steam's browser opened it again in \
+                         {again:?}, left alone"
+                    );
+                }
+                return Ok(ending.len());
+            }
+            if !killed && start.elapsed() >= FREE_KILL_AFTER {
+                // Still one of Steam's browser's helpers, not a process that
+                // took over the number.
+                let helpers: Vec<libc::pid_t> = left
+                    .iter()
+                    .copied()
+                    .filter(|pid| {
+                        let process = Path::new("/proc").join(pid.to_string());
+                        browser_helper(&program_name(&process), &cmdline(&process))
+                    })
+                    .collect();
+                log::warn!("freeing the hardware decoder: killing {helpers:?}, still running");
+                signal(&helpers, libc::SIGKILL);
+                killed = true;
+            }
+            if start.elapsed() >= FREE_GIVE_UP {
+                log::warn!("freeing the hardware decoder: {left:?} still hold it");
+                return Err(std::io::Error::other(format!(
+                    "{} of Steam's browser's processes still hold it",
+                    left.len()
+                )));
+            }
+        }
     }
 
     /// The executable's file name, else the process's own name for itself.
@@ -2520,6 +2713,19 @@ mod linux {
         /// encoder open now.
         pub(crate) fn other_programs(&self) -> Vec<String> {
             self.holders().into_iter().map(|h| h.name).collect()
+        }
+
+        /// Who else holds the driver when CAPTURE runs out of memory: a
+        /// helper process of Steam's browser on the decoder holds buffers in
+        /// the same address space, so ending it makes room.
+        pub(crate) fn memory_holders(&self) -> crate::SessionHolders {
+            let holders = self.holders();
+            crate::SessionHolders {
+                programs: holders.iter().map(|p| p.name.clone()).collect(),
+                recording_blocks: false,
+                nobody_else: false,
+                browser_blocks: holders.iter().any(|p| p.browser > 0 && p.decoder > 0),
+            }
         }
 
         /// [`refused`], with who holds the driver, logging the driver's error.
@@ -3825,6 +4031,16 @@ mod tests {
             name: name.into(),
             decoder,
             encoder,
+            browser: 0,
+        }
+    }
+
+    fn browser_holder(decoder: u64, helper_sessions: u64) -> Holder {
+        Holder {
+            name: "steamwebhelper".into(),
+            decoder,
+            encoder: 0,
+            browser: helper_sessions,
         }
     }
 
@@ -4053,6 +4269,163 @@ mod tests {
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!((found[0].decoder, found[0].encoder), (2, 1));
         assert!(!found[0].name.is_empty());
+    }
+
+    #[test]
+    fn steam_browser_only_counts_helper_processes_and_what_fits_without_them() {
+        assert!(browser_helper(
+            "steamwebhelper",
+            b"/home/gamer/.local/share/Steam/ubuntu12_64/steamwebhelper\0--type=gpu-process\0"
+        ));
+        assert!(browser_helper(
+            "steamwebhelper",
+            b"steamwebhelper\0--no-sandbox\0--type=utility\0"
+        ));
+        // Never the browser's main process, nor another program with `--type=`.
+        assert!(!browser_helper(
+            "steamwebhelper",
+            b"/home/gamer/.local/share/Steam/ubuntu12_64/steamwebhelper\0--lang=en_US\0"
+        ));
+        assert!(!browser_helper("steam", b"steam\0--type=gpu-process\0"));
+        assert!(!browser_helper(
+            "chromium",
+            b"chromium\0--type=gpu-process\0"
+        ));
+
+        let blocks = |stream, ten_bit, primer, holders: &[Holder]| {
+            busy(refused(stream, ten_bit, None, primer, holders))
+                .1
+                .browser_blocks
+        };
+        let recording = holder("steam", 0, 1);
+        // Helper alone blocks 8K 10-bit; freeing it leaves nothing open.
+        assert!(blocks((8192, 4096), true, None, &[browser_holder(2, 2)]));
+        // Main browser process (not a `--type=` helper): never ended.
+        assert!(!blocks((8192, 4096), true, None, &[browser_holder(1, 0)]));
+        // Recording + helper: 8192x4096 10-bit still fails beside recording,
+        // while 8192x4096 8-bit (primer) and 7680x4320 fit once the helper ends.
+        let both = [recording, browser_holder(1, 1)];
+        assert!(!blocks((8192, 4096), true, None, &both));
+        assert!(blocks((8192, 4096), false, Some((8192, 4080)), &both));
+        assert!(blocks((7680, 4320), true, None, &both));
+    }
+
+    /// A stand-in for Steam's browser in a folder of its own: files for the
+    /// decoder and encoder, and a shell named `steamwebhelper`.
+    #[cfg(target_os = "linux")]
+    fn fake_browser(
+        tag: &str,
+    ) -> (
+        std::path::PathBuf,
+        std::path::PathBuf,
+        std::path::PathBuf,
+        std::path::PathBuf,
+    ) {
+        let dir = std::env::temp_dir().join(format!("fpx-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (decoder, encoder) = (dir.join("video-dec0"), dir.join("video-enc0"));
+        std::fs::write(&decoder, b"").unwrap();
+        std::fs::write(&encoder, b"").unwrap();
+        let bin = dir.join("steamwebhelper");
+        std::fs::copy("/bin/sh", &bin).unwrap();
+        (
+            std::fs::canonicalize(&decoder).unwrap(),
+            std::fs::canonicalize(&encoder).unwrap(),
+            bin,
+            dir,
+        )
+    }
+
+    /// One of its processes holding `decoder` open: a helper (`--type=`) or
+    /// the main process, and one that ignores being asked to end or not.
+    #[cfg(target_os = "linux")]
+    fn browser_process(
+        bin: &std::path::Path,
+        decoder: &std::path::Path,
+        helper: bool,
+        ignores_term: bool,
+    ) -> std::process::Child {
+        let trap = if ignores_term { "trap '' TERM; " } else { "" };
+        let script = format!("{trap}exec 3<{}; echo ready; read _", decoder.display());
+        let mut cmd = std::process::Command::new(bin);
+        cmd.args(["-c", &script, "steamwebhelper"]);
+        if helper {
+            cmd.arg("--type=gpu-process");
+        }
+        let mut child = cmd
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut ready = String::new();
+        std::io::BufRead::read_line(
+            &mut std::io::BufReader::new(child.stdout.take().unwrap()),
+            &mut ready,
+        )
+        .unwrap();
+        child
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn freeing_ends_only_steam_browser_helpers_holding_the_decoder() {
+        let (decoder, encoder, bin, dir) = fake_browser("free");
+        let mut main_proc = browser_process(&bin, &decoder, false, false);
+        let mut gpu_proc = browser_process(&bin, &decoder, true, false);
+
+        let before = linux::session_holders(&decoder, &encoder);
+        assert_eq!(
+            before,
+            [Holder {
+                name: "steamwebhelper".into(),
+                decoder: 2,
+                encoder: 0,
+                browser: 1,
+            }]
+        );
+        let ended = linux::free_steam_browser_decoder_on(&decoder, &encoder).unwrap();
+        assert_eq!(ended, 1);
+        assert!(gpu_proc.wait().is_ok());
+        // The main browser process is still running with its file open.
+        assert!(main_proc.try_wait().unwrap().is_none());
+        let after = linux::session_holders(&decoder, &encoder);
+        assert_eq!(after[0].decoder, 1);
+        assert_eq!(after[0].browser, 0);
+
+        main_proc.kill().unwrap();
+        main_proc.wait().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn freeing_kills_a_helper_that_stays_but_leaves_one_started_meanwhile() {
+        let (decoder, encoder, bin, dir) = fake_browser("free-again");
+        let mut stubborn = browser_process(&bin, &decoder, true, true);
+        // As Steam would start a helper again, one opens the decoder while
+        // the first is being ended.
+        let again = {
+            let (bin, decoder) = (bin.clone(), decoder.clone());
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                browser_process(&bin, &decoder, true, false)
+            })
+        };
+        let start = std::time::Instant::now();
+        let ended = linux::free_steam_browser_decoder_on(&decoder, &encoder).unwrap();
+        assert_eq!(ended, 1);
+        // Killed once asking it to end had been ignored for a second.
+        assert!(start.elapsed() >= std::time::Duration::from_secs(1));
+        assert!(stubborn.wait().is_ok());
+        // The one started meanwhile still runs, holding the decoder.
+        let mut again = again.join().unwrap();
+        assert!(again.try_wait().unwrap().is_none());
+        assert_eq!(linux::session_holders(&decoder, &encoder)[0].browser, 1);
+
+        again.kill().unwrap();
+        again.wait().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::controls::{Cmd, Context};
+use crate::playback::NextAudio;
 
 impl App {
     /// DeoVR-style controller bindings (see controls.rs).
@@ -58,7 +59,7 @@ impl App {
         buzz: &mut Vec<(usize, f32, i64)>,
     ) {
         use crate::evdev::{KmEvent, RawMouseButton};
-        use crate::km_bindings::{InputBind, KeyCode};
+        use crate::km_bindings::{InputBind, KeyCode, Modifiers};
 
         let on_km_settings = self.panels[MAIN].visible
             && self.ui.screen == Screen::Settings
@@ -128,6 +129,12 @@ impl App {
                         }
                         if *pressed && *code == KeyCode::Escape && mods.is_empty() {
                             self.panels[target].push(escape());
+                            continue;
+                        }
+                        if *pressed
+                            && *mods == Modifiers::CTRL
+                            && self.clipboard_key(target, *code, *repeat)
+                        {
                             continue;
                         }
                         if let Some(ekey) = code.to_egui_key() {
@@ -297,6 +304,12 @@ impl App {
                 self.apply(Action::SeekRelative(self.settings.seek_step * dir as f64));
                 buzz.push((self.pointer.active, 0.15, 10));
             }
+            Cmd::Scrub(push) => self.stick_scrub(push, input.dt, buzz),
+            Cmd::ScrubEnd => self.end_stick_scrub(),
+            Cmd::Frame(dir) => {
+                self.apply(Action::StepFrame(dir > 0));
+                buzz.push((self.pointer.active, 0.15, 10));
+            }
             Cmd::Skip(dir) => {
                 self.apply(Action::SeekRelative(60.0 * dir as f64));
                 self.ui.toast(if dir > 0 {
@@ -362,8 +375,10 @@ impl App {
             Cmd::Zoom(d) => {
                 if let Some(p) = &mut self.playback {
                     let room = p.cinema_room(&self.settings, input.passthrough_available);
-                    // In a cinema, zooming in moves you a row forward: at
-                    // once, then again for each ROW_PULL held.
+                    // In a cinema, zooming in moves you a row forward, in a
+                    // room without rows two metres, and in a room of one
+                    // seat makes its screen a size larger: at once, then
+                    // again for each ROW_PULL held.
                     if let Some(room) = room {
                         let pull = &mut self.cinema;
                         if input.time - pull.pulled_at > 0.2 {
@@ -372,7 +387,36 @@ impl App {
                             pull.row_pull += d;
                         }
                         pull.pulled_at = input.time;
-                        if pull.row_pull.abs() >= frame::ROW_PULL {
+                        if pull.row_pull.abs() < frame::ROW_PULL {
+                            // Not held long enough for the next step.
+                        } else if room.distances().is_some() {
+                            pull.row_pull -= frame::ROW_PULL.copysign(pull.row_pull);
+                            let now = room.distance(p.seat_distance(&self.settings)).round();
+                            let metres = room.distance(Some(now - 2.0_f32.copysign(d)));
+                            // At the nearest or farthest there is nowhere to go.
+                            if metres != now {
+                                p.settings.seat_distance = Some(metres);
+                                p.settings_dirty = true;
+                                self.ui
+                                    .toast(tr!("toast-seat-distance", metres = (metres as u32)));
+                            }
+                        } else if room.rows() < 2 {
+                            pull.row_pull -= frame::ROW_PULL.copysign(pull.row_pull);
+                            let sizes = room.sizes();
+                            let now = p.screen_size(&self.settings).clamp(1, sizes);
+                            let size = if d > 0.0 {
+                                (now + 1).min(sizes)
+                            } else {
+                                now.saturating_sub(1).max(1)
+                            };
+                            // At the smallest or largest there is nowhere to go.
+                            if size != now {
+                                p.settings.screen_size = Some(size);
+                                p.settings_dirty = true;
+                                let name = ui::player::screen_size_name(size, sizes);
+                                self.ui.toast(tr!("toast-screen-size", size = name));
+                            }
+                        } else {
                             pull.row_pull -= frame::ROW_PULL.copysign(pull.row_pull);
                             let rows = room.rows();
                             let now = p.cinema_row(&self.settings).min(rows);
@@ -424,7 +468,9 @@ impl App {
             Cmd::Previous => self.step_queue(-1),
             Cmd::Chapter(dir) => self.step_chapter(dir),
             Cmd::Bookmark => self.apply(Action::AddBookmark),
+            Cmd::AddStar => self.add_star(),
             Cmd::ToggleSubtitles => self.toggle_subtitles(),
+            Cmd::NextAudio => self.next_audio(),
             Cmd::ResetImage => {
                 if let Some(p) = &mut self.playback {
                     let d = self.settings.default_view;
@@ -441,6 +487,8 @@ impl App {
                         p.settings.screen_distance = d.screen_distance;
                         p.settings.screen_height = d.screen_height;
                         p.settings.cinema_row = None;
+                        p.settings.screen_size = None;
+                        p.settings.seat_distance = None;
                     }
                     p.settings_dirty = true;
                     self.ui.toast(tr!("toast-view-reset"));
@@ -596,6 +644,7 @@ impl App {
         } else if self.ui.screen != Screen::Home {
             self.ui.screen = Screen::Home;
             self.ui.invalidate();
+            self.ui.refresh_home();
         }
         self.last_activity = Instant::now();
     }
@@ -662,8 +711,8 @@ impl App {
     fn toggle_subtitles(&mut self) {
         let Some(p) = &mut self.playback else { return };
         let showing = p.subtitles_showing();
-        let language = &self.settings.subtitle_language;
-        let info = p.player.info();
+        let language = self.settings.subtitle_language();
+        let info = p.tracks();
         let name = fp_sources::urlutil::last_segment(&p.request.location);
         let Some(pick) = crate::subtitles::toggled(
             showing,
@@ -689,17 +738,117 @@ impl App {
             None => tr!("toast-subtitles-off").to_string(),
         });
     }
+
+    /// Moves along the seek bar by a held thumbstick, showing it meanwhile.
+    fn stick_scrub(&mut self, push: f32, dt: f32, buzz: &mut Vec<(usize, f32, i64)>) {
+        let Some(p) = &self.playback else { return };
+        let duration = p.player.duration();
+        if !p.player.can_seek() || !(duration.is_finite() && duration > 0.0) {
+            return;
+        }
+        if self.stick_scrub.is_none() {
+            self.stick_scrub = Some(StickScrub {
+                open: self.open_seq,
+                controls: self.ui_visible,
+                browser: self.show_browser,
+            });
+            self.ui.scrub = Some(p.player.position());
+            buzz.push((self.pointer.active, 0.15, 10));
+        } else if self.stick_scrub.as_ref().map(|s| s.open) != Some(self.open_seq) {
+            // Another video began under it: that one plays on.
+            self.ui.scrub = None;
+            return;
+        }
+        let at = self.ui.scrub.unwrap_or_else(|| p.player.position());
+        let moved = scrub_speed(push, duration) * dt as f64;
+        self.ui.scrub = Some((at + moved).clamp(0.0, duration));
+        self.ui_visible = true;
+        self.show_browser = false;
+        self.panels[BAR].request_repaint();
+    }
+
+    /// The thumbstick was let go: plays from there, with what showed before
+    /// showing again.
+    fn end_stick_scrub(&mut self) {
+        let Some(s) = self.stick_scrub.take() else {
+            return;
+        };
+        let at = self.ui.scrub.take();
+        if s.open == self.open_seq && self.playback.is_some() {
+            self.ui_visible = s.controls;
+            self.show_browser = s.browser;
+            if let Some(at) = at {
+                self.apply(Action::Seek(at));
+            }
+        }
+    }
+
+    /// Plays the next audio track, and names it.
+    fn next_audio(&mut self) {
+        let Some(p) = &self.playback else { return };
+        let (action, track) = match p.next_audio() {
+            Some(NextAudio::Stream(i, name)) => (Action::SelectAudio(i), name),
+            Some(NextAudio::Source(id, name)) => (Action::SelectSourceAudio(id), name),
+            None => {
+                self.ui.toast(tr!("toast-no-other-audio"));
+                return;
+            }
+        };
+        self.ui.toast(tr!("toast-audio", track = track));
+        self.apply(action);
+    }
+
+    fn add_star(&mut self) {
+        let Some(p) = &self.playback else { return };
+        let Some(id) = p.record_id else {
+            self.ui.toast(tr!("toast-rating-no-source"));
+            return;
+        };
+        let rating = one_star_more(p.rating);
+        self.ui.toast(match rating {
+            0 => tr!("toast-rating-none").to_string(),
+            n => tr!("toast-rating", stars = n),
+        });
+        self.apply(Action::SetRating(id, rating));
+    }
+}
+
+/// The stars after `now`: one more, and after five none.
+fn one_star_more(now: u8) -> u8 {
+    if now < 5 { now + 1 } else { 0 }
 }
 
 /// Seconds into a chapter within which Previous chapter goes to the one
 /// before it rather than its start.
 const CHAPTER_GRACE: f64 = 3.0;
 
+/// Seconds of video a second that a held thumbstick moves by, pushed from 0
+/// to 1 (back when negative) in a video `duration` long: from slow enough to
+/// find a moment to the whole video in 15 seconds, or 4 minutes a second.
+fn scrub_speed(push: f32, duration: f64) -> f64 {
+    const SLOWEST: f64 = 2.0;
+    let fastest = (duration / 15.0).clamp(10.0, 240.0);
+    let push = push as f64;
+    if push == 0.0 {
+        return 0.0;
+    }
+    (SLOWEST * (fastest / SLOWEST).powf(push.abs())).copysign(push)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::evdev::KmEvent;
     use crate::km_bindings::{InputBind, KeyAction, KeyCode, Modifiers};
+
+    #[test]
+    fn stars_go_round_from_none_to_five() {
+        let mut given = vec![0];
+        for _ in 0..6 {
+            given.push(one_star_more(given[given.len() - 1]));
+        }
+        assert_eq!(given, [0, 1, 2, 3, 4, 5, 0]);
+    }
 
     fn test_app() -> App {
         let settings = Settings {
@@ -845,6 +994,63 @@ mod tests {
     }
 
     #[test]
+    fn ctrl_c_and_v_copy_and_paste_text() {
+        let mut app = test_app();
+        app.panels[MAIN].visible = true;
+        // Runs the field, `also` focusing or selecting in it, and hands what
+        // was copied in it to the clipboard, as painting does.
+        let mut typed = String::from("https://nas:8096");
+        let mut run = |app: &mut App, also: &dyn Fn(&egui::Response)| {
+            let raw = app.panels[MAIN].input(0.0);
+            let out = app.panels[MAIN].ctx.run(raw, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    also(&ui.text_edit_singleline(&mut typed));
+                });
+            });
+            for command in out.platform_output.commands {
+                if let egui::OutputCommand::CopyText(text) = command {
+                    app.clipboard.copy(text);
+                }
+            }
+            typed.clone()
+        };
+        let press = |app: &mut App, code| {
+            let key = KmEvent::Key {
+                code,
+                mods: Modifiers::CTRL,
+                pressed: true,
+                repeat: false,
+                text: None,
+            };
+            let input = FrameInput::default();
+            app.keyboard_and_mouse(&input, &[key], Vec::new(), true, 0.0, &mut Vec::new());
+        };
+        run(&mut app, &egui::Response::request_focus);
+        press(&mut app, KeyCode::A);
+        press(&mut app, KeyCode::X);
+        assert_eq!(run(&mut app, &|_| {}), "", "cut");
+        let paste = |app: &mut App| {
+            press(app, KeyCode::V);
+            let asked = Instant::now();
+            while app.panels[MAIN].idle() && asked.elapsed() < Duration::from_secs(5) {
+                std::thread::sleep(Duration::from_millis(1));
+                app.take_pasted();
+            }
+        };
+        for pasted in ["https://nas:8096", "https://nas:8096https://nas:8096"] {
+            paste(&mut app);
+            assert_eq!(run(&mut app, &|_| {}), pasted);
+        }
+
+        // Left before the text came, the field gets none of it.
+        app.paste(MAIN);
+        run(&mut app, &egui::Response::surrender_focus);
+        std::thread::sleep(Duration::from_millis(100));
+        app.take_pasted();
+        assert!(app.panels[MAIN].idle());
+    }
+
+    #[test]
     fn remap_listening_captures_key_and_moves_conflicting_binding() {
         let mut app = test_app();
         app.panels[MAIN].visible = true;
@@ -879,6 +1085,17 @@ mod tests {
             Some(KeyAction::Mute)
         );
         assert!(app.ui.toast.is_some(), "reassignment shows a toast");
+    }
+
+    #[test]
+    fn a_held_thumbstick_goes_faster_the_further_it_is_pushed() {
+        let film = 2.0 * 3600.0;
+        assert_eq!(scrub_speed(0.0, film), 0.0);
+        assert!((scrub_speed(1.0, film) - 240.0).abs() < 1e-6);
+        assert!((scrub_speed(-1.0, film) + 240.0).abs() < 1e-6);
+        assert!((scrub_speed(1.0, 600.0) - 40.0).abs() < 1e-6);
+        assert!(scrub_speed(0.2, film) < 6.0, "slow enough for a scene");
+        assert!((scrub_speed(1.0, 20.0) - 10.0).abs() < 1e-6);
     }
 
     #[test]

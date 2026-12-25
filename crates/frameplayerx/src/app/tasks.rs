@@ -13,6 +13,7 @@ pub(super) enum Job {
         source: String,
         location: Option<String>,
         result: Result<Vec<fp_core::source::Entry>, String>,
+        new_key: Option<ui::ServerKey>,
     },
     /// How far scanning library `source` got.
     ScanStatus {
@@ -30,8 +31,9 @@ pub(super) enum Job {
         seq: u64,
         result: Box<Result<ui::catalog::Loaded, String>>,
     },
-    /// The videos a server grid's Play all fetched, for Up next.
-    PlayAll(Result<Vec<OpenRequest>, String>),
+    /// The videos a server grid's Play all fetched, for Up next, played
+    /// from the one at `.1`.
+    PlayAll(Result<(Vec<OpenRequest>, usize), String>),
     /// The next episode of the series of the video opened `seq`th, if it
     /// has one, for Up next.
     NextEpisode(u64, Option<Box<OpenRequest>>),
@@ -67,9 +69,11 @@ pub(super) enum Job {
         location: String,
         allowed: Option<bool>,
     },
-    /// A file deleted, or why it couldn't be.
+    /// A file deleted, or why it couldn't be; `playing` when it was the
+    /// video playing, closed for the delete.
     Deleted {
         target: ui::DeleteTarget,
+        playing: bool,
         result: Result<(), String>,
     },
     /// Whether a video may be downloaded, as its server answered; `None`
@@ -118,6 +122,9 @@ pub(super) enum Job {
     DiagnosticsSent(Result<Option<u64>, String>),
     /// Steam was asked to open a web page.
     WebPageOpened(Result<(), String>),
+    /// Steam's browser helpers holding the hardware decoder were ended, or
+    /// why they couldn't be.
+    DecoderFreed(Result<usize, String>),
     SubtitleSearch(Box<subtitle_search::Job>),
     /// A subtitle file read for a particular playback and selection.
     Subtitles {
@@ -377,7 +384,7 @@ impl App {
             total: u.artifact.size,
         };
         self.jobs.spawn("update-install", move || {
-            let dir = fp_core::dirs::data_dir().join("updates");
+            let dir = updates_dir();
             let cancel = AtomicBool::new(false);
             let mut last = Instant::now();
             let r = std::fs::create_dir_all(&dir)
@@ -411,6 +418,21 @@ impl App {
         });
     }
 
+    /// Deletes the downloaded updates that are installed by now.
+    pub(super) fn clear_old_updates(&self) {
+        let Ok(current) = fp_updater::Version::parse(env!("CARGO_PKG_VERSION")) else {
+            return;
+        };
+        self.jobs.spawn("update-cleanup", move || {
+            match fp_updater::clear_downloads(&updates_dir(), &current) {
+                Ok(0) => {}
+                Ok(freed) => log::info!("updates: {} MB of old downloads deleted", freed >> 20),
+                Err(e) => log::warn!("updates: old downloads stay: {e}"),
+            }
+            Job::Done
+        });
+    }
+
     /// Takes in finished background work and the metadata worker's progress.
     pub(super) fn poll_jobs(&mut self) {
         self.check_folder_play_all();
@@ -429,7 +451,8 @@ impl App {
                 source,
                 location,
                 result,
-            } => self.listed(&source, location.as_deref(), result),
+                new_key,
+            } => self.listed(&source, location.as_deref(), result, new_key),
             Job::ScanStatus { source, status } => {
                 if let Some(s) = self.ui.scans.get_mut(&source) {
                     *s = status;
@@ -445,7 +468,7 @@ impl App {
                 seq,
                 result,
             } => {
-                if let Some(j) = self.ui.catalog_page(&source) {
+                if let Some(j) = self.ui.catalog_views(&source).find(|j| j.awaits(seq)) {
                     j.loaded(seq, *result);
                 }
             }
@@ -455,7 +478,7 @@ impl App {
                 }
             }
             Job::PlayAll(result) => match result {
-                Ok(reqs) if !reqs.is_empty() => self.apply(Action::PlayAll(reqs, 0)),
+                Ok((reqs, from)) if !reqs.is_empty() => self.apply(Action::PlayAll(reqs, from)),
                 Ok(_) => self.ui.toast(tr!("toast-nothing-to-play")),
                 Err(e) => self.ui.toast(e),
             },
@@ -519,7 +542,11 @@ impl App {
                 self.ui.delete_checks.insert((source_id, location), check);
                 self.panels[MAIN].request_repaint();
             }
-            Job::Deleted { target, result } => self.on_deleted(target, result),
+            Job::Deleted {
+                target,
+                playing,
+                result,
+            } => self.on_deleted(target, playing, result),
             Job::DownloadCheck {
                 source_id,
                 location,
@@ -619,6 +646,7 @@ impl App {
                 log::warn!("opening a web page: {e}");
                 self.ui.toast(tr!("error-open-page", error = e));
             }
+            Job::DecoderFreed(r) => self.decoder_freed(r),
         }
     }
 
@@ -662,7 +690,7 @@ impl App {
         keys
     }
 
-    fn on_deleted(&mut self, target: ui::DeleteTarget, result: Result<(), String>) {
+    fn on_deleted(&mut self, target: ui::DeleteTarget, playing: bool, result: Result<(), String>) {
         self.ui.deleting = None;
         self.panels[MAIN].request_repaint();
         if let Err(e) = result {
@@ -685,7 +713,9 @@ impl App {
         {
             self.close_playback();
         }
-        self.queue.remove_where(|r| keys.contains(&r.location));
+        let next = self
+            .queue
+            .remove_where(|r| keys.contains(&r.location), self.settings.loop_playlist);
         if self
             .ui
             .picking
@@ -736,7 +766,8 @@ impl App {
         }
 
         let mut feed_saved = false;
-        if let Some(sv) = self.ui.source.as_mut() {
+        // From the source open, and those kept as they were left.
+        for sv in self.ui.source.iter_mut().chain(self.ui.left.values_mut()) {
             // A media server's item ids are its own: another server can
             // have the same one.
             let own_source = source_id.as_deref() == Some(sv.source.as_str());
@@ -783,6 +814,14 @@ impl App {
                 SourcePage::Downloads(_) => {}
             }
         }
+        if let Some(h) = self.ui.home_server.as_mut() {
+            let id = catalog_item_id
+                .as_deref()
+                .filter(|_| source_id.as_ref() == Some(&h.source));
+            for thumb in h.view.remove_item(id, &keys) {
+                self.thumbs.forget(&thumb);
+            }
+        }
         // A feed opens from its saved listing, so a video deleted elsewhere
         // leaves that too.
         if !feed_saved
@@ -810,10 +849,23 @@ impl App {
         let shown = ui::widgets::display_title(&title);
         self.ui.toast(tr!("toast-deleted", title = shown.as_str()));
         self.panels[MAIN].request_repaint();
+        // Up next goes on, unless another video was opened meanwhile.
+        if playing
+            && self.playback.is_none()
+            && self.ui.opening.is_none()
+            && let Some(req) = next.and_then(|i| self.queue.jump(i).cloned())
+        {
+            self.open_request(req);
+        }
     }
 
     /// A video finished opening; one asked for before the latest is closed.
     fn opened(&mut self, seq: u64, r: Result<Opened, String>) {
+        if let Ok(o) = &r {
+            for was in &o.were {
+                self.queue.follow(was, &o.playback.request);
+            }
+        }
         if seq != self.open_seq {
             if let Ok(o) = r {
                 o.playback.close(&self.services.library);
@@ -822,14 +874,25 @@ impl App {
         }
         self.ui.opening = None;
         let retried = self.hardware_retry_open.take() == Some(seq);
+        let from_free = self.freed_decoder_open.take() == Some(seq);
         match r {
             // Its source was locked while it opened.
             Ok(o) if self.locked_source_of(&o.playback.request).is_some() => {
                 o.playback.close(&self.services.library);
             }
-            Ok(o) => {
+            Ok(mut o) => {
                 if retried && o.playback.player.stats().hardware {
                     self.ui.toast(tr!("toast-decoder-started"));
+                }
+                if from_free {
+                    o.playback.after_free_decoder = true;
+                    if o.playback.player.stats().hardware {
+                        self.ui.toast(tr!("toast-decoder-freed-playing"));
+                    } else {
+                        o.playback
+                            .suppress_free_decoder(self.settings.hardware_decoding);
+                        self.ui.toast(tr!("toast-decoder-not-freed"));
+                    }
                 }
                 if let Some(old) = self.playback.take() {
                     self.close_video(old);
@@ -856,10 +919,14 @@ impl App {
                 if !self.open_hidden {
                     self.ui_visible = true;
                 }
+                if self.headset_off {
+                    self.pause_unwatched();
+                }
                 self.last_activity = Instant::now();
                 self.sub_key.clear();
                 self.ui.invalidate();
                 self.find_next_episode();
+                self.note_what_plays();
             }
             Err(e) => {
                 log::warn!("open failed: {e}");
@@ -868,12 +935,33 @@ impl App {
         }
     }
 
+    /// Notes what the video now open is known by wherever its file goes,
+    /// while the file is surely there.
+    fn note_what_plays(&self) {
+        let Some((id, p)) = self
+            .playback
+            .as_ref()
+            .filter(|p| !p.downloaded)
+            .and_then(|p| Some((p.record_id?, p)))
+        else {
+            return;
+        };
+        let (opener, library) = (self.services.opener.clone(), self.services.library.clone());
+        let entry = p.request.entry.clone();
+        self.jobs.spawn("note", move || {
+            crate::prober::background();
+            crate::follow::note(&opener, &library, id, entry.as_ref());
+            Job::Done
+        });
+    }
+
     /// A folder listing, for the folder on screen if it is still that one.
     fn listed(
         &mut self,
         source: &str,
         location: Option<&str>,
         result: Result<Vec<fp_core::source::Entry>, String>,
+        new_key: Option<ui::ServerKey>,
     ) {
         let Some(b) = self
             .ui
@@ -883,6 +971,7 @@ impl App {
             return;
         };
         b.loading = false;
+        b.new_key = new_key;
         match result {
             Ok(mut e) => {
                 fp_sources::sort_entries_by(&mut e, self.settings.browse_sort);
@@ -1055,6 +1144,67 @@ impl App {
         }
     }
 
+    /// Ends Steam's browser helpers holding the hardware decoder off the
+    /// frame loop, then reopens the video in hardware.
+    pub(super) fn free_decoder(&mut self) {
+        if self.ui.freeing_decoder {
+            return;
+        }
+        self.ui.freeing_decoder = true;
+        self.decoder_freed_at = Some(Instant::now());
+        self.repaint_all();
+        self.jobs.spawn("free-decoder", || {
+            Job::DecoderFreed(fp_media::free_steam_browser_decoder().map_err(|e| e.to_string()))
+        });
+    }
+
+    /// With Free decoder automatically on, does so as soon as the button
+    /// shows, unless the helpers were ended moments ago: then it stays, to
+    /// be pressed.
+    pub(super) fn free_decoder_unasked(&mut self) {
+        let lately = self
+            .decoder_freed_at
+            .is_some_and(|at| at.elapsed() < FREE_DECODER_REST);
+        if self.settings.free_decoder
+            && self
+                .playback
+                .as_mut()
+                .is_some_and(Playback::take_free_offer)
+            && !lately
+        {
+            self.free_decoder();
+        }
+    }
+
+    fn decoder_freed(&mut self, result: Result<usize, String>) {
+        self.ui.freeing_decoder = false;
+        self.repaint_all();
+        match result {
+            Ok(_) => {
+                if self
+                    .playback
+                    .as_ref()
+                    .is_some_and(|p| !p.player.stats().hardware)
+                {
+                    let before = self.open_seq;
+                    self.reopen();
+                    if self.open_seq != before {
+                        self.freed_decoder_open = Some(self.open_seq);
+                    }
+                } else if self.ui.opening.is_none() {
+                    self.ui.toast(tr!("toast-decoder-freed"));
+                }
+            }
+            Err(e) => {
+                log::warn!("freeing the hardware decoder: {e}");
+                if let Some(p) = &mut self.playback {
+                    p.suppress_free_decoder(self.settings.hardware_decoding);
+                }
+                self.ui.toast(tr!("toast-decoder-not-freed"));
+            }
+        }
+    }
+
     /// Opens the video playing again from where it is.
     pub(super) fn reopen(&mut self) {
         let Some(p) = &self.playback else {
@@ -1204,6 +1354,7 @@ impl App {
         // hidden too.
         self.open_hidden = !self.ui_visible
             && (self.playback.is_some() || (self.open_hidden && self.ui.opening.is_some()));
+        self.freed_decoder_open = None;
         // Close the current video first: it holds a hardware decoder session,
         // and with Steam holding others the new video could not get one, fell
         // back to software and stuttered ("Hardware decoder busy"). It
@@ -1261,6 +1412,11 @@ fn remove_from_browse(b: &mut Browse, keys: &[String], thumbs: &mut ui::thumbs::
             true
         }
     });
+}
+
+/// Where updates are downloaded to.
+fn updates_dir() -> std::path::PathBuf {
+    fp_core::dirs::data_dir().join("updates")
 }
 
 /// Why an update check couldn't be made: GitHub turned away this network,

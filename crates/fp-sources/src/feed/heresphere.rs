@@ -5,11 +5,56 @@ use super::{
     url_field,
 };
 use crate::error::{Error, Result};
-use crate::json::{array, boolean, num, text};
+use crate::json::{array, boolean, get, num, text};
 use crate::urlutil::{last_segment, redact, resolve};
 use fp_core::format::{Projection, VideoFormat, detect_from_name};
-use fp_core::source::{Entry, EntryKind};
+use fp_core::source::{Entry, EntryKind, ServerView};
 use serde_json::Value;
+
+/// Channels of a key colour closer together than this make a grey, which a
+/// key can't tell from everything else grey: none was given (they default to
+/// black), or the backdrop is black.
+const GREY: f64 = 0.1;
+
+/// Lens spacings that can be meant, centimetres: from a pair of tiny cameras
+/// to one wide enough to make people look like dolls. A server that doesn't
+/// know sends 0.
+const LENS_SPACINGS: std::ops::RangeInclusive<f64> = 1.0..=20.0;
+
+/// How a HereSphere video's document says to show it, beyond its format.
+fn server_view(v: &Value) -> ServerView {
+    let settings = |key| get(v, key).filter(|s| s.is_object());
+    // The mask's place in the frame. Only the usual one can be read, which
+    // is also what a setting left out means.
+    let usual = [
+        ("shiftX", 0.25),
+        ("shiftY", -0.5),
+        ("scaleX", 0.4),
+        ("scaleY", 0.4),
+    ];
+    let masked = settings("alphaPackedSettings").is_some_and(|s| {
+        usual
+            .iter()
+            .all(|(key, at)| num(s, key).is_none_or(|n| (n - at).abs() < 0.01))
+    });
+    let key = settings("chromaKeySettings");
+    let key_color = key
+        .map(|s| ["red1", "green1", "blue1"].map(|c| num(s, c).unwrap_or(0.0).clamp(0.0, 1.0)))
+        .filter(|c| {
+            let (lo, hi) = (c[0].min(c[1]).min(c[2]), c[0].max(c[1]).max(c[2]));
+            hi - lo >= GREY
+        })
+        .map(|c| c.map(|n| n as f32));
+    ServerView {
+        eyes_swapped: boolean(v, "isEyeSwapped").unwrap_or(false),
+        masked,
+        chroma_key: key.is_some(),
+        key_color,
+        lens_spacing: num(v, "cameraIPD")
+            .filter(|cm| LENS_SPACINGS.contains(cm))
+            .map(|cm| (cm / 100.0) as f32),
+    }
+}
 
 /// Declared format of a HereSphere video.
 fn heresphere_format(v: &Value) -> Option<VideoFormat> {
@@ -37,7 +82,12 @@ fn heresphere_format(v: &Value) -> Option<VideoFormat> {
     let stereo = text(v, "stereo")
         .and_then(|s| stereo_from(&s))
         .unwrap_or_default();
-    Some(VideoFormat::new(projection, stereo))
+    let view = server_view(v);
+    Some(VideoFormat {
+        eyes_swapped: view.eyes_swapped && stereo.is_stereo(),
+        alpha_packed: view.masked,
+        ..VideoFormat::new(projection, stereo)
+    })
 }
 
 /// Parses a HereSphere video document fetched from `base`.
@@ -75,7 +125,9 @@ pub fn parse_heresphere_video(v: &Value, base: &str) -> SceneInfo {
             .map(|ms| ms / 1000.0),
         thumbnail_url: url_field(v, "thumbnailImage", base),
         trickplay_url: None,
+        preview_url: url_field(v, "thumbnailVideo", base),
         format: heresphere_format(v),
+        view: server_view(v),
         sources,
         scripts: array(v, "scripts")
             .iter()
@@ -93,6 +145,8 @@ pub fn parse_heresphere_video(v: &Value, base: &str) -> SceneInfo {
         favorite: boolean(v, "isFavorite"),
         event_server: url_field(v, "eventServer", base),
         write_favorite: boolean(v, "writeFavorite").unwrap_or(false),
+        write_rating: boolean(v, "writeRating").unwrap_or(false),
+        version: None,
     }
 }
 
@@ -232,11 +286,21 @@ pub fn parse_heresphere_library(v: &Value, base: &str) -> Result<Vec<SceneGroup>
 
 /// The scan endpoint beside a HereSphere library URL (query kept).
 pub(super) fn scan_url(library: &str) -> String {
+    beside(library, "scan")
+}
+
+/// The sign-in endpoint beside a HereSphere library URL (query kept), where
+/// HereSphere posts the login for a token.
+pub(super) fn auth_url(library: &str) -> String {
+    beside(library, "auth")
+}
+
+fn beside(library: &str, leaf: &str) -> String {
     let (path, query) = match library.split_once('?') {
         Some((p, q)) => (p, Some(q)),
         None => (library, None),
     };
-    let mut url = format!("{}/scan", path.trim_end_matches('/'));
+    let mut url = format!("{}/{leaf}", path.trim_end_matches('/'));
     if let Some(q) = query {
         url.push('?');
         url.push_str(q);
@@ -296,6 +360,62 @@ mod tests {
             ("English", Some("en"))
         );
         assert_eq!(s.markers, [(1.5, "Talk".to_string())]);
+    }
+
+    #[test]
+    fn swapped_eyes_masks_and_chroma_keys() {
+        let video = |extra: Value| {
+            let mut v = json!({"projection": "equirectangular", "stereo": "sbs"});
+            v.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            parse_heresphere_video(&v, "http://vr:9999/heresphere/1")
+        };
+        let plain = video(json!({"isEyeSwapped": false, "alphaPackedSettings": null}));
+        assert!(plain.view.is_empty());
+        let format = plain.format.unwrap();
+        assert!(!format.eyes_swapped && !format.alpha_packed);
+
+        let swapped = video(json!({"isEyeSwapped": true}));
+        assert!(swapped.view.eyes_swapped && swapped.format.unwrap().eyes_swapped);
+        assert!(!video(json!({"isEyeSwapped": ""})).view.eyes_swapped);
+        // One picture has no order.
+        let mono = video(json!({"isEyeSwapped": true, "stereo": "mono"}));
+        assert!(!mono.format.unwrap().eyes_swapped);
+
+        // There at all, it says there is a mask; its place, only if told.
+        for settings in [
+            json!({}),
+            json!({"defaultSettings": true}),
+            json!({"shiftX": 0.25, "shiftY": -0.5, "scaleX": 0.4, "scaleY": 0.4}),
+        ] {
+            let masked = video(json!({"alphaPackedSettings": settings}));
+            assert!(masked.view.masked && masked.format.unwrap().alpha_packed);
+        }
+        let elsewhere = video(json!({"alphaPackedSettings": {"scaleX": 0.5}}));
+        assert!(!elsewhere.view.masked, "a mask that can't be read");
+
+        let key = |s: Value| video(json!({"chromaKeySettings": s})).view;
+        let green = key(json!({"red1": 0.1, "green1": 0.8, "blue1": 0.2, "cutoff1": 0.3}));
+        assert!(green.chroma_key && !green.masked);
+        assert_eq!(green.key_color, Some([0.1, 0.8, 0.2]));
+        // Black, given or by default: nothing to key by.
+        for none in [json!({}), json!({"red1": 0.02, "cutoff1": 0.2})] {
+            let view = key(none);
+            assert!(view.chroma_key && view.key_color.is_none());
+        }
+
+        // Centimetres; anything else isn't one.
+        let spacing = |cm: Value| video(json!({"cameraIPD": cm})).view.lens_spacing;
+        assert_eq!(spacing(json!(6.5)), Some(0.065));
+        for none in [json!(0), json!(null), json!(65), json!(0.065), json!("")] {
+            assert_eq!(spacing(none), None);
+        }
+
+        // It goes with the video to the player.
+        let mut e = Entry::new("1", "http://vr:9999/heresphere/1", EntryKind::Video);
+        swapped.apply_to(&mut e);
+        assert!(e.view.eyes_swapped);
     }
 
     #[test]
@@ -450,6 +570,10 @@ mod tests {
         assert_eq!(
             scan_url("http://h/hs?apikey=1"),
             "http://h/hs/scan?apikey=1"
+        );
+        assert_eq!(
+            auth_url("http://h/heresphere?apikey=1"),
+            "http://h/heresphere/auth?apikey=1"
         );
     }
 }

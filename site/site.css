@@ -615,6 +615,7 @@ h3 {
 
 .install-main, .install-side {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
 }
 
@@ -694,6 +695,39 @@ h3 {
   white-space: pre;
 }
 
+.command {
+  margin-top: 1.25rem;
+  color: var(--text-2);
+}
+
+.command-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 0.6rem;
+}
+
+.command pre {
+  flex: 1 1 15rem;
+  min-width: 0;
+  margin: 0;
+}
+
+.command pre code {
+  display: block;
+  padding: 0.75rem 0.9rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.command .btn {
+  min-width: 6rem;
+}
+
+.command .btn[hidden] {
+  display: none;
+}
+
 .install-card .note {
   margin-top: 1.25rem;
   padding-top: 1.1rem;
@@ -711,25 +745,6 @@ h3 {
 
 .after-install strong {
   color: var(--text);
-}
-
-/* FAQ */
-
-.faq {
-  display: grid;
-  gap: 2.25rem;
-  max-width: 46rem;
-}
-
-.faq dt {
-  font-size: 1.125rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-}
-
-.faq dd {
-  margin-top: 0.5rem;
-  color: var(--text-2);
 }
 
 /* The home page's way on to Install */
@@ -781,7 +796,7 @@ h3 {
   padding-bottom: clamp(3rem, 8vw, 6rem);
 }
 
-/* User guide, rendered from docs/USER-GUIDE.md */
+/* The guides, rendered from docs/ */
 
 .guide {
   display: grid;
@@ -955,11 +970,16 @@ h3 {
   color: var(--text-2);
 }
 
+/* Names stay whole in a narrow column; the table scrolls if one is too long. */
+.prose td code {
+  overflow-wrap: break-word;
+}
+
 .prose tr:last-child td {
   border-bottom: 0;
 }
 
-/* The guide's contents: each section with its parts, in two columns. */
+/* A guide's contents: each section with its parts, in two columns. */
 .prose .guide-contents {
   columns: 2;
   column-gap: 2.5rem;
@@ -1141,35 +1161,32 @@ h3 {
   background: rgb(255 94 91 / 0.14);
 }
 
+/* The credits page: the README's section on its own. */
+
+.credits {
+  padding-block: 3rem 4rem;
+}
+
 /* Footer */
 
 .site-footer {
-  padding-block: 3rem;
+  padding-block: 3rem 2rem;
   border-top: 1px solid var(--line);
   color: var(--text-3);
-  font-size: 0.9375rem;
+  font-size: 0.875rem;
 }
 
-.footer-grid {
+.footer-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 2rem;
-}
-
-.footer-grid .brand {
-  font-size: 1rem;
-}
-
-.footer-grid p {
-  max-width: 34rem;
-  margin-top: 0.85rem;
+  grid-template-columns: minmax(0, 34rem) auto;
+  justify-content: space-between;
+  gap: 1.25rem 3rem;
 }
 
 .footer-links {
   display: flex;
   flex-wrap: wrap;
   align-content: start;
-  justify-content: flex-end;
   gap: 0.5rem 1.5rem;
   padding: 0;
   list-style: none;
@@ -1183,22 +1200,6 @@ h3 {
 .footer-links a:hover {
   color: var(--text);
   text-decoration: underline;
-}
-
-.site-footer .credits {
-  margin-top: 2rem;
-  font-size: 0.875rem;
-}
-
-.site-footer .fine {
-  margin-top: 2rem;
-  padding-top: 1.5rem;
-  border-top: 1px solid var(--line);
-  font-size: 0.875rem;
-}
-
-.fine a {
-  color: inherit;
 }
 
 /* Narrower screens */
@@ -1231,7 +1232,7 @@ h3 {
 }
 
 @media (max-width: 52rem) {
-  .hero-grid, .split, .split.reverse, .install-grid, .footer-grid {
+  .hero-grid, .split, .split.reverse, .install-grid, .footer-row {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -1247,11 +1248,7 @@ h3 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .footer-links {
-    justify-content: flex-start;
-  }
-
-  /* The guide's sections above the page instead of beside it. */
+  /* A guide's sections above the page instead of beside it. */
   .guide {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1273,16 +1270,8 @@ h3 {
   }
 }
 
-@media (max-width: 38rem) {
-  .ruled, .ruled.two, .tour {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .specs dt {
-    font-size: 1.1875rem;
-  }
-
-  /* The links don't fit beside the name: they get their own row. */
+@media (max-width: 48rem) {
+  /* The links don't fit beside the name: they get their own row, and the buttons stay by the name. */
   .site-header {
     position: static;
   }
@@ -1291,13 +1280,45 @@ h3 {
     flex-wrap: wrap;
     height: auto;
     padding-block: 0.75rem;
-    row-gap: 0.5rem;
+    gap: 0.3rem 0.35rem;
+  }
+
+  .header-row::after {
+    content: "";
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .header-row > .brand {
+    margin-inline-end: auto;
   }
 
   .site-nav {
-    justify-content: space-between;
-    width: 100%;
-    gap: 0.65rem;
+    display: contents;
+    font-size: clamp(0.8125rem, 4vw, 0.9375rem);
+  }
+
+  .site-nav a {
+    order: 2;
+  }
+
+  .site-nav .nav-button {
+    order: 0;
+    padding: 0.4rem;
+  }
+
+  .site-nav .nav-button + .nav-button {
+    margin-inline-start: 0;
+  }
+}
+
+@media (max-width: 38rem) {
+  .ruled, .ruled.two, .tour {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .specs dt {
+    font-size: 1.1875rem;
   }
 
   .support-card {

@@ -76,6 +76,7 @@ pub enum Press {
     },
     /// To the English keyboard, or back.
     Switch,
+    Paste,
     Close,
 }
 
@@ -92,7 +93,9 @@ impl Press {
             ),
             Press::Key(key) => (vec![key_event(key)], key == Key::Enter),
             Press::Close => (Vec::new(), true),
-            Press::Pick(_) | Press::Page { .. } | Press::Switch => (Vec::new(), false),
+            Press::Pick(_) | Press::Page { .. } | Press::Switch | Press::Paste => {
+                (Vec::new(), false)
+            }
         }
     }
 }
@@ -346,8 +349,10 @@ fn bottom_row(
             .and_then(|m| m.convert)
             .filter(|_| !state.composing.typed.is_empty());
         let (label, w) = match (composing, convert) {
+            // Narrower beside the key that switches keyboards.
+            (None, _) if own.switch.is_some() => (tr!("keyboard-space"), 2.0),
             (None, _) => (tr!("keyboard-space"), 2.9),
-            (Some(_), convert) => (convert.unwrap_or(tr!("keyboard-space")), 5.5),
+            (Some(_), convert) => (convert.unwrap_or(tr!("keyboard-space")), 4.8),
         };
         if keys.key(ui, label, key_w * w, Style::Char, false) {
             keys.presses.push(if composing.is_some() {
@@ -356,8 +361,12 @@ fn bottom_row(
                 Press::Text(" ".into())
             });
         }
-        if composing.is_none() && keys.key(ui, ".com", key_w * 1.5, Style::Function, false) {
+        if composing.is_none() && keys.key(ui, ".com", key_w * 1.3, Style::Function, false) {
             keys.presses.push(Press::Text(".com".into()));
+        }
+        let paste = tr!("keyboard-paste");
+        if keys.key(ui, paste, key_w * 1.5, Style::Function, false) {
+            keys.presses.push(Press::Paste);
         }
         let rest = ui.available_width();
         if keys.key(ui, tr!("common-done"), rest, Style::Function, false) {
@@ -850,6 +859,31 @@ mod tests {
         r.hands[1].trigger = 0.8;
         r.step();
         assert_eq!(r.text, "fast");
+    }
+
+    /// Every keyboard has the Paste key, whole and apart from its neighbours.
+    #[test]
+    fn paste_is_on_every_keyboard() {
+        for layout in &crate::ui::keyboard_layouts::LAYOUTS {
+            let mut r = Rig::of(layout.language);
+            for shown in [layout, &crate::ui::keyboard_layouts::ENGLISH] {
+                r.shown = Layout::named(shown.language);
+                r.step();
+                r.presses.clear();
+                r.aim_at("Paste");
+                r.hands[1].trigger = 1.0;
+                r.step();
+                assert_eq!(r.presses, [Press::Paste], "{}", layout.language);
+                r.hands[1].trigger = 0.0;
+                r.step();
+                r.aim_at("Done");
+                r.hands[1].trigger = 1.0;
+                r.step();
+                assert_eq!(r.presses.last(), Some(&Press::Close));
+                r.hands[1].trigger = 0.0;
+                r.step();
+            }
+        }
     }
 
     /// Points the hand at a place in the text field, `x` points along.

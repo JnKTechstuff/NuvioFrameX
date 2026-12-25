@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "Exposure on the Picture tab in Adjust now goes up to 6 instead of 2, so films with very dark scenes can be made bright enough to see.",
+  "de": "„Belichtung“ im Tab „Bild“ unter „Anpassen“ geht jetzt bis 6 statt bis 2. So werden auch Filme mit sehr dunklen Szenen hell genug.",
+  "es": "Exposición, en la pestaña Imagen de Ajustar, llega ahora hasta 6 en lugar de 2, para que las películas con escenas muy oscuras se vean con suficiente claridad.",
+  "fr": "Exposition, dans l’onglet Image d’Ajuster, va maintenant jusqu’à 6 au lieu de 2 : les films aux scènes très sombres deviennent assez lumineux pour bien les voir.",
+  "pl": "Ekspozycję na karcie Obraz w Dostosuj można teraz podnieść do 6 zamiast do 2, więc filmy z bardzo ciemnymi scenami da się wystarczająco rozjaśnić.",
+  "ja": "「調整」の「画質」タブにある「露出」を、2までではなく6まで上げられるようになりました。とても暗い場面の多い映画も、見やすい明るさにできます。",
+  "zh-CN": "“调整”中“画面”标签页的“曝光”现在最高可调到 6（以前是 2），场景很暗的影片也能调到足够清楚的亮度。",
+  "zh-TW": "「調整」中「畫面」分頁的「曝光」現在最高可調到 6（以前是 2），場景很暗的影片也能調到足夠清楚的亮度。"
+}

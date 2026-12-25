@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "A video's own subtitles and all its audio tracks can be picked while Jellyfin or Emby transcodes it.",
+  "de": "Die eigenen Untertitel und alle Tonspuren eines Videos lassen sich auch wählen, während Jellyfin oder Emby es transkodiert.",
+  "es": "Los subtítulos propios de un vídeo y todas sus pistas de audio se pueden elegir mientras Jellyfin o Emby lo transcodifica.",
+  "fr": "Les sous-titres intégrés d'une vidéo et toutes ses pistes audio peuvent être choisis pendant que Jellyfin ou Emby la transcode.",
+  "pl": "Własne napisy filmu i wszystkie jego ścieżki dźwiękowe można wybierać także wtedy, gdy Jellyfin lub Emby go transkoduje.",
+  "ja": "JellyfinやEmbyがトランスコードしている間も、映像に含まれる字幕とすべての音声トラックを選べます。",
+  "zh-CN": "Jellyfin 或 Emby 转码视频时，也可以选择视频自带的字幕和所有音轨。",
+  "zh-TW": "Jellyfin 或 Emby 轉碼影片時，也可以選擇影片內建的字幕和所有音軌。"
+}

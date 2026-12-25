@@ -52,7 +52,7 @@ struct Params {
     // for spherical video; w: radius of the sphere it is drawn on when offset
     viewer: vec4<f32>,
     // x: clockwise quarter turns that show the frame upright; y: 1 in a
-    // cinema
+    // cinema; z: 1 shows both eyes one picture, a 3D video in 2D
     display: vec4<u32>,
     // The tone curve, as PQ codes: x the brightest the picture gets, an HDR
     // scene's peak or SDR's white with `light` on it; y the screen's white
@@ -109,13 +109,16 @@ struct Params {
     // Exposure, Warmth and Tint (src/params.rs): xyz what they multiply
     // linear red, green and blue by, w the largest of the three
     light: vec4<f32>,
+    // Edge trim: x, y how far in the edge of what the key and the mask keep
+    // is pulled, and z, w a pixel's size, all shares of each eye's picture
+    trim: vec4<f32>,
 };
 
 struct PushConstants {
     eye: u32,
 };
 
-// The video planes and `sample_yuv` / `luma_at` come from planes.wgsl, or
+// The video planes and `luma_read` / `chroma_read` come from planes.wgsl, or
 // planes_tp10.wgsl for the pipeline sampling Q10C in place (build.rs).
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var samp: sampler;
@@ -338,8 +341,13 @@ fn flat_surface(origin: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(u, 0.5 - p.y / h, 1.0);
 }
 
+// Which of a 3D frame's two pictures `eye` is shown: 0 the left or top one.
+fn picture_slot(eye: u32) -> u32 {
+    return select(eye, 0u, params.display.z != 0u) ^ params.mode.z;
+}
+
 fn to_eye_rect(uv: vec2<f32>, eye: u32) -> vec2<f32> {
-    let slot = f32(eye ^ params.mode.z);
+    let slot = f32(picture_slot(eye));
     switch params.mode.y {
         case 1u: { return vec2<f32>(uv.x * 0.5 + slot * 0.5, uv.y); }
         case 2u: { return vec2<f32>(uv.x, uv.y * 0.5 + slot * 0.5); }
@@ -389,7 +397,7 @@ fn video_uv(dir: vec3<f32>, eye: u32, comfort: bool) -> vec2<f32> {
     }
     if (kind == 2u) {
         // The centres belong to the images, so they follow a swap.
-        let slot = select(0u, eye ^ params.mode.z, params.mode.y != 0u);
+        let slot = select(0u, picture_slot(eye), params.mode.y != 0u);
         let centre = 0.5 + select(params.centres.xy, params.centres.zw, slot == 1u);
         return fisheye_uv(d, params.proj.x, params.lens.x, params.lens.y, params.circle.xy, centre);
     }
@@ -453,27 +461,91 @@ fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
     return pow(max(c, vec3<f32>(0.0)), vec3<f32>(2.2));
 }
 
+// How far a colour's chroma is from the key's, past Similarity.
+fn from_key(rgb: vec3<f32>) -> f32 {
+    let cbcr = vec2<f32>(dot(rgb, vec3<f32>(-0.1146, -0.3854, 0.5)), dot(rgb, vec3<f32>(0.5, -0.4542, -0.0458)));
+    return distance(cbcr, params.key.xy) - params.key.z;
+}
+
+fn key_keeps(d: f32) -> f32 {
+    return pow(clamp(d / max(params.key.w, 1e-4), 0.0, 1.0), 1.5);
+}
+
+// Alpha-packed passthrough video (`_alpha` names): each eye's mask, scaled
+// down, sits in the red channel outside the fisheye circles, centred on the
+// frame's top middle for the left half and on its corner for the right half,
+// wrapping round the frame's edges.
+fn mask_keeps(uv: vec2<f32>, eye: u32) -> f32 {
+    let slot = f32(picture_slot(eye));
+    let k = params.key2.z;
+    let m = fract(vec2<f32>((1.0 - slot) * 0.5 + (uv.x - 0.5) * k * 0.5, (uv.y - 0.5) * k));
+    let mask = sample_yuv(stored_uv(m));
+    var kept = mask.r;
+    // The second layer is blue. Counting only what is clearly more than green
+    // leaves the soft edges of a red or grey mask as they are, and closes the
+    // seam between the layers, where both are half as strong.
+    if (params.key2.w > 0.5) {
+        kept += clamp((mask.b - mask.g - 0.2) / 0.6, 0.0, 1.0);
+    }
+    return clamp((kept - 0.08) / 0.84, 0.0, 1.0);
+}
+
+// Edge trim: the least the key and the mask keep at eight points round `uv`,
+// inside this eye's picture. Near the cut-out's edge some are past it.
+fn least_kept_round(uv: vec2<f32>, eye: u32) -> f32 {
+    let inside = params.crop.xy + params.trim.zw;
+    var toward = vec2<f32>(1.0, 0.0);
+    var d = 8.0;
+    var kept = 1.0;
+    for (var i = 0; i < 8; i++) {
+        let at = clamp(uv + toward * params.trim.xy, inside, 1.0 - inside);
+        if (params.key2.y > 0.5) {
+            // The key goes by chroma alone, which brightness has no part in.
+            d = min(d, from_key(yuv_to_rgb(0.0, chroma_read(stored_uv(to_eye_rect(at, eye))))));
+        }
+        if (params.key2.z > 0.0) {
+            kept = min(kept, mask_keeps(at, eye));
+        }
+        // An eighth of a turn.
+        toward = vec2<f32>(toward.x - toward.y, toward.x + toward.y) * 0.70710678;
+    }
+    return min(key_keeps(d), kept);
+}
+
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    return shade(in, false, false);
+    return shade(in, false, false, false);
+}
+
+// The eye passes for a flat picture with anti-shimmer.
+@fragment
+fn fs_main_anti_shimmer(in: VsOut) -> @location(0) vec4<f32> {
+    return shade(in, true, false, false);
 }
 
 // The eye passes with comfort focus (src/focus.rs).
 @fragment
 fn fs_main_comfort(in: VsOut) -> @location(0) vec4<f32> {
-    return shade(in, true, false);
+    return shade(in, false, true, false);
 }
 
 // The eye passes with screen glow round a flat screen (src/glow.rs).
 @fragment
 fn fs_main_glow(in: VsOut) -> @location(0) vec4<f32> {
-    return shade(in, false, true);
+    return shade(in, false, false, true);
 }
 
-// `comfort` and `glow` are constants in each caller, so each pipeline
-// compiles only its own case.
-fn shade(in: VsOut, comfort: bool, glow: bool) -> vec4<f32> {
+// The same with anti-shimmer.
+@fragment
+fn fs_main_glow_anti_shimmer(in: VsOut) -> @location(0) vec4<f32> {
+    return shade(in, true, false, true);
+}
+
+// `anti_shimmer`, `comfort` and `glow` are constants in each caller, so each
+// pipeline compiles only its own case. Anti-shimmer is only for a flat picture.
+fn shade(in: VsOut, anti_shimmer: bool, comfort: bool, glow: bool) -> vec4<f32> {
     let eye = pc.eye;
+    let flat = anti_shimmer || params.mode.x == 0u;
     let near = params.inv_view_proj[eye] * vec4<f32>(in.ndc, 0.0, 1.0);
     let far = params.inv_view_proj[eye] * vec4<f32>(in.ndc, 1.0, 1.0);
     let origin = near.xyz / near.w;
@@ -496,9 +568,18 @@ fn shade(in: VsOut, comfort: bool, glow: bool) -> vec4<f32> {
     // How much of the pixel the picture covers: less within EDGE_PIXELS of
     // its edge on a flat screen.
     var cover = 1.0;
-    if (params.mode.x == 0u) {
+    // How far a flat picture's place in the stored frame moves to the next
+    // pixel right and down.
+    var right = vec2<f32>(0.0);
+    var down = vec2<f32>(0.0);
+    if (flat) {
         let hit = flat_uv(origin, world_dir);
         uv = hit.xy;
+        if (anti_shimmer) {
+            let at = stored_uv(to_eye_rect(uv, eye));
+            right = dpdx(at);
+            down = dpdy(at);
+        }
         cover = clamp(hit.z / (pixel * EDGE_PIXELS), 0.0, 1.0);
         if (glow && uv.x == INVALID.x) {
             let s = flat_surface(origin, world_dir);
@@ -517,7 +598,16 @@ fn shade(in: VsOut, comfort: bool, glow: bool) -> vec4<f32> {
         return surround(origin, world_dir, one_pixel, pixel);
     }
     let tuv = stored_uv(to_eye_rect(uv, eye));
-    var rgb = sample_yuv(tuv);
+    // The most of the video's pixels this one averages either way.
+    var span = 1.0;
+    var rgb: vec3<f32>;
+    if (anti_shimmer) {
+        let spans = vec2<f32>(length(right * params.tex_size.xy), length(down * params.tex_size.xy));
+        span = max(max(spans.x, spans.y), 1.0);
+        rgb = averaged_yuv(tuv, right, down, spans, eye);
+    } else {
+        rgb = sample_yuv(tuv);
+    }
 
     // Chroma key (as OBS does it): pixels whose chroma is near the key
     // colour's turn see-through, with a soft edge, and the key colour's
@@ -525,45 +615,33 @@ fn shade(in: VsOut, comfort: bool, glow: bool) -> vec4<f32> {
     var alpha = 1.0;
     if (params.key2.y > 0.5) {
         let c = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
-        let cbcr = vec2<f32>(dot(c, vec3<f32>(-0.1146, -0.3854, 0.5)), dot(c, vec3<f32>(0.5, -0.4542, -0.0458)));
-        let d = distance(cbcr, params.key.xy) - params.key.z;
-        alpha = pow(clamp(d / max(params.key.w, 1e-4), 0.0, 1.0), 1.5);
+        let d = from_key(c);
+        alpha = key_keeps(d);
         let spill = pow(clamp(d / max(params.key2.x, 1e-4), 0.0, 1.0), 1.5);
         rgb = mix(vec3<f32>(dot(c, vec3<f32>(0.2126, 0.7152, 0.0722))), rgb, spill);
     }
 
-    // Alpha-packed passthrough video (`_alpha` names): each eye's mask, scaled
-    // down, sits in the red channel outside the fisheye circles, centred on
-    // the frame's top middle for the left half and on its corner for the
-    // right half, wrapping round the frame's edges.
     if (params.key2.z > 0.0) {
-        let slot = f32(eye ^ params.mode.z);
-        let k = params.key2.z;
-        let m = fract(vec2<f32>((1.0 - slot) * 0.5 + (uv.x - 0.5) * k * 0.5, (uv.y - 0.5) * k));
-        let mask = sample_yuv(stored_uv(m));
-        var kept = mask.r;
-        // The second layer is blue. Counting only what is clearly more than
-        // green leaves the soft edges of a red or grey mask as they are, and
-        // closes the seam between the layers, where both are half as strong.
-        if (params.key2.w > 0.5) {
-            kept += clamp((mask.b - mask.g - 0.2) / 0.6, 0.0, 1.0);
-        }
-        alpha *= clamp((kept - 0.08) / 0.84, 0.0, 1.0);
+        alpha *= mask_keeps(uv, eye);
+    }
+    if (params.trim.x > 0.0 && alpha > 0.0) {
+        alpha = min(alpha, least_kept_round(uv, eye));
     }
 
-    // Sharpen: unsharp mask on luma.
+    // Sharpen: unsharp mask on luma, fading with anti-shimmer as the picture
+    // shrinks, where the detail it lifts is finer than a pixel and would sparkle.
     if (params.extra.x > 0.0) {
         let dx = vec2<f32>(params.tex_size.z, 0.0);
         let dy = vec2<f32>(0.0, params.tex_size.w);
         let yc = luma_at(tuv);
         let blur = (luma_at(tuv + dx) + luma_at(tuv - dx) + luma_at(tuv + dy) + luma_at(tuv - dy)) * 0.25;
-        rgb += vec3<f32>((yc - blur) * params.extra.x * 2.0);
+        rgb += vec3<f32>((yc - blur) * params.extra.x * 2.0 / (span * span));
     }
 
-    let col = shown(rgb);
+    let col = dithered(shown(rgb), in.pos.xy);
     // Over the (premultiplied) background: keyed-out pixels show it.
     var out = vec4<f32>(col * alpha + params.bg_color.rgb * (1.0 - alpha), alpha + params.bg_color.a * (1.0 - alpha));
-    if (params.mode.x == 0u && params.overlay.z > params.overlay.x) {
+    if (flat && params.overlay.z > params.overlay.x) {
         out = over_subtitles(out, uv);
     }
     if (cover >= 1.0) {
@@ -579,6 +657,89 @@ fn shade(in: VsOut, comfort: bool, glow: bool) -> vec4<f32> {
         around = glow_round(flat_surface(origin, world_dir).xy, around);
     }
     return mix(around, out, cover);
+}
+
+fn yuv_to_rgb(y: f32, c: vec2<f32>) -> vec3<f32> {
+    let yuv = vec3<f32>(y, c) * params.yuv_offset.w - params.yuv_offset.xyz;
+    return vec3<f32>(dot(params.yuv_r.xyz, yuv), dot(params.yuv_g.xyz, yuv), dot(params.yuv_b.xyz, yuv));
+}
+
+fn sample_yuv(uv: vec2<f32>) -> vec3<f32> {
+    return yuv_to_rgb(luma_read(uv), chroma_read(uv));
+}
+
+fn luma_at(uv: vec2<f32>) -> f32 {
+    return luma_read(uv) * params.yuv_offset.w;
+}
+
+// A span this many texels long crosses the picture's edge.
+const SPAN_MAX: f32 = 32.0;
+
+// The video at `tuv` in the stored frame, averaged over the pixel, whose
+// neighbours are `right` and `down` away and `span` texels apart. A 4K film on
+// the usual screen puts nearly two of its pixels under each of an eye's, and
+// a cinema's back row four. One read shows a point of them, which moves with
+// the head, so fine detail would sparkle. Averaged any wider than the pixel,
+// thin lines would pulse, counted twice where two pixels overlap.
+fn averaged_yuv(tuv: vec2<f32>, right: vec2<f32>, down: vec2<f32>, span: vec2<f32>, eye: u32) -> vec3<f32> {
+    if (max(span.x, span.y) <= 1.0 || max(span.x, span.y) > SPAN_MAX) {
+        return sample_yuv(tuv);
+    }
+    let more = span > vec2<f32>(FEW_READS);
+    let apart = read_step(span, select(vec2<f32>(2.0), vec2<f32>(4.0), more));
+    let dx = right * apart.x;
+    let dy = down * apart.y;
+    // Kept inside this eye's picture, off the other eye's and the black bars
+    // cropped away.
+    let a = stored_uv(to_eye_rect(params.crop.xy, eye));
+    let b = stored_uv(to_eye_rect(1.0 - params.crop.xy, eye));
+    let reach = 0.5 * (abs(right) + abs(down) + params.tex_size.zw);
+    let middle = clamp(tuv, min(a, b) + reach, max(a, b) - reach);
+    var y: f32;
+    if (any(more)) {
+        let gx = select(vec2<f32>(0.0), dx, more.x);
+        let gy = select(vec2<f32>(0.0), dy, more.y);
+        y = 0.25 * (luma_four(middle - gx - gy, dx * 0.5, dy * 0.5) + luma_four(middle + gx - gy, dx * 0.5, dy * 0.5)
+            + luma_four(middle - gx + gy, dx * 0.5, dy * 0.5) + luma_four(middle + gx + gy, dx * 0.5, dy * 0.5));
+    } else {
+        y = luma_four(middle, dx * 0.5, dy * 0.5);
+    }
+    // Chroma has half the resolution, so half the span.
+    if (max(span.x, span.y) <= 2.0) {
+        return yuv_to_rgb(y, chroma_read(middle));
+    }
+    let apart_c = 0.5 * min(read_step(span * 0.5, vec2<f32>(2.0)), vec2<f32>(0.5));
+    return yuv_to_rgb(y, chroma_four(middle, right * apart_c.x, down * apart_c.y));
+}
+
+// The widest span, in texels, two reads each way average: farther apart, a
+// line one texel wide would slip between them. A wider one takes four.
+const FEW_READS: f32 = 2.5;
+
+// How far apart, in pixels, the `n` reads each way that average a pixel
+// spanning `span` texels are. A bilinear read already blends about a texel, so
+// they spread over the rest, as variances add.
+fn read_step(span: vec2<f32>, n: vec2<f32>) -> vec2<f32> {
+    let rest = max(span * span - 1.0, vec2<f32>(0.0));
+    return sqrt(rest / (n * n - 1.0)) / max(span, vec2<f32>(1e-6));
+}
+
+// Four reads round `uv`, `dx` and `dy` either side of it, averaged.
+fn four(t: texture_2d<f32>, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec2<f32> {
+    return 0.25 * (textureSampleLevel(t, samp, uv - dx - dy, 0.0).rg + textureSampleLevel(t, samp, uv + dx - dy, 0.0).rg
+        + textureSampleLevel(t, samp, uv - dx + dy, 0.0).rg + textureSampleLevel(t, samp, uv + dx + dy, 0.0).rg);
+}
+
+// `c`, linear, nudged by up to half a step of the eye picture's 8 bits, in a
+// pattern too fine to see (interleaved gradient noise), so a dark gradient
+// doesn't show its steps as bands. A colour on a step, as black is, stays
+// put.
+fn dithered(c: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
+    let n = fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
+    // How much light a step is there: sRGB's slope, near enough in the dark,
+    // where bands show, and less than it in bright parts.
+    let level = max(vec3<f32>(1.0 / 12.92), 1.38 * sqrt(c)) / 255.0;
+    return max(c + (n - 0.5) * level, vec3<f32>(0.0));
 }
 
 // What is round a flat screen (and the menus) where nothing else is drawn:
@@ -649,50 +810,6 @@ fn sky_at(d: vec3<f32>) -> vec3<f32> {
     let u = atan2(d.x, -d.z) / (2.0 * PI) + 0.5;
     let v = acos(clamp(d.y, -1.0, 1.0)) / PI;
     return textureSampleLevel(sky, samp, vec2<f32>(u, v), 0.0).rgb;
-}
-
-fn sky_hash(p: vec3<i32>) -> u32 {
-    var h = (bitcast<u32>(p.x) * 1597334673u) ^ (bitcast<u32>(p.y) * 3812015801u)
-        ^ (bitcast<u32>(p.z) * 2798796415u);
-    h = (h ^ (h >> 16u)) * 2246822519u;
-    return h ^ (h >> 13u);
-}
-
-// Below this, a cell of the sky's grid has no star: one in a hundred has.
-const STAR_CHANCE: f32 = 0.99;
-
-// Stars along `d` (a unit direction): at most one in each cell of a grid
-// through the sky, about two thirds of a degree across, drawn as a soft
-// dot at least a pixel or so wide (`pixel`, radians), so none flickers.
-// Where foveated rendering shades a block of pixels as one (`block`, the
-// angle a block spans), a star spreads its light over a block, dimmer as
-// it widens, rather than being hit or missed: each star gives the same
-// light wherever you look. The panorama is too coarse for points this fine.
-fn stars(d: vec3<f32>, pixel: f32, block: f32) -> vec3<f32> {
-    // None near the horizon, in the aurora's glow, and none sought there.
-    if (abs(d.y) < 0.1) {
-        return vec3<f32>(0.0);
-    }
-    let cells = 90.0;
-    let cell = floor(d * cells);
-    let h = sky_hash(vec3<i32>(cell));
-    let chance = f32(h & 0xffffu) / 65535.0;
-    if (chance < STAR_CHANCE) {
-        return vec3<f32>(0.0);
-    }
-    // Kept well inside its cell, so a star spread over a block isn't cut
-    // off at the cell's edge.
-    let jitter = vec3<f32>(f32((h >> 16u) & 0xffu), f32((h >> 24u) & 0xffu), f32((h >> 8u) & 0xffu))
-        / 255.0 - 0.5;
-    let star = normalize((cell + 0.5 + jitter * 0.4) / cells);
-    let off = length(d - star * dot(d, star));
-    let radius = max(pixel * 1.1, 0.0004);
-    let spread = max(radius, 0.75 * block);
-    // A few bright, many faint; fainter towards the horizon.
-    let bright = (chance - STAR_CHANCE) / (1.0 - STAR_CHANCE);
-    let level = (0.03 + 0.5 * bright * bright * bright) * smoothstep(0.1, 0.35, abs(d.y))
-        * (radius * radius) / (spread * spread);
-    return vec3<f32>(0.9, 0.95, 1.0) * level * exp(-(off * off) / (spread * spread));
 }
 
 // The platform at `p` (from its middle, in the surroundings' frame), seen

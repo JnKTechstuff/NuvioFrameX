@@ -23,12 +23,31 @@ pub enum BackgroundEnvironment {
     Colour,
     Classic,
     Luxe,
+    /// The den: a modern flat at night, its lamps on.
+    Den,
+    /// An open-air cinema in a park under the stars.
+    Park,
     /// A night sky with northern lights over a dark floor.
     Aurora,
 }
 
-/// Everything the viewer can adjust about how a video is shown. Defaults are
-/// neutral. Persisted per video by the library and applied by the renderer.
+/// How much voices are brought out of a video's sound.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Dialogue {
+    #[default]
+    Off,
+    Low,
+    High,
+}
+
+impl Dialogue {
+    pub const ALL: [Dialogue; 3] = [Dialogue::Off, Dialogue::Low, Dialogue::High];
+}
+
+/// Everything the viewer can adjust about how a video is shown and sounds.
+/// Defaults are neutral. Persisted per video by the library and applied by
+/// the renderer and the player.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ViewSettings {
@@ -59,6 +78,9 @@ pub struct ViewSettings {
     pub lens_centre: [[f32; 2]; 2],
     /// Swap left and right eyes.
     pub swap_eyes: bool,
+    /// Shows both eyes the left one's picture (the right one's while they are
+    /// swapped), so a 3D video plays in 2D.
+    pub in_2d: bool,
     /// Comfort focus for stereo 180° and fisheye videos: softens close-up
     /// stereo depth when something in the scene is very near.
     pub comfort_focus: bool,
@@ -94,6 +116,12 @@ pub struct ViewSettings {
     /// How much the cinema's screen curves, from 0 (flat) to 1 (as deep as
     /// the room allows); `None` follows Settings › Video position.
     pub cinema_curvature: Option<f32>,
+    /// The size of a room's screen that comes in sizes (the den's),
+    /// 1 being the smallest; `None` follows Settings › Video position.
+    pub screen_size: Option<u8>,
+    /// How far from the screen you sit in a room without rows (the park),
+    /// metres; `None` follows Settings › Video position.
+    pub seat_distance: Option<f32>,
     /// Subtitle depth in metres.
     pub subtitle_distance: f32,
     /// How big subtitles look, 1 being their usual size, at any depth.
@@ -122,6 +150,9 @@ pub struct ViewSettings {
     pub key_smoothness: f32,
     /// How much key-coloured fringe to take out of what stays.
     pub key_spill: f32,
+    /// How far the edge of what the key or the video's own mask keeps is
+    /// pulled in, in the video's pixels.
+    pub key_trim: f32,
     /// Whether this video keeps its own chroma key rather than following the
     /// global one (Settings > Passthrough). `None` for settings saved before
     /// the choice existed: those keep their own if they had the key on.
@@ -131,6 +162,15 @@ pub struct ViewSettings {
     /// [`crate::VideoFormat::alpha_packed`]), a part of the body kept apart
     /// so that it can be hidden. Most masks have none.
     pub mask_second: bool,
+    /// How the video sounds: its voices brought out, its loud scenes turned
+    /// down, its surround from virtual speakers, those standing where a
+    /// cinema has them, and the level of its bass channel; `None` follows
+    /// Settings › Sound and subtitles.
+    pub clearer_dialogue: Option<Dialogue>,
+    pub softer_loud_scenes: Option<bool>,
+    pub virtual_surround: Option<bool>,
+    pub cinema_speakers: Option<bool>,
+    pub bass: Option<f32>,
 }
 
 impl Default for ViewSettings {
@@ -149,6 +189,7 @@ impl Default for ViewSettings {
             lens_k2: 0.0,
             lens_centre: [[0.0; 2]; 2],
             swap_eyes: false,
+            in_2d: false,
             comfort_focus: false,
             focus_own: Some(false),
             exposure: 0.0,
@@ -167,6 +208,8 @@ impl Default for ViewSettings {
             environment: BackgroundEnvironment::UseGlobal,
             cinema_row: None,
             cinema_curvature: None,
+            screen_size: None,
+            seat_distance: None,
             subtitle_distance: 2.5,
             subtitle_size: 1.0,
             subtitle_height: -16.0,
@@ -179,8 +222,14 @@ impl Default for ViewSettings {
             key_similarity: 0.4,
             key_smoothness: 0.08,
             key_spill: 0.1,
+            key_trim: 0.0,
             key_own: Some(false),
             mask_second: true,
+            clearer_dialogue: None,
+            softer_loud_scenes: None,
+            virtual_surround: None,
+            cinema_speakers: None,
+            bass: None,
         }
     }
 }
@@ -220,6 +269,7 @@ impl ViewSettings {
             } else {
                 other.swap_eyes
             },
+            in_2d: if t < 0.5 { self.in_2d } else { other.in_2d },
             comfort_focus: if t < 0.5 {
                 self.comfort_focus
             } else {
@@ -254,6 +304,16 @@ impl ViewSettings {
                 other.cinema_row
             },
             cinema_curvature: blend(self.cinema_curvature, other.cinema_curvature),
+            screen_size: if t < 0.5 {
+                self.screen_size
+            } else {
+                other.screen_size
+            },
+            seat_distance: if t < 0.5 {
+                self.seat_distance
+            } else {
+                other.seat_distance
+            },
             subtitle_distance: l(self.subtitle_distance, other.subtitle_distance),
             subtitle_size: l(self.subtitle_size, other.subtitle_size),
             subtitle_height: l(self.subtitle_height, other.subtitle_height),
@@ -287,12 +347,34 @@ impl ViewSettings {
             key_similarity: l(self.key_similarity, other.key_similarity),
             key_smoothness: l(self.key_smoothness, other.key_smoothness),
             key_spill: l(self.key_spill, other.key_spill),
+            key_trim: l(self.key_trim, other.key_trim),
             key_own: if t < 0.5 { self.key_own } else { other.key_own },
             mask_second: if t < 0.5 {
                 self.mask_second
             } else {
                 other.mask_second
             },
+            clearer_dialogue: if t < 0.5 {
+                self.clearer_dialogue
+            } else {
+                other.clearer_dialogue
+            },
+            softer_loud_scenes: if t < 0.5 {
+                self.softer_loud_scenes
+            } else {
+                other.softer_loud_scenes
+            },
+            virtual_surround: if t < 0.5 {
+                self.virtual_surround
+            } else {
+                other.virtual_surround
+            },
+            cinema_speakers: if t < 0.5 {
+                self.cinema_speakers
+            } else {
+                other.cinema_speakers
+            },
+            bass: blend(self.bass, other.bass),
         }
     }
 
@@ -306,14 +388,16 @@ impl ViewSettings {
         self.focus_own.unwrap_or(false)
     }
 
-    /// The chroma key settings: on, colour, similarity, smoothness, spill.
-    pub fn key(&self) -> (bool, [f32; 3], f32, f32, f32) {
+    /// The chroma key settings: on, colour, similarity, smoothness, spill,
+    /// trim.
+    pub fn key(&self) -> (bool, [f32; 3], f32, f32, f32, f32) {
         (
             self.chroma_key,
             self.key_color,
             self.key_similarity,
             self.key_smoothness,
             self.key_spill,
+            self.key_trim,
         )
     }
 
@@ -325,6 +409,7 @@ impl ViewSettings {
             self.key_similarity,
             self.key_smoothness,
             self.key_spill,
+            self.key_trim,
         ) = from.key();
     }
 
@@ -543,12 +628,12 @@ mod tests {
         let global = ViewSettings {
             chroma_key: true,
             key_color: [0.0, 0.0, 1.0],
+            key_trim: 2.0,
             ..Default::default()
         };
         let video = ViewSettings::default();
         let shown = video.with_global_key(&global);
-        assert!(shown.chroma_key);
-        assert_eq!(shown.key_color, [0.0, 0.0, 1.0]);
+        assert_eq!(shown.key(), global.key());
 
         let own = ViewSettings {
             key_own: Some(true),

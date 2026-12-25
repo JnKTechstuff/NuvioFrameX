@@ -3,7 +3,9 @@
 
 use crate::error::{Error, Result};
 use fp_core::format::VideoFormat;
+use fp_core::language::Tag;
 use fp_core::source::{Entry, EntryKind};
+use std::collections::HashSet;
 
 /// What a library item is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -20,6 +22,8 @@ pub enum CatalogKind {
     MusicVideo,
     /// A collection of films.
     BoxSet,
+    /// A playlist the server keeps: videos in the order they were put in.
+    Playlist,
     Folder,
     /// One of the user's libraries (a view).
     Library,
@@ -103,6 +107,8 @@ pub struct CatalogItem {
     pub unplayed: Option<u32>,
     /// When it was added, Unix seconds.
     pub added: Option<i64>,
+    /// When the user last watched any of it, Unix seconds.
+    pub last_played: Option<i64>,
     /// 2:3 poster (an episode's still for episodes).
     pub poster: Option<String>,
     /// 16:9 art for rows of landscape cards.
@@ -126,6 +132,28 @@ pub struct CatalogItem {
     /// Whether the server lets this video be downloaded to the headset
     /// (never a series, a season or a folder).
     pub can_download: bool,
+    /// Of an extra (a trailer, a deleted scene...): what kind it is.
+    pub extra: Option<ExtraKind>,
+    /// Of an extra: the title it belongs to, which goes in front of its
+    /// name in [`full_title`](Self::full_title).
+    pub extra_of: Option<String>,
+}
+
+/// What kind of bonus video an extra is, in the order a details page
+/// lists them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ExtraKind {
+    Trailer,
+    Featurette,
+    BehindTheScenes,
+    Interview,
+    DeletedScene,
+    /// A scene or sample of the film.
+    Scene,
+    /// A short film.
+    Short,
+    /// Anything the server does not sort further.
+    Other,
 }
 
 /// One version of a film or video: a media source of the item.
@@ -209,13 +237,28 @@ impl CatalogItem {
             .or(self.format)
     }
 
-    /// The name to remember it by: episodes carry their series and number.
+    /// The name to remember it by: episodes carry their series and number,
+    /// extras what they belong to.
     pub fn full_title(&self) -> String {
+        if let Some(of) = &self.extra_of {
+            return format!("{of} · {}", self.name);
+        }
         match (&self.series_name, self.episode_label()) {
             (Some(series), Some(ep)) if self.kind == CatalogKind::Episode => {
                 format!("{series} {ep} · {}", self.name)
             }
             _ => self.name.clone(),
+        }
+    }
+
+    /// What it is called once opened as `opened_as`: its full title, but an
+    /// extra opened with its film's name ("Film · Teaser") keeps that, as
+    /// servers leave the film out.
+    pub(crate) fn name_opened_as(&self, opened_as: &str) -> String {
+        if self.extra.is_some() && opened_as.ends_with(&format!(" · {}", self.name)) {
+            opened_as.to_string()
+        } else {
+            self.full_title()
         }
     }
 
@@ -300,6 +343,46 @@ pub enum CatalogVideoType {
     BluRay,
     /// A disc image.
     Iso,
+    Hdr,
+}
+
+/// A language a listing's videos have audio or subtitles in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CatalogLanguage {
+    /// ISO 639-1.
+    pub code: &'static str,
+    /// The server's own words for it, which can be several: "en" and "eng".
+    pub tags: Vec<String>,
+}
+
+impl CatalogLanguage {
+    /// The languages a server's `tags` say. One the app has no name for is
+    /// left out, as is "undetermined".
+    pub(crate) fn of(tags: impl IntoIterator<Item = String>) -> Vec<CatalogLanguage> {
+        let mut all: Vec<CatalogLanguage> = Vec::new();
+        for tag in tags {
+            let Some(code) = Tag::parse(&tag).code else {
+                continue;
+            };
+            match all.iter_mut().find(|l| l.code == code) {
+                Some(l) => l.tags.push(tag),
+                None => all.push(CatalogLanguage {
+                    code,
+                    tags: vec![tag],
+                }),
+            }
+        }
+        all
+    }
+
+    /// The words of any of `languages`, as servers take them.
+    pub(crate) fn any_of(languages: &[CatalogLanguage]) -> String {
+        let tags: Vec<&str> = languages
+            .iter()
+            .flat_map(|l| l.tags.iter().map(String::as_str))
+            .collect();
+        tags.join(",")
+    }
 }
 
 /// A server-side listing: search, sort, filter and paging.
@@ -332,14 +415,23 @@ pub struct CatalogQuery {
     pub studios: Vec<String>,
     /// Only videos this wide.
     pub width: Option<CatalogWidth>,
-    /// Only videos of these types: any of the disc ones, and 3D.
+    /// Only videos of these types: any of the disc ones, and 3D and HDR.
     pub video_types: Vec<CatalogVideoType>,
+    /// Only items with one of these age ratings ("PG-13").
+    pub age_ratings: Vec<String>,
+    /// Only videos with audio in one of these.
+    pub audio_languages: Vec<CatalogLanguage>,
+    /// Only videos with subtitles in one of these.
+    pub subtitle_languages: Vec<CatalogLanguage>,
     /// Only items this person is in, by id (one: Jellyfin and Emby separate
     /// several differently).
     pub person: Option<String>,
     /// These items, in this order (a page of a shuffle); the other fields
     /// still choose what is listed.
     pub ids: Vec<String>,
+    /// `parent` is a playlist: its videos in the playlist's order. Search,
+    /// sorts and filters don't apply.
+    pub playlist: bool,
 }
 
 impl Default for CatalogQuery {
@@ -360,8 +452,12 @@ impl Default for CatalogQuery {
             studios: Vec::new(),
             width: None,
             video_types: Vec::new(),
+            age_ratings: Vec::new(),
+            audio_languages: Vec::new(),
+            subtitle_languages: Vec::new(),
             person: None,
             ids: Vec::new(),
+            playlist: false,
         }
     }
 }
@@ -384,9 +480,17 @@ impl CatalogQuery {
     }
 
     /// What opening `item` lists: a film library its films, a TV library
-    /// its series, a collection or folder what is in it, a person what they
-    /// are in.
+    /// its series, the playlists library its playlists, a collection or
+    /// folder what is in it, a playlist its videos in order, a person what
+    /// they are in.
     pub fn children(item: &CatalogItem) -> CatalogQuery {
+        if item.kind == CatalogKind::Playlist {
+            return CatalogQuery {
+                parent: Some(item.id.clone()),
+                playlist: true,
+                ..CatalogQuery::default()
+            };
+        }
         if item.kind == CatalogKind::Person {
             return CatalogQuery {
                 types: vec![
@@ -405,6 +509,7 @@ impl CatalogQuery {
             (CatalogKind::Library, Some("movies")) => &[CatalogKind::Movie],
             (CatalogKind::Library, Some("tvshows")) => &[CatalogKind::Series],
             (CatalogKind::Library, Some("boxsets")) => &[CatalogKind::BoxSet],
+            (CatalogKind::Library, Some("playlists")) => &[CatalogKind::Playlist],
             (CatalogKind::Library, Some("homevideos")) => &[CatalogKind::Video],
             (CatalogKind::Library, Some("musicvideos")) => &[CatalogKind::MusicVideo],
             (CatalogKind::Library, _) => &[
@@ -424,8 +529,8 @@ impl CatalogQuery {
     }
 }
 
-/// What a listing can be filtered by: the genres, years, studios and tags
-/// its items have, and their types.
+/// What a listing can be filtered by: the genres, years, studios, tags, age
+/// ratings and languages its items have, and their types.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CatalogFacets {
     pub genres: Vec<String>,
@@ -434,8 +539,11 @@ pub struct CatalogFacets {
     pub studios: Vec<String>,
     pub tags: Vec<String>,
     /// The types of video the server can tell apart, whether the listing
-    /// has any or not.
+    /// has any or not (but HDR on Emby).
     pub video_types: Vec<CatalogVideoType>,
+    pub age_ratings: Vec<String>,
+    pub audio_languages: Vec<CatalogLanguage>,
+    pub subtitle_languages: Vec<CatalogLanguage>,
 }
 
 /// One page of a listing.
@@ -460,13 +568,57 @@ pub struct CatalogHome {
     pub latest: Vec<(CatalogItem, Vec<CatalogItem>)>,
 }
 
+/// One row to go on watching from, as Emby makes its own: the videos in
+/// progress and the next episodes, the last watched first, with one card per
+/// series, an episode in progress or the next one, whichever is the later.
+/// `finished` are the episodes finished last, the latest first: a next
+/// episode goes by when its series' last one was finished, which servers
+/// don't say with it.
+pub(crate) fn continue_watching(
+    mut resume: Vec<CatalogItem>,
+    next_up: Vec<CatalogItem>,
+    finished: &[CatalogItem],
+) -> Vec<CatalogItem> {
+    let later = |next: &CatalogItem, item: &CatalogItem| {
+        finished
+            .iter()
+            .find(|e| e.series_id == next.series_id)
+            .and_then(|e| e.last_played)
+            .zip(item.last_played)
+            .is_some_and(|(next, item)| next > item)
+    };
+    resume.retain(|item| {
+        item.series_id.is_none()
+            || !next_up
+                .iter()
+                .any(|next| next.series_id == item.series_id && later(next, item))
+    });
+    let mut series = HashSet::new();
+    let mut one_per_series = |item: &CatalogItem| {
+        item.series_id
+            .as_ref()
+            .is_none_or(|id| series.insert(id.clone()))
+    };
+    let resume: Vec<CatalogItem> = resume.into_iter().filter(&mut one_per_series).collect();
+    let next_up: Vec<CatalogItem> = next_up.into_iter().filter(&mut one_per_series).collect();
+    let mut row = Vec::with_capacity(resume.len() + next_up.len());
+    let mut next_up = next_up.into_iter().peekable();
+    for item in resume {
+        while let Some(next) = next_up.next_if(|next| later(next, &item)) {
+            row.push(next);
+        }
+        row.push(item);
+    }
+    row.extend(next_up);
+    row
+}
+
 /// Features a server can apply to the shared catalog.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CatalogCapabilities {
     pub favorites: bool,
     /// The widths a listing can be kept at least to.
     pub widths: &'static [u32],
-    pub people: bool,
     pub tags: bool,
 }
 
@@ -475,7 +627,6 @@ impl Default for CatalogCapabilities {
         Self {
             favorites: true,
             widths: &[1280, 3840, 5760, 7680],
-            people: true,
             tags: true,
         }
     }
@@ -488,6 +639,11 @@ pub trait Catalog: Send + Sync {
         CatalogCapabilities::default()
     }
     fn home(&self) -> Result<CatalogHome>;
+    /// What the app's own Home shows of the server: its libraries, and as
+    /// `resume` one row with the next episodes among the videos in progress.
+    /// It is asked for without the viewer opening the server, so a password
+    /// the server refused is tried again only with `retry`.
+    fn front(&self, retry: bool) -> Result<CatalogHome>;
     fn search(&self, text: &str, limit: usize) -> Result<Vec<(&'static str, Vec<CatalogItem>)>>;
     fn items(&self, query: &CatalogQuery) -> Result<CatalogPage>;
     fn shuffled(&self, query: &CatalogQuery) -> Result<Vec<String>>;
@@ -498,6 +654,12 @@ pub trait Catalog: Send + Sync {
     fn episodes(&self, series: &str, season: Option<&str>) -> Result<Vec<CatalogItem>>;
     fn set_favorite(&self, _id: &str, _favorite: bool) -> Result<()> {
         Err(Error::Unsupported("server favorites".into()))
+    }
+    /// The extras of film, series, season or episode `id` (trailers,
+    /// featurettes, deleted scenes...), each with
+    /// [`extra`](CatalogItem::extra) set, in the server's order.
+    fn extras(&self, _id: &str) -> Result<Vec<CatalogItem>> {
+        Ok(Vec::new())
     }
     fn set_played(&self, id: &str, played: bool) -> Result<()>;
     fn set_version(&self, location: &str, version: Option<&str>);
@@ -561,6 +723,9 @@ mod tests {
 
     impl Catalog for Show {
         fn home(&self) -> Result<CatalogHome> {
+            unimplemented!()
+        }
+        fn front(&self, _: bool) -> Result<CatalogHome> {
             unimplemented!()
         }
         fn search(&self, _: &str, _: usize) -> Result<Vec<(&'static str, Vec<CatalogItem>)>> {
@@ -635,6 +800,72 @@ mod tests {
             "past an empty season"
         );
         assert_eq!(next(&show, "e3"), None, "the last has none");
+    }
+
+    /// `id` of `series` (a film without), last watched at `at`.
+    fn watched(id: &str, series: Option<&str>, at: Option<i64>) -> CatalogItem {
+        CatalogItem {
+            id: id.into(),
+            series_id: series.map(str::to_string),
+            last_played: at,
+            ..Default::default()
+        }
+    }
+
+    fn row(resume: &[CatalogItem], next_up: &[CatalogItem], finished: &[CatalogItem]) -> String {
+        continue_watching(resume.to_vec(), next_up.to_vec(), finished)
+            .into_iter()
+            .map(|i| i.id)
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    #[test]
+    fn next_episodes_go_among_the_videos_in_progress_by_when_their_series_was_watched() {
+        // As Jellyfin answers after a1, the film, b1, half of b2, half of c2,
+        // c3 and d1.
+        let resume = [
+            watched("c2", Some("c"), Some(50)),
+            watched("b2", Some("b"), Some(40)),
+            watched("film", None, Some(20)),
+        ];
+        let next_up = [
+            watched("d2", Some("d"), None),
+            watched("c4", Some("c"), None),
+            watched("b2", Some("b"), Some(40)),
+            watched("a2", Some("a"), None),
+        ];
+        let finished = [
+            watched("d1", Some("d"), Some(70)),
+            watched("c3", Some("c"), Some(60)),
+            watched("b1", Some("b"), Some(30)),
+            watched("a1", Some("a"), Some(10)),
+        ];
+        // c3 was finished after c2 was left, so c4 is what comes next.
+        assert_eq!(row(&resume, &next_up, &finished), "d2 c4 b2 film a2");
+        // A series finished too long ago to be listed goes last.
+        assert_eq!(row(&resume, &next_up, &finished[..3]), "d2 c4 b2 film a2");
+        assert_eq!(row(&resume, &next_up, &[]), "c2 b2 film d2 a2");
+        // With c3 the last there is, c2 stays.
+        let no_c4: Vec<_> = next_up.iter().filter(|i| i.id != "c4").cloned().collect();
+        assert_eq!(row(&resume, &no_c4, &finished), "d2 c2 b2 film a2");
+    }
+
+    #[test]
+    fn a_row_the_server_mixed_itself_stays_as_it_is() {
+        // Emby's, whose next episodes and newer versions say no date.
+        let mixed = [
+            watched("d2", Some("d"), None),
+            watched("c2", Some("c"), Some(50)),
+            watched("film", None, None),
+        ];
+        assert_eq!(row(&mixed, &[], &[]), "d2 c2 film");
+        // Two episodes of a series in progress: the one watched last.
+        let two = [
+            watched("c5", Some("c"), Some(60)),
+            watched("c2", Some("c"), Some(50)),
+        ];
+        assert_eq!(row(&two, &[], &[]), "c5");
     }
 
     #[test]

@@ -1,0 +1,28 @@
+{
+  "screen_width": 25.0,
+  "screen_height": 14.0625,
+  "screen_center": [
+    0.0,
+    7.571249485015869,
+    -26.0
+  ],
+  "max_curvature": 0.0,
+  "seats": [
+    [
+      0.0,
+      0.0,
+      -0.0
+    ]
+  ],
+  "distances": {
+    "nearest": 16.0,
+    "farthest": 45.0
+  },
+  "yours": [
+    0,
+    1
+  ],
+  "sky": 14,
+  "dimmed": 0.2,
+  "near": 0.2
+}

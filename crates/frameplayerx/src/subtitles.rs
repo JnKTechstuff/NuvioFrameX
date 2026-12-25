@@ -4,6 +4,7 @@ use crate::settings::SubtitleMode;
 use fp_core::format::{StereoLayout, VideoFormat};
 use fp_core::language::Tag;
 use fp_core::source::SubtitleFile;
+use fp_core::view::ViewSettings;
 use fp_library::PickedSubtitles;
 use fp_media::info::Transfer;
 use fp_media::subtitle::SubBitmap;
@@ -213,6 +214,15 @@ pub fn track_name(info: &MediaInfo, s: &StreamInfo) -> String {
     })
 }
 
+/// An audio track's name, and what tells it from others of that name.
+pub fn audio_label(info: &MediaInfo, s: &StreamInfo) -> (String, String) {
+    let mut name = track_name(info, s);
+    if s.ambisonic {
+        name += tr!("tracks-spatial");
+    }
+    (name, format!("{} · {} ch", s.codec, s.channels))
+}
+
 /// A track's language, else its title.
 fn named(s: &StreamInfo) -> Option<String> {
     Tag::parse(s.language.as_deref().unwrap_or(""))
@@ -411,6 +421,8 @@ pub struct StereoSubs {
     /// The frame the pictures are placed on: the video's size.
     pub canvas: (u32, u32),
     pub swap_eyes: bool,
+    /// Both eyes see one eye's copy, as they do its picture.
+    pub in_2d: bool,
 }
 
 impl StereoSubs {
@@ -418,12 +430,13 @@ impl StereoSubs {
     /// sequential video's are made for one eye's picture, not the two side by
     /// side it's decoded into, so they're drawn like a 2D video's, for both
     /// eyes.
-    pub fn of(video: &StreamInfo, format: &VideoFormat, swap_eyes: bool) -> Option<StereoSubs> {
+    pub fn of(video: &StreamInfo, format: &VideoFormat, view: &ViewSettings) -> Option<StereoSubs> {
         let paired = video.mvc || video.mv_hevc || video.frame_sequential;
         (format.stereo.is_stereo() && !paired).then_some(StereoSubs {
             layout: format.stereo,
             canvas: (video.width, video.height),
-            swap_eyes: format.eyes_swapped ^ swap_eyes,
+            swap_eyes: format.eyes_swapped ^ view.swap_eyes,
+            in_2d: view.in_2d,
         })
     }
 
@@ -444,6 +457,7 @@ impl StereoSubs {
     /// that half.
     pub fn part(&self, b: &SubBitmap, eye: usize) -> Option<SubBitmap> {
         let ((hw, hh), _) = self.half();
+        let eye = if self.in_2d { 0 } else { eye };
         let half = (eye ^ self.swap_eyes as usize) as i32;
         let (x0, y0) = match self.layout {
             StereoLayout::SideBySide
@@ -490,6 +504,7 @@ mod tests {
             default: false,
             forced: false,
             hearing_impaired: false,
+            aside: false,
             width: 0,
             height: 0,
             fps: 0.0,
@@ -851,18 +866,19 @@ mod tests {
         let format = VideoFormat::new(Projection::Flat, StereoLayout::SideBySide);
         let mut video = stream(0, StreamKind::Video, None);
         (video.width, video.height) = (3840, 1080);
-        assert!(StereoSubs::of(&video, &format, false).is_some());
+        let view = ViewSettings::default();
+        assert!(StereoSubs::of(&video, &format, &view).is_some());
         video.mvc = true;
-        assert_eq!(StereoSubs::of(&video, &format, false), None);
+        assert_eq!(StereoSubs::of(&video, &format, &view), None);
         video.mvc = false;
         video.mv_hevc = true;
-        assert_eq!(StereoSubs::of(&video, &format, false), None);
+        assert_eq!(StereoSubs::of(&video, &format, &view), None);
         video.mv_hevc = false;
         video.frame_sequential = true;
-        assert_eq!(StereoSubs::of(&video, &format, false), None);
+        assert_eq!(StereoSubs::of(&video, &format, &view), None);
         video.frame_sequential = false;
         let mono = VideoFormat::new(Projection::Flat, StereoLayout::Mono);
-        assert_eq!(StereoSubs::of(&video, &mono, false), None);
+        assert_eq!(StereoSubs::of(&video, &mono, &view), None);
     }
 
     #[test]
@@ -871,6 +887,7 @@ mod tests {
             layout: StereoLayout::HalfSideBySide,
             canvas: (200, 100),
             swap_eyes: false,
+            in_2d: false,
         };
         // Both copies in one picture, across the middle.
         let b = strip(40, 80, 120, 10);
@@ -889,7 +906,17 @@ mod tests {
             swap_eyes: true,
             ..sbs
         };
-        assert_eq!(swapped.part(&b, 0), Some(right));
+        assert_eq!(swapped.part(&b, 0), Some(right.clone()));
+        // In 2D, both eyes get the copy of the picture they both see.
+        let in_2d = |s| StereoSubs { in_2d: true, ..s };
+        assert_eq!(
+            [0, 1].map(|e| in_2d(sbs).part(&b, e)),
+            [(); 2].map(|()| Some(left.clone()))
+        );
+        assert_eq!(
+            [0, 1].map(|e| in_2d(swapped).part(&b, e)),
+            [(); 2].map(|()| Some(right.clone()))
+        );
         assert!(sbs.part(&strip(110, 0, 20, 5), 0).is_none());
 
         let tb = StereoSubs {
