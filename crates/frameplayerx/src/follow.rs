@@ -113,7 +113,7 @@ pub fn take_over(
         let Some(same_file) = now.was(&old) else {
             continue;
         };
-        if !was_sought && !is_gone(opener, &old.record) {
+        if !was_sought && !is_gone(opener, library, &old.record) {
             continue;
         }
         match library.absorb(old.record.id, record.id, same_file) {
@@ -302,9 +302,9 @@ fn file_key(
 
 /// Whether `old`'s file is gone from where it was. One whose source doesn't
 /// say so in time is still there.
-fn is_gone(opener: &Opener, old: &MediaRecord) -> bool {
+fn is_gone(opener: &Opener, library: &Library, old: &MediaRecord) -> bool {
     if on_headset(&old.location) {
-        return volume::gone(&old.location);
+        return library.file_gone(old).unwrap_or(false);
     }
     let Some(source) = opener.source(&old.source_id) else {
         return false;
@@ -716,7 +716,7 @@ mod tests {
         assert_eq!(app.record(&at("1")).unwrap().resume_position, 1.2);
         app.server.silent.store(true, Ordering::Relaxed);
         let old = app.record(&at("1")).unwrap();
-        assert!(!is_gone(&app.opener, &old));
+        assert!(!is_gone(&app.opener, &app.library, &old));
         assert!(app.open("server", &at("1"), false).is_err());
         assert!(app.record(&at("1")).is_some());
     }

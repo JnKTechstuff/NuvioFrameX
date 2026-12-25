@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use fp_core::fingerprint::{key_size, key_start, movie_hash};
 use fp_core::format::{DetectedFormat, Evidence};
 use fp_core::source::FileSource;
-use fp_core::volume;
+use fp_core::volume::{self, Mounts};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::library::{
@@ -56,7 +56,41 @@ impl Library {
                 ],
             )?;
             Ok(())
+        })?;
+        self.note_mount(rec, &Mounts::read())
+    }
+
+    /// Notes what the filesystem `rec`'s file is on was mounted from, if the
+    /// file is there. A card has its ID in the location.
+    fn note_mount(&self, rec: &MediaRecord, mounts: &Mounts) -> Result<()> {
+        let from = rec
+            .location
+            .starts_with('/')
+            .then(|| mounts.holding(Path::new(&rec.location)));
+        let Some(from) = from.flatten() else {
+            return Ok(());
+        };
+        self.with(|c| {
+            c.prepare_cached(
+                "UPDATE media SET mounted_from = ?2 WHERE id = ?1 AND mounted_from IS NOT ?2",
+            )?
+            .execute(params![rec.id.0, from])?;
+            Ok(())
         })
+    }
+
+    /// Whether the file of `rec`, on the headset or a card, was deleted,
+    /// renamed or moved: not when what it was on isn't mounted, such as a
+    /// network folder while its server is off.
+    pub fn file_gone(&self, rec: &MediaRecord) -> Result<bool> {
+        let from: Option<Option<String>> = self.with(|c| {
+            Ok(
+                c.prepare_cached("SELECT mounted_from FROM media WHERE id = ?1")?
+                    .query_row([rec.id.0], |r| r.get(0))
+                    .optional()?,
+            )
+        })?;
+        Ok(volume::gone(&rec.location, from.flatten().as_deref()))
     }
 
     /// The videos with something to keep that nothing has looked at yet,
@@ -128,8 +162,13 @@ impl Library {
                 [],
             )
         })?;
+        let mounts = Mounts::read();
         let mut followed = Vec::new();
-        for old in kept.iter().filter(|r| volume::gone(&r.location)) {
+        for old in &kept {
+            if !self.file_gone(old)? {
+                self.note_mount(old, &mounts)?;
+                continue;
+            }
             let known_by = self.known_by(old.id)?.unwrap_or_default();
             let Some((key, size)) = known_by.iter().find_map(|k| Some((k, key_size(k)?))) else {
                 continue;
@@ -438,6 +477,59 @@ mod tests {
         scan(&lib, &clips, "clips");
         assert!(at(&lib, &film).is_none());
         assert_eq!(at(&lib, &clips.join("a.mp4")).unwrap().resume_position, 9.0);
+    }
+
+    #[test]
+    fn a_folder_that_isnt_mounted_for_now_keeps_its_videos() {
+        let dir = tempfile::tempdir().unwrap();
+        let (share, local) = (dir.path().join("share"), dir.path().join("local"));
+        let film = share.join("a.mp4");
+        video(&film, 1, LEN);
+        video(&local.join("copy.mp4"), 1, LEN);
+        let lib = Library::open_in_memory().unwrap();
+        scan(&lib, &share, "share");
+        scan(&lib, &local, "local");
+        let video = at(&lib, &film).unwrap();
+        let noted = || -> Option<String> {
+            let sql = "SELECT mounted_from FROM media WHERE id = ?1";
+            lib.with(|c| Ok(c.query_row(sql, [video.id.0], |r| r.get(0))?))
+                .unwrap()
+        };
+        let note = |from: Option<&str>| {
+            let sql = "UPDATE media SET mounted_from = ?2 WHERE id = ?1";
+            lib.with(|c| Ok(c.execute(sql, params![video.id.0, from])?))
+                .unwrap()
+        };
+        let here = Mounts::read().holding(&film);
+        assert!(here.is_some());
+        watch(&lib, &video, 9.0);
+        assert_eq!(noted(), here);
+        // Not noted by the version that looked at it, or mounted anew since.
+        for before in [None, Some("nas:/old")] {
+            note(before);
+            scan(&lib, &share, "share");
+            assert_eq!(noted(), here);
+        }
+
+        // The server is off: the folder it is mounted in is there and empty.
+        note(Some("nas:/films"));
+        let away = dir.path().join("away");
+        fs::rename(&share, &away).unwrap();
+        fs::create_dir(&share).unwrap();
+        scan(&lib, &local, "local");
+        scan(&lib, &share, "share");
+        assert!(!lib.file_gone(&video).unwrap());
+        fs::remove_dir(&share).unwrap();
+        fs::rename(&away, &share).unwrap();
+        assert_eq!(scan(&lib, &share, "share").added, 0);
+        assert_eq!(at(&lib, &film).unwrap().resume_position, 9.0);
+
+        // Deleted while it is mounted, it is followed to the other copy.
+        fs::remove_file(&film).unwrap();
+        assert!(lib.file_gone(&video).unwrap());
+        scan(&lib, &local, "local");
+        let copy = at(&lib, &local.join("copy.mp4")).unwrap();
+        assert_eq!(copy.resume_position, 9.0);
     }
 
     #[test]

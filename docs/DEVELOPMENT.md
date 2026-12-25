@@ -399,11 +399,13 @@ by the library's worker for older rows with something to keep. A new row
 absorbs an earlier one (`fp-library/src/follow.rs`) when they share a file
 key, or an ID on the same server at a similar length, and the earlier file
 is gone: only a source answering "not found" counts, never one that is
-offline or a card that is out. Scans do this for libraries; the rest is done
-when a video opens (`frameplayerx/src/follow.rs`), which asks about earlier
-files only for a match, and looks for the new place of an entry whose file
-is gone. Jellyfin and Emby give a replaced or renamed file a new item ID;
-Plex keeps the item of a film or an episode.
+offline, a card that is out or a filesystem that isn't mounted, for which
+`media.mounted_from` keeps what it was mounted from. Scans do this for
+libraries; the rest is done when a video opens
+(`frameplayerx/src/follow.rs`), which asks about earlier files only for a
+match, and looks for the new place of an entry whose file is gone. Jellyfin
+and Emby give a replaced or renamed file a new item ID; Plex keeps the item
+of a film or an episode.
 
 **Watch sync.** Servers that keep watch state (Jellyfin, Emby and Plex, HereSphere
 APIs that name an `eventServer`) also implement `Source::watch_session` and

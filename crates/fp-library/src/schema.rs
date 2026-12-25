@@ -175,9 +175,14 @@ UPDATE media SET played_offline = 1
  WHERE id IN (SELECT media_id FROM downloads WHERE played_offline);
 ALTER TABLE downloads DROP COLUMN played_offline;";
 
+/// Version 9: what the filesystem a file on the headset is on was mounted
+/// from ([`Library::file_gone`](crate::Library::file_gone)); NULL until it is
+/// looked at.
+const V9: &str = "ALTER TABLE media ADD COLUMN mounted_from TEXT;";
+
 /// All migrations, oldest first. The schema version equals the number of
 /// migrations applied.
-pub(crate) const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8];
+pub(crate) const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9];
 
 /// Schema version this build writes.
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
