@@ -850,20 +850,23 @@ impl Library {
         })
     }
 
-    /// The text `sql` selects from this library and from the one an earlier
-    /// version keeps for itself, if any: what a clean-up must leave, as the
-    /// two keep their files in the same folders.
-    pub(crate) fn in_use(&self, sql: &str) -> Result<HashSet<String>> {
+    /// The text in `column` of `table`, in this library and in the one an
+    /// earlier version keeps for itself, if any: what a clean-up must leave,
+    /// as the two keep their files in the same folders.
+    pub(crate) fn in_use(&self, table: &str, column: &str) -> Result<HashSet<String>> {
         let select = |c: &Connection| -> Result<HashSet<String>> {
-            let mut stmt = c.prepare(sql)?;
+            let mut stmt = c.prepare(&format!("SELECT {column} FROM {table}"))?;
             let rows = stmt.query_map([], |r| r.get(0))?;
             Ok(rows.collect::<rusqlite::Result<_>>()?)
         };
         let mut used = self.with(|c| select(c))?;
         if let Some(path) = &self.earlier {
-            // One from before these files existed has no such table.
-            let earlier = Connection::open(path).map_err(Error::from);
-            used.extend(earlier.and_then(|c| select(&c)).unwrap_or_default());
+            let earlier = Connection::open(path)?;
+            // One from before these files existed keeps none of them. Of one
+            // that can't be read, nothing is known.
+            if earlier.table_exists(None::<&str>, table)? {
+                used.extend(select(&earlier)?);
+            }
         }
         Ok(used)
     }
@@ -1831,6 +1834,27 @@ mod tests {
             lib.download_folders().unwrap(),
             HashSet::from(["/d/a".to_string()])
         );
+    }
+
+    #[test]
+    fn an_earlier_library_that_cant_be_read_stops_a_clean_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("library-6.sqlite3");
+        let mut conn = Connection::open(&old).unwrap();
+        schema::configure(&conn).unwrap();
+        // From before downloads and found subtitles: it has none of them.
+        schema::migrate(&mut conn, &schema::MIGRATIONS[..1]).unwrap();
+        let lib = Library::open_in(dir.path()).unwrap();
+        assert!(lib.download_folders().unwrap().is_empty());
+        assert!(
+            lib.in_use("user_subtitles", "storage_key")
+                .unwrap()
+                .is_empty()
+        );
+        drop(conn);
+        std::fs::write(&old, "damaged".repeat(1000)).unwrap();
+        assert!(lib.download_folders().is_err());
+        assert!(lib.in_use("user_subtitles", "storage_key").is_err());
     }
 
     #[test]

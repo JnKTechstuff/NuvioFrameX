@@ -321,8 +321,12 @@ impl Downloads {
     /// by a video removed with its source, or by a removal that couldn't
     /// delete them then. Cards that are out are left until next time.
     pub fn clear_leftovers(&self) {
-        let Ok(owned) = self.library.download_folders() else {
-            return;
+        let owned = match self.library.download_folders() {
+            Ok(owned) => owned,
+            Err(e) => {
+                log::warn!("downloads: leftovers stay, as what is in use can't be read: {e}");
+                return;
+            }
         };
         let mut roots = vec![self.headset.clone()];
         roots.extend(

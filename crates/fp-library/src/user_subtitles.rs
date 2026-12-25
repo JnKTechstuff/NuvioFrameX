@@ -237,7 +237,7 @@ impl Library {
     }
 
     fn subtitle_storage_keys(&self) -> Result<HashSet<String>> {
-        self.in_use("SELECT storage_key FROM user_subtitles")
+        self.in_use("user_subtitles", "storage_key")
     }
 }
 
