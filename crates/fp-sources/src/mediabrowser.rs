@@ -178,6 +178,12 @@ pub(crate) fn pick_media_source<'a>(
         .or_else(|| best_media_source(media_sources, max_height))
 }
 
+/// Whether `item` is one of Emby's, which numbers them where Jellyfin gives
+/// them GUIDs.
+fn is_emby(item: &str) -> bool {
+    item.bytes().all(|b| b.is_ascii_digit())
+}
+
 /// The sizes and data rates media source `ms` of item `item` can be
 /// transcoded to: its own size, then the usual heights below it, the width
 /// kept in proportion. Their ids are
@@ -204,8 +210,7 @@ pub(crate) fn targets_of(item: &str, ms: &Value) -> Vec<TranscodeTarget> {
         .and_then(|v| num(v, "BitRate"))
         .or_else(|| num(ms, "Bitrate"))
         .map(|b| b as u64);
-    // Emby numbers its items, where Jellyfin gives them GUIDs.
-    let server = if item.bytes().all(|b| b.is_ascii_digit()) {
+    let server = if is_emby(item) {
         transcode::EMBY
     } else {
         transcode::JELLYFIN
@@ -238,6 +243,15 @@ fn embedded_codec(s: &Value) -> Option<String> {
         _ if codec.starts_with("eia") || codec.starts_with("cea") => None,
         _ => (boolean(s, "IsTextSubtitleStream") == Some(true)).then(|| "srt".into()),
     }
+}
+
+/// What subtitles `number` of media source `ms` are asked for in.
+fn subtitle_codec(ms: &Value, number: &str) -> Result<String> {
+    array(ms, "MediaStreams")
+        .iter()
+        .find(|s| text(s, "Index").as_deref() == Some(number))
+        .and_then(embedded_codec)
+        .ok_or_else(|| Error::NotFound(format!("subtitles {number}")))
 }
 
 /// The audio and subtitle tracks in media source `ms`' file. Each `id` is
@@ -301,11 +315,12 @@ pub(crate) fn parse_transcode_id(id: &str) -> Option<(&str, u32, u32, u64)> {
 
 /// The address of item `item`'s media source `source` encoded at most
 /// `width` x `height` from `start` seconds: HEVC when the server encodes it
-/// (an admin's choice), else H.264, with stereo AAC of audio track `audio`
-/// ([`tracks_of`]), or of the server's choice. Neither is copied from the
-/// file, so the picture and sound both begin at `start`. It is MPEG-TS, or
-/// Matroska with subtitles in it, which MPEG-TS has no place for; those are
-/// copied, as text the viewer's own way of showing it applies to.
+/// (an admin's choice), else H.264, with audio track `audio` ([`tracks_of`]),
+/// or the server's choice, and all of its `channels` where the server sends
+/// that many. Neither is copied from the file, so the picture and sound both
+/// begin at `start`. It is MPEG-TS, or Matroska with subtitles in it, which
+/// MPEG-TS has no place for; those are copied, as text the viewer's own way of
+/// showing it applies to.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn transcode_url(
     base: &str,
@@ -314,15 +329,25 @@ pub(crate) fn transcode_url(
     (width, height, bitrate): (u32, u32, u64),
     start: f64,
     audio: Option<&str>,
+    channels: u32,
     subtitles: Option<Embedded>,
     session: &str,
     token: &str,
 ) -> String {
     let container = if subtitles.is_some() { "mkv" } else { "ts" };
+    // Emby sends no more than 5.1 in any codec.
+    let channels = if is_emby(item) { 6 } else { channels };
+    let codec = transcode::audio_codec(channels);
+    let (channels, audio_bitrate) = if channels >= 8 {
+        (8, 512_000)
+    } else {
+        (6, 384_000)
+    };
     let mut url = format!(
         "{base}/Videos/{}/stream.{container}?MediaSourceId={}&DeviceId={}&PlaySessionId={session}\
-         &VideoCodec=hevc,h264&AudioCodec=aac&MaxWidth={width}&MaxHeight={height}\
-         &VideoBitrate={bitrate}&AudioBitrate=192000&TranscodingMaxAudioChannels=2\
+         &VideoCodec=hevc,h264&AudioCodec={codec}&MaxWidth={width}&MaxHeight={height}\
+         &VideoBitrate={bitrate}&AudioBitrate={audio_bitrate}\
+         &TranscodingMaxAudioChannels={channels}\
          &AllowVideoStreamCopy=false&AllowAudioStreamCopy=false&StartTimeTicks={}",
         encode_form_value(item),
         encode_form_value(source),
@@ -932,12 +957,18 @@ impl MediaBrowserSource {
         let item = item_id(location)?;
         let (source, width, height, bitrate) = parse_transcode_id(id)
             .ok_or_else(|| Error::invalid(location, format!("no transcode {id}")))?;
+        let media = self.with_media_sources(location)?;
+        let media = array(&media, "MediaSources")
+            .iter()
+            .find(|ms| text(ms, "Id").as_deref() == Some(source))
+            .ok_or_else(|| Error::NotFound(format!("version {source}")))?;
         let audio = watch.and_then(|w| w.audio_stream.as_deref());
+        let channels = tracks_of(media)
+            .iter()
+            .find(|t| !t.subtitle && audio.map_or(t.selected, |id| t.id == id))
+            .map_or(0, |t| t.channels);
         let subtitles = match watch.and_then(|w| w.subtitle_stream.as_deref()) {
-            Some(number) => {
-                let codec = self.subtitle_codec(location, source, number)?;
-                Some((number, codec))
-            }
+            Some(number) => Some((number, subtitle_codec(media, number)?)),
             None => None,
         };
         let (client, _) = self.client()?;
@@ -953,6 +984,7 @@ impl MediaBrowserSource {
             (width, height, bitrate),
             start,
             audio,
+            channels,
             subtitles
                 .as_ref()
                 .map(|(number, codec)| (*number, codec.as_str())),
@@ -976,18 +1008,6 @@ impl MediaBrowserSource {
             Self::stop_encoding(&client, &base, &session);
         };
         Ok(Streamed::wrap(body, redact(&url), Some(Box::new(stop))))
-    }
-
-    /// What subtitles `number` of media source `source` are asked for in.
-    fn subtitle_codec(&self, location: &str, source: &str, number: &str) -> Result<String> {
-        let item = self.with_media_sources(location)?;
-        array(&item, "MediaSources")
-            .iter()
-            .filter(|ms| text(ms, "Id").as_deref() == Some(source))
-            .flat_map(|ms| array(ms, "MediaStreams"))
-            .find(|s| text(s, "Index").as_deref() == Some(number))
-            .and_then(embedded_codec)
-            .ok_or_else(|| Error::NotFound(format!("subtitles {number}")))
     }
 
     /// Tells the server to stop the encode of play session `session`.
@@ -2839,6 +2859,7 @@ mod tests {
             (4320, 2160, 25_312_500),
             61.5,
             Some("4"),
+            6,
             None,
             "p1",
             "tok",
@@ -2848,6 +2869,8 @@ mod tests {
         for part in [
             "&PlaySessionId=p1&",
             "&MaxWidth=4320&MaxHeight=2160&VideoBitrate=25312500&",
+            "&AudioCodec=aac&",
+            "&AudioBitrate=384000&TranscodingMaxAudioChannels=6&",
             "&AllowVideoStreamCopy=false&AllowAudioStreamCopy=false&",
             "&StartTimeTicks=615000000&",
             "&AudioStreamIndex=4&",
@@ -2863,6 +2886,7 @@ mod tests {
             (1920, 1080, 8_000_000),
             0.0,
             None,
+            8,
             Some(("8", "pgssub")),
             "p1",
             "",
@@ -2872,6 +2896,7 @@ mod tests {
             "MPEG-TS has no place for them"
         );
         assert!(url.ends_with("&SubtitleStreamIndex=8&SubtitleMethod=Embed&SubtitleCodec=pgssub"));
+        assert!(url.contains("&AudioCodec=aac&"), "Emby has no 7.1: {url}");
     }
 
     #[test]

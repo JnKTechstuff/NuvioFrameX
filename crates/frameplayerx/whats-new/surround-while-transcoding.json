@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "5.1 and 7.1 sound stays surround while Jellyfin or Emby transcodes a video, where it used to turn into stereo.",
+  "de": "5.1- und 7.1-Ton bleibt Surround, während Jellyfin oder Emby ein Video transkodiert. Bisher wurde daraus Stereo.",
+  "es": "El sonido 5.1 y 7.1 sigue siendo envolvente mientras Jellyfin o Emby transcodifica un vídeo; antes pasaba a estéreo.",
+  "fr": "Le son 5.1 ou 7.1 reste en surround pendant que Jellyfin ou Emby transcode une vidéo, alors qu’il passait jusqu’ici en stéréo.",
+  "pl": "Dźwięk 5.1 i 7.1 pozostaje przestrzenny, gdy Jellyfin lub Emby transkoduje film. Wcześniej zmieniał się w stereo.",
+  "ja": "JellyfinやEmbyが映像をトランスコードしている間も、5.1chや7.1chの音声がサラウンドのまま再生されるようになりました。これまではステレオになっていました。",
+  "zh-CN": "Jellyfin 或 Emby 转码视频时，5.1 和 7.1 声音现在会保持环绕声，以前会变成立体声。",
+  "zh-TW": "Jellyfin 或 Emby 轉碼影片時，5.1 和 7.1 聲音現在會保持環繞聲，以前會變成立體聲。"
+}

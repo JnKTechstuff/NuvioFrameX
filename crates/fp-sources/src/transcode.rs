@@ -192,6 +192,13 @@ impl Server {
     }
 }
 
+/// The codec a track of so many channels is asked for in. No server encodes
+/// more than 5.1 to AAC (measured: Jellyfin 12.4, Emby 4.11, Plex 1.43); the
+/// first and the last encode 7.1 to Opus.
+pub(crate) fn audio_codec(channels: u32) -> &'static str {
+    if channels >= 8 { "opus" } else { "aac" }
+}
+
 /// The heights a picture `height` pixels tall can be transcoded to: its
 /// own, then [`HEIGHTS`] below it.
 pub(crate) fn heights_below(height: u32) -> Vec<u32> {

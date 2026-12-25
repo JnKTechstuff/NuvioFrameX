@@ -1141,6 +1141,44 @@ fn an_hevc_transcode_that_does_not_start_is_asked_for_in_h264() {
     }
 }
 
+#[test]
+fn a_7_1_track_is_transcoded_as_7_1() {
+    let server = TestServer::start(|r| match r.path() {
+        "/library/metadata/100" => {
+            let mut item = movie("100");
+            item["Media"][0]["Part"][0]["Stream"] = json!([
+                {"id":"201","streamType":2,"channels":8,"selected":true},
+                {"id":"202","streamType":2,"channels":6}]);
+            json_reply(&json!({"MediaContainer":{"Metadata":[item]}}))
+        }
+        "/library/parts/101" => resp(200, Vec::new(), &[]),
+        _ => reply(r),
+    });
+    let source = PlexSource::new(&config(&server)).unwrap();
+    source.set_version(&source.item("100").unwrap().location, Some("10"));
+    let video = source
+        .details(&source.item("100").unwrap().to_entry())
+        .unwrap();
+    let target = source.transcode_targets(&video).remove(0).id;
+    for (audio, codec) in [(Some("201"), "opus"), (Some("202"), "aac"), (None, "opus")] {
+        let mut session = source.watch_session(&video).unwrap();
+        session.audio_stream = audio.map(Into::into);
+        source
+            .open_transcode_session(&video.location, &target, 0.0, &session)
+            .unwrap();
+        let start = server
+            .requests()
+            .into_iter()
+            .rfind(|r| r.path().ends_with("start.mkv"))
+            .unwrap();
+        assert!(
+            start.url.contains(&format!("%26audioCodec%3D{codec}%26")),
+            "{audio:?}: {}",
+            start.url
+        );
+    }
+}
+
 /// Plex 1.43 plays the tracks saved for the video, not those in the
 /// transcode's address.
 #[test]

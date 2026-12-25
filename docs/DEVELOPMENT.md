@@ -420,7 +420,8 @@ server's resume point (`Entry::resume`) wins over the database's.
 starts with: the viewer's, else one in the Audio language setting, else the
 file's own. A Jellyfin or Emby transcode has a single track, so it is asked
 for by the server's own number (`AudioStreamIndex`), which isn't the stream's
-place in the file.
+place in the file. Servers encode AAC up to 5.1 only, so a 7.1 track is asked
+for in Opus (`transcode::audio_codec`).
 
 **Sound.** `fp-media/src/audio/mix.rs` turns decoded sound into the stereo
 sent out, in pieces of 5 ms so that sound in place follows the head. Surround

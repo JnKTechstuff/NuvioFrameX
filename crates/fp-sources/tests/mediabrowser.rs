@@ -388,7 +388,7 @@ fn revoked_quick_connect_sign_in_says_sign_in_again() {
 }
 
 /// A Jellyfin answering sign-in and `routes` (path, JSON), streaming
-/// `video` for any `/Videos/.../stream`.
+/// `video` for any `/Videos/.../stream`, transcoded too.
 fn jellyfin(routes: Vec<(String, String)>, video: Arc<Vec<u8>>) -> TestServer {
     TestServer::start(move |req: &Req| {
         let json = |body: &str| resp(200, body, &[("Content-Type", "application/json")]);
@@ -397,7 +397,9 @@ fn jellyfin(routes: Vec<(String, String)>, video: Arc<Vec<u8>>) -> TestServer {
                 json(r#"{"ProductName":"Jellyfin Server","Version":"10.9.11"}"#)
             }
             "/Users/AuthenticateByName" => json(r#"{"AccessToken":"tok","User":{"Id":"u1"}}"#),
-            p if p.starts_with("/Videos/") && p.ends_with("/stream") => {
+            p if p.starts_with("/Videos/")
+                && (p.ends_with("/stream") || p.ends_with("/stream.ts")) =>
+            {
                 serve_bytes(req, &video, true)
             }
             p => match routes.iter().find(|(path, _)| path == p) {
@@ -456,6 +458,52 @@ fn max_height_picks_the_version_that_plays() {
         streams.iter().all(|u| u.contains("MediaSourceId=ms_4k")),
         "{streams:?}"
     );
+}
+
+#[test]
+fn a_7_1_track_is_transcoded_as_7_1() {
+    let item = r#"{"Id":"beach","Name":"Beach","Type":"Movie","MediaSources":[
+        {"Id":"ms","MediaStreams":[
+            {"Index":0,"Type":"Video","Width":1920,"Height":1080},
+            {"Index":1,"Type":"Audio","Codec":"truehd","Channels":8,"IsDefault":true},
+            {"Index":2,"Type":"Audio","Codec":"ac3","Channels":6}]}]}"#;
+    let server = jellyfin(
+        vec![("/Users/u1/Items/beach".into(), item.into())],
+        Arc::new(pattern(10_000)),
+    );
+    let password = std::process::id().to_string();
+    let config = mediabrowser_config(server.url(""), Some(Credentials::new("a", password)));
+    let src = build(&SourceConfig::MediaBrowser(config)).unwrap();
+    let video = Entry::new(
+        "Beach",
+        format!("mb:{}#item=beach", server.url("")),
+        EntryKind::Video,
+    );
+    let target = src.transcode_targets(&video).remove(0).id;
+    let asked = |audio: Option<&str>| {
+        let mut session = src.watch_session(&video).unwrap();
+        session.audio_stream = audio.map(Into::into);
+        src.open_transcode_session(&video.location, &target, 0.0, &session)
+            .unwrap();
+        let start = server
+            .requests()
+            .into_iter()
+            .rfind(|r| r.path().ends_with("/stream.ts"))
+            .unwrap();
+        let url = url::Url::parse(&format!("http://test{}", start.url)).unwrap();
+        let p: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+        (
+            p["AudioCodec"].clone(),
+            p["TranscodingMaxAudioChannels"].clone(),
+        )
+    };
+    let (surround_7_1, up_to_5_1) = (
+        ("opus".to_string(), "8".to_string()),
+        ("aac".to_string(), "6".to_string()),
+    );
+    assert_eq!(asked(Some("1")), surround_7_1);
+    assert_eq!(asked(Some("2")), up_to_5_1);
+    assert_eq!(asked(None), surround_7_1, "the server plays its default");
 }
 
 #[test]

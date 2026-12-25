@@ -1157,9 +1157,8 @@ sounds, and Settings › **Sound and subtitles** where every video starts:
   the same.
 - **Bass** is how loud the bass channel of 5.1 and 7.1 sound plays.
 
-The last three are greyed while the sound is stereo, as it also is when a
-server sends stereo in place of a 5.1 track. A video without sound has no
-Sound tab.
+The last three are greyed while the sound is stereo. A video without sound
+has no Sound tab.
 
 ### Comfort focus
 
@@ -1545,6 +1544,11 @@ audio tracks and subtitles, and start with the same ones as when the file
 plays. The server sends one of each, so picking another asks it to start
 again from there. The subtitles come as they are in the file, so their style,
 place and timing can be changed as usual.
+
+Surround sound stays surround while Jellyfin, Emby or Plex transcodes. A 7.1
+track comes as 7.1 from Plex and from Jellyfin 10.10 or later; Emby sends 5.1,
+as older Jellyfin servers may. Only Plex's lowest rate, 480p at 1.5 Mbit/s,
+comes as stereo.
 
 While Plex transcodes, the audio and subtitle lists select the original server
 tracks and restart from the current position, keeping the pause state.
