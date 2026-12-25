@@ -1409,6 +1409,39 @@ impl Library {
         })
     }
 
+    /// Deletes every video with everything attached to it (history, tags,
+    /// markers, playlist entries; playlists stay, emptied) and their
+    /// thumbnail and preview strip files. Videos hidden by the user are left
+    /// as they are. Videos come back when a scan finds them or when they are
+    /// played again. Returns how many were removed.
+    pub fn clear_library(&self) -> Result<usize> {
+        let (keep, args) = hidden_sql("", &self.hidden()).unwrap_or(("1".into(), Vec::new()));
+        let (n, files) = self.in_tx(|c| {
+            let files: Vec<PathBuf> = query_records(
+                c,
+                &format!("WHERE m.id IN (SELECT id FROM media WHERE {keep})"),
+                params_from_iter(args.iter()),
+            )?
+            .into_iter()
+            .flat_map(|r| {
+                r.thumbnail
+                    .into_iter()
+                    .chain(r.preview_strip.map(|s| s.path))
+            })
+            .collect();
+            let n = c.execute(
+                &format!("DELETE FROM media WHERE {keep}"),
+                params_from_iter(args.iter()),
+            )?;
+            prune_tags(c)?;
+            Ok((n, files))
+        })?;
+        for f in files {
+            let _ = std::fs::remove_file(f);
+        }
+        Ok(n)
+    }
+
     // -- metadata worker support ---------------------------------------------
 
     /// Videos the metadata worker still has to probe: not missing, not

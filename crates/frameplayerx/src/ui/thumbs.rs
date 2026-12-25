@@ -19,6 +19,8 @@ pub struct Thumbs {
     order: VecDeque<String>,
     pending: HashSet<String>,
     failed: HashSet<String>,
+    /// Decodes requested before a reset, dropped when they arrive.
+    stale: HashSet<String>,
     /// (texture key, path or URL, width)
     req: Sender<(String, String, u32)>,
     done: Receiver<(String, Option<ColorImage>)>,
@@ -90,6 +92,7 @@ impl Thumbs {
             order: VecDeque::new(),
             pending: HashSet::new(),
             failed: HashSet::new(),
+            stale: HashSet::new(),
             req,
             done,
         }
@@ -100,6 +103,9 @@ impl Thumbs {
         let mut any = false;
         for (key, img) in self.done.try_iter() {
             self.pending.remove(&key);
+            if self.stale.remove(&key) {
+                continue;
+            }
             match img {
                 Some(img) => {
                     let tex = ctx.load_texture(&key, img, TextureOptions::LINEAR);
@@ -164,6 +170,9 @@ impl Thumbs {
         for k in [key, wide.as_str()] {
             self.textures.remove(k);
             self.failed.remove(k);
+            if self.pending.contains(k) {
+                self.stale.insert(k.to_string());
+            }
         }
         self.order.retain(|k| k != key && *k != wide);
     }
@@ -175,6 +184,14 @@ impl Thumbs {
         self.textures.retain(|k, _| !remote(k));
         self.failed.retain(|k| !remote(k));
         self.order.retain(|k| !remote(k));
+    }
+
+    /// Forgets every texture after the library is cleared and IDs are reused.
+    pub fn clear(&mut self) {
+        self.textures.clear();
+        self.order.clear();
+        self.failed.clear();
+        self.stale.extend(self.pending.drain());
     }
 }
 
