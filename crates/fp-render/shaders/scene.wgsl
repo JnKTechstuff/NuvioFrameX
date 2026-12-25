@@ -606,6 +606,13 @@ fn luma_at(uv: vec2<f32>) -> f32 {
     return luma_read(uv) * params.yuv_offset.w;
 }
 
+fn four(t: texture_2d<f32>, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec2<f32> {
+    return 0.25 * (textureSampleLevel(t, samp, uv - dx - dy, 0.0).rg
+        + textureSampleLevel(t, samp, uv + dx - dy, 0.0).rg
+        + textureSampleLevel(t, samp, uv - dx + dy, 0.0).rg
+        + textureSampleLevel(t, samp, uv + dx + dy, 0.0).rg);
+}
+
 // What is round a flat screen (and the menus) where nothing else is drawn:
 // the background colour, or the aurora (src/sky.rs) in a starry sky all
 // round. With a floor, you stand on a tiled platform at the play space's
