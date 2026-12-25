@@ -28,9 +28,7 @@ pub mod url;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
-pub use client::{
-    Updater, agent_with_proxy, clear_downloads, default_agent, download_with, hash_file,
-};
+pub use client::{Updater, agent_with_proxy, default_agent, download_with, hash_file};
 pub use ed25519_dalek::{SigningKey, VerifyingKey};
 pub use error::{Error, Result};
 pub use install::{

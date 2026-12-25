@@ -57,41 +57,6 @@ pub fn refresh() -> Vec<Volume> {
     volumes
 }
 
-/// The filesystems mounted when it was read, cards and all others.
-pub struct Mounts(String);
-
-impl Mounts {
-    pub fn read() -> Mounts {
-        Mounts(std::fs::read_to_string("/proc/mounts").unwrap_or_default())
-    }
-
-    /// What the filesystem that holds `path`, a file that is there, was
-    /// mounted from: `/dev/nvme0n1p8`, `nas:/films`. It can name a private
-    /// server, so it isn't for the log.
-    pub fn holding(&self, path: &Path) -> Option<String> {
-        let path = std::fs::canonicalize(path).ok()?;
-        mount_points(&self.0)
-            .filter(|(_, mount)| path.starts_with(mount))
-            // Of two in the same place, the later one covers the other.
-            .max_by_key(|(_, mount)| mount.len())
-            .map(|(from, _)| from.to_string())
-    }
-
-    /// Whether what was mounted from `from` still is, wherever that is now.
-    pub fn have(&self, from: &str) -> bool {
-        mount_points(&self.0).any(|(f, _)| f == from)
-    }
-}
-
-/// What each filesystem in a `/proc/mounts` listing was mounted from, and
-/// where.
-fn mount_points(mounts: &str) -> impl Iterator<Item = (&str, String)> {
-    mounts.lines().filter_map(|l| {
-        let mut fields = l.split_whitespace();
-        Some((fields.next()?, unescape(fields.next()?)))
-    })
-}
-
 /// The filesystem IDs of devices, from `/dev/disk/by-uuid`.
 fn disk_ids() -> Vec<(String, String)> {
     let Ok(dir) = std::fs::read_dir("/dev/disk/by-uuid") else {
@@ -110,16 +75,21 @@ fn disk_ids() -> Vec<(String, String)> {
 /// (device, ID) gives their devices.
 pub fn parse_mounts(mounts: &str, ids: &[(String, String)]) -> Vec<Volume> {
     let prefix = format!("{REMOVABLE_ROOT}/");
-    let mut out: Vec<Volume> = mount_points(mounts)
-        .filter(|(_, mount)| mount.starts_with(&prefix))
-        .map(|(device, mount)| Volume {
-            id: ids
-                .iter()
-                .find(|(d, _)| d == device)
-                .map(|(_, id)| id.clone())
-                .filter(|id| valid_id(id)),
-            device: device.to_string(),
-            mount: PathBuf::from(mount),
+    let mut out: Vec<Volume> = mounts
+        .lines()
+        .filter_map(|l| {
+            let mut fields = l.split_whitespace();
+            let device = fields.next()?;
+            let mount = unescape(fields.next()?);
+            mount.starts_with(&prefix).then(|| Volume {
+                id: ids
+                    .iter()
+                    .find(|(d, _)| d == device)
+                    .map(|(_, id)| id.clone())
+                    .filter(|id| valid_id(id)),
+                device: device.to_string(),
+                mount: PathBuf::from(mount),
+            })
         })
         .collect();
     out.sort_by(|a, b| a.mount.cmp(&b.mount));
@@ -219,20 +189,6 @@ pub fn present(location: &str) -> bool {
     resolve(location).is_some()
 }
 
-/// Whether the file at `location` was deleted, renamed or moved: not when
-/// its card is out or the filesystem it was on, mounted from `on`
-/// ([`Mounts::holding`]), no longer is, nor when it can't be told.
-pub fn gone(location: &str, on: Option<&str>) -> bool {
-    // A card's file located by its path says nothing about which card is in.
-    if location.starts_with(REMOVABLE_ROOT) {
-        return false;
-    }
-    resolve(location).is_some_and(|path| {
-        std::fs::metadata(&*path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
-            && on.is_none_or(|from| Mounts::read().have(from))
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -243,37 +199,6 @@ mod tests {
             device: "/dev/mmcblk0p1".into(),
             id: id.map(str::to_string),
         }
-    }
-
-    #[test]
-    fn a_file_is_gone_only_when_nothing_else_explains_it() {
-        let dir = std::env::temp_dir();
-        let missing = dir.join(format!("fp-gone-{}.mkv", std::process::id()));
-        let missing = missing.to_string_lossy();
-        assert!(gone(&missing, None));
-        assert!(!gone(&dir.to_string_lossy(), None));
-        assert!(!gone("volume:NOT-IN/film.mkv", None), "its card is out");
-        assert!(!gone("/run/media/deck/SD/film.mkv", None));
-        let here = Mounts::read().holding(&dir);
-        assert!(here.is_some());
-        assert!(gone(&missing, here.as_deref()));
-        assert!(!gone(&missing, Some("nas:/not mounted")));
-    }
-
-    #[test]
-    fn a_folder_is_on_the_innermost_filesystem_mounted_there_last() {
-        let dir = std::fs::canonicalize(std::env::temp_dir()).unwrap();
-        let shown = dir.to_str().unwrap().replace(' ', "\\040");
-        let mounts = Mounts(format!(
-            "/dev/root / ext4 rw 0 0\n\
-             systemd-1 {shown} autofs rw 0 0\n\
-             nas:/films {shown} nfs4 rw 0 0\n\
-             /dev/sda1 {shown}-other ext4 rw 0 0\n"
-        ));
-        assert_eq!(mounts.holding(&dir).as_deref(), Some("nas:/films"));
-        assert_eq!(mounts.holding(Path::new("/")).as_deref(), Some("/dev/root"));
-        assert_eq!(mounts.holding(&dir.join("not there")), None);
-        assert!(mounts.have("nas:/films") && !mounts.have("nas:/film"));
     }
 
     #[test]

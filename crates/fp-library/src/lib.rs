@@ -13,8 +13,6 @@
 //!   [`Library::recently_added`], [`Library::get`].
 //! - User data: ratings, favourites, tags, markers, format overrides, view
 //!   settings, keyframes, playback progress and history, playlists.
-//! - Following: a video whose file was renamed, moved or replaced keeps its
-//!   user data ([`Library::known_by`], [`Library::absorb`]).
 //! - [`MetadataWorker`]: a background thread that fills in duration, size,
 //!   codec and format via an app-provided [`MediaProber`] and writes JPEG
 //!   thumbnails for videos whose server offers no picture, and the frame
@@ -22,7 +20,6 @@
 
 mod downloads;
 mod error;
-mod follow;
 mod image;
 mod library;
 mod locations;
@@ -34,9 +31,8 @@ mod schema;
 mod user_subtitles;
 mod worker;
 
-pub use downloads::{Download, DownloadCount, DownloadState, OfflinePlay};
+pub use downloads::{Download, DownloadCount, DownloadState};
 pub use error::{Error, Result};
-pub use follow::Earlier;
 pub use image::RgbaImage;
 pub use library::{
     Hidden, Library, MediaUpsert, PlaybackUpdate, SourceDetails, UpsertOutcome, UpsertStatus,

@@ -46,18 +46,6 @@ fn partly_watched_sql() -> String {
     )
 }
 
-/// SQL true for videos never played that carry nothing the user set, of a
-/// media table aliased `m`.
-pub(crate) const NOTHING_KEPT: &str = "(m.last_played IS NULL AND m.favorite = 0 AND m.rating = 0
-    AND m.user_format IS NULL AND m.view_settings IS NULL
-    AND COALESCE(json_array_length(m.keyframes, '$.frames'), 0) = 0
-    AND NOT EXISTS (SELECT 1 FROM media_tags t WHERE t.media_id = m.id)
-    AND NOT EXISTS (SELECT 1 FROM markers k WHERE k.media_id = m.id AND k.from_source = 0)
-    AND NOT EXISTS (SELECT 1 FROM playlist_items p WHERE p.media_id = m.id)
-    AND NOT EXISTS (SELECT 1 FROM history h WHERE h.media_id = m.id)
-    AND NOT EXISTS (SELECT 1 FROM user_subtitles s WHERE s.media_id = m.id)
-    AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.media_id = m.id))";
-
 /// Handle to the media library database.
 ///
 /// # Concurrency
@@ -79,8 +67,6 @@ pub struct Library {
     /// Videos listings leave out (see [`Library::set_hidden`]); shared by
     /// every clone.
     hidden: Arc<RwLock<Hidden>>,
-    /// The library an earlier version keeps for itself beside this one.
-    earlier: Option<Arc<Path>>,
 }
 
 /// Videos left out of listings: those of some sources (the app hides
@@ -127,36 +113,22 @@ impl std::fmt::Debug for Library {
     }
 }
 
-/// Default database file: `$XDG_DATA_HOME/frameplayerx/library-<format>.sqlite3`.
+/// Default database file: `$XDG_DATA_HOME/frameplayerx/library-<schema>.sqlite3`.
 pub fn default_db_path() -> PathBuf {
     db_path_in(&fp_core::dirs::data_dir())
 }
 
-/// The library in `dir`, one file for every version that can use its format
-/// ([`schema::FORMAT`]).
+/// The file of this build's schema in `dir`. A build that changes the
+/// schema keeps the library in a file of its own, so going back to the
+/// version before leaves it its own file, as it was.
 fn db_path_in(dir: &Path) -> PathBuf {
-    dir.join(format!("library-{}.sqlite3", schema::FORMAT))
+    dir.join(format!("library-{}.sqlite3", schema::SCHEMA_VERSION))
 }
 
-/// The newest format of a library in `dir` that this build can't use.
-fn newer_format(dir: &Path) -> Option<i64> {
-    std::fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .filter_map(|f| {
-            let name = f.file_name();
-            let format = name.to_str()?.strip_prefix("library-")?;
-            format.strip_suffix(".sqlite3")?.parse().ok()
-        })
-        .filter(|&format| format > schema::FORMAT)
-        .max()
-}
-
-/// Earlier versions' files in `dir`, newest first. Up to schema 8 each
-/// schema had its own; `library.sqlite3` held every one up to 4, and the
-/// first beta of 5.
+/// Earlier schemas' files in `dir`, newest first: `library.sqlite3` held
+/// every schema up to 4, and the first beta of 5.
 fn older_db_paths(dir: &Path) -> Vec<PathBuf> {
-    (1..schema::FORMAT)
+    (1..schema::SCHEMA_VERSION)
         .rev()
         .map(|v| dir.join(format!("library-{v}.sqlite3")))
         .chain([dir.join("library.sqlite3")])
@@ -172,7 +144,7 @@ fn carry_forward(dir: &Path, path: &Path) -> Result<()> {
         return Ok(());
     };
     let conn = Connection::open(&older)?;
-    if schema::version(&conn)? >= schema::FORMAT {
+    if schema::version(&conn)? >= schema::SCHEMA_VERSION {
         drop(conn);
         for suffix in DB_FILES {
             let from = with_suffix(&older, suffix);
@@ -380,11 +352,11 @@ pub struct PlaybackUpdate {
     pub play_count: u32,
 }
 
-pub(crate) fn json<T: serde::Serialize>(value: &T) -> Result<String> {
+fn json<T: serde::Serialize>(value: &T) -> Result<String> {
     Ok(serde_json::to_string(value)?)
 }
 
-pub(crate) fn json_opt<T: serde::Serialize>(value: Option<&T>) -> Result<Option<String>> {
+fn json_opt<T: serde::Serialize>(value: Option<&T>) -> Result<Option<String>> {
     value.map(json).transpose()
 }
 
@@ -660,8 +632,7 @@ pub(crate) fn upsert_conn(conn: &Connection, u: &MediaUpsert) -> Result<UpsertOu
     if content_changed {
         conn.prepare_cached(
             "UPDATE media SET width = NULL, height = NULL, video_codec = NULL, probed = 0,
-                 probe_error = NULL, thumbnail = NULL, resume_thumbnail_at = NULL,
-                 known_by = NULL
+                 probe_error = NULL, thumbnail = NULL, resume_thumbnail_at = NULL
              WHERE id = ?1",
         )?
         .execute([old.id.0])?;
@@ -694,7 +665,7 @@ fn tag_id(conn: &Connection, name: &str) -> Result<i64> {
         .query_row([name], |r| r.get(0))?)
 }
 
-pub(crate) fn prune_tags(conn: &Connection) -> Result<()> {
+fn prune_tags(conn: &Connection) -> Result<()> {
     conn.execute(
         "DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM media_tags)",
         [],
@@ -769,11 +740,7 @@ pub(crate) fn set_user_format_conn(
 
 /// Has the worker make `rec`'s pictures again when `format`, the one it now
 /// plays in, shows another part of the frame.
-pub(crate) fn remake_pictures(
-    conn: &Connection,
-    rec: &MediaRecord,
-    format: &VideoFormat,
-) -> Result<()> {
+fn remake_pictures(conn: &Connection, rec: &MediaRecord, format: &VideoFormat) -> Result<()> {
     let before = ThumbnailCrop::for_format(&rec.effective_format().format);
     if ThumbnailCrop::for_format(format) != before {
         conn.execute(
@@ -801,35 +768,19 @@ impl Library {
         Library::open_in(&fp_core::dirs::data_dir())
     }
 
-    /// Opens the library in `dir`, made from an earlier version's file the
-    /// first time.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::TooNew`], with nothing touched, once a newer version has
-    /// moved it to a format this one can't use.
+    /// Opens this schema's database in `dir`, made from an earlier
+    /// version's file the first time.
     pub fn open_in(dir: &Path) -> Result<Library> {
-        if let Some(found) = newer_format(dir) {
-            return Err(Error::TooNew {
-                found,
-                supported: schema::FORMAT,
-            });
-        }
         let path = db_path_in(dir);
         if !path.exists() {
             std::fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))?;
             carry_forward(dir, &path)?;
         }
         prune_older(dir);
-        let mut library = Library::open(path)?;
-        library.earlier = older_db_paths(dir)
-            .into_iter()
-            .find(|p| p.exists())
-            .map(Arc::from);
-        Ok(library)
+        Library::open(path)
     }
 
-    /// Whether an earlier run left a library in `dir`, of this format or
+    /// Whether an earlier run left a library in `dir`, of this schema or
     /// one before it.
     pub fn exists_in(dir: &Path) -> bool {
         db_path_in(dir).exists() || older_db_paths(dir).iter().any(|p| p.exists())
@@ -846,29 +797,7 @@ impl Library {
         Ok(Library {
             conn: Arc::new(Mutex::new(conn)),
             hidden: Arc::default(),
-            earlier: None,
         })
-    }
-
-    /// The text in `column` of `table`, in this library and in the one an
-    /// earlier version keeps for itself, if any: what a clean-up must leave,
-    /// as the two keep their files in the same folders.
-    pub(crate) fn in_use(&self, table: &str, column: &str) -> Result<HashSet<String>> {
-        let select = |c: &Connection| -> Result<HashSet<String>> {
-            let mut stmt = c.prepare(&format!("SELECT {column} FROM {table}"))?;
-            let rows = stmt.query_map([], |r| r.get(0))?;
-            Ok(rows.collect::<rusqlite::Result<_>>()?)
-        };
-        let mut used = self.with(|c| select(c))?;
-        if let Some(path) = &self.earlier {
-            let earlier = Connection::open(path)?;
-            // One from before these files existed keeps none of them. Of one
-            // that can't be read, nothing is known.
-            if earlier.table_exists(None::<&str>, table)? {
-                used.extend(select(&earlier)?);
-            }
-        }
-        Ok(used)
     }
 
     /// Runs `f` with the connection locked.
@@ -1366,8 +1295,8 @@ impl Library {
     pub fn remove_from_history(&self, id: MediaId) -> Result<()> {
         self.in_tx(|c| {
             let n = c.execute(
-                "UPDATE media SET last_played = NULL, resume_position = 0, play_count = 0,
-                     played_offline = 0 WHERE id = ?1",
+                "UPDATE media SET last_played = NULL, resume_position = 0, play_count = 0
+                 WHERE id = ?1",
                 [id.0],
             )?;
             affected(n, id)?;
@@ -1398,8 +1327,7 @@ impl Library {
         self.in_tx(|c| {
             c.execute("DELETE FROM history", [])?;
             c.execute(
-                "UPDATE media SET last_played = NULL, resume_position = 0, play_count = 0,
-                     played_offline = 0",
+                "UPDATE media SET last_played = NULL, resume_position = 0, play_count = 0",
                 [],
             )?;
             Ok(())
@@ -1413,10 +1341,19 @@ impl Library {
     pub fn forget_unwatched(&self, source_id: &str) -> Result<usize> {
         self.in_tx(|c| {
             let n = c.execute(
-                &format!(
-                    "DELETE FROM media WHERE id IN (
-                         SELECT m.id FROM media m WHERE {NOTHING_KEPT} AND m.source_id = ?1)"
-                ),
+                "DELETE FROM media WHERE id IN (
+                     SELECT m.id FROM media m
+                     WHERE m.last_played IS NULL AND m.favorite = 0 AND m.rating = 0
+                       AND m.user_format IS NULL AND m.view_settings IS NULL
+                       AND COALESCE(json_array_length(m.keyframes, '$.frames'), 0) = 0
+                       AND NOT EXISTS (SELECT 1 FROM media_tags t WHERE t.media_id = m.id)
+                       AND NOT EXISTS (SELECT 1 FROM markers k
+                                       WHERE k.media_id = m.id AND k.from_source = 0)
+                       AND NOT EXISTS (SELECT 1 FROM playlist_items p WHERE p.media_id = m.id)
+                       AND NOT EXISTS (SELECT 1 FROM history h WHERE h.media_id = m.id)
+                       AND NOT EXISTS (SELECT 1 FROM user_subtitles s WHERE s.media_id = m.id)
+                       AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.media_id = m.id)
+                       AND m.source_id = ?1)",
                 [source_id],
             )?;
             prune_tags(c)?;
@@ -1694,7 +1631,7 @@ pub(crate) fn limit_i64(limit: usize) -> i64 {
 
 /// SQL leaving out videos on cards that are not inserted
 /// ([`fp_core::volume`]). Card IDs hold only letters, digits and dashes.
-pub(crate) fn on_inserted_cards() -> String {
+fn on_inserted_cards() -> String {
     let scheme = fp_core::volume::SCHEME;
     let mut sql = format!(" AND (m.location NOT LIKE '{scheme}%'");
     for id in fp_core::volume::mounted().into_iter().filter_map(|v| v.id) {
@@ -1784,106 +1721,6 @@ mod tests {
             .unwrap();
         drop(lib);
         assert_eq!(rating(&Library::open_in(dir.path()).unwrap()), 2);
-    }
-
-    #[test]
-    fn a_newer_and_an_older_version_share_the_library() {
-        let dir = tempfile::tempdir().unwrap();
-        let id = {
-            let lib = Library::open_in(dir.path()).unwrap();
-            let id = add(&lib, "/v/a_180_LR.mp4");
-            lib.set_rating(id, 4).unwrap();
-            // A newer version added a column, and saved values this one
-            // doesn't know.
-            lib.with(|c| {
-                Ok(c.execute_batch(
-                    r#"ALTER TABLE media ADD COLUMN mood TEXT;
-                       UPDATE media SET mood = 'calm', view_settings =
-                         '{"zoom": 1.5, "background": "forest", "smell": 1}',
-                         detected_format = '{"projection": "hologram"}';
-                       PRAGMA user_version = 999;"#,
-                )?)
-            })
-            .unwrap();
-            id
-        };
-        let lib = Library::open_in(dir.path()).unwrap();
-        assert_eq!(lib.schema_version().unwrap(), 999);
-        let video = lib.get(id).unwrap().unwrap();
-        assert_eq!(video.rating, 4);
-        assert_eq!(video.view_settings.unwrap().zoom, 1.5);
-        // This version adds and changes videos, and the newer one's stay.
-        add(&lib, "/v/b.mp4");
-        lib.set_rating(id, 5).unwrap();
-        let mood: String = lib
-            .with(|c| Ok(c.query_row("SELECT mood FROM media WHERE rating = 5", [], |r| r.get(0))?))
-            .unwrap();
-        assert_eq!(mood, "calm");
-    }
-
-    #[test]
-    fn a_library_in_a_newer_format_is_left_alone() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = |name: &str| dir.path().join(name);
-        std::fs::write(file("library-4.sqlite3"), b"").unwrap();
-        std::fs::write(file("library.sqlite3"), b"").unwrap();
-        let newer = schema::FORMAT + 1;
-        std::fs::write(file(&format!("library-{newer}.sqlite3")), b"").unwrap();
-        assert!(matches!(
-            Library::open_in(dir.path()),
-            Err(Error::TooNew { found, .. }) if found == newer
-        ));
-        assert!(!db_path_in(dir.path()).exists());
-        assert!(file("library.sqlite3").exists(), "nothing was cleared away");
-        // A copy kept beside it isn't a library.
-        let copy = file(&format!("library-{newer}.sqlite3.before-test"));
-        std::fs::rename(file(&format!("library-{newer}.sqlite3")), copy).unwrap();
-        assert!(newer_format(dir.path()).is_none());
-    }
-
-    #[test]
-    fn an_earlier_versions_downloads_are_in_use() {
-        let dir = tempfile::tempdir().unwrap();
-        let old = dir.path().join("library-6.sqlite3");
-        let mut conn = Connection::open(&old).unwrap();
-        schema::configure(&conn).unwrap();
-        schema::migrate(&mut conn, &schema::MIGRATIONS[..6]).unwrap();
-        let lib = Library::open_in(dir.path()).unwrap();
-        assert!(lib.download_folders().unwrap().is_empty());
-        // Downloaded by the earlier version since this one took a copy.
-        conn.execute_batch(
-            "INSERT INTO media (id, location, source_id, title, detected_format,
-                                detected_evidence, projection_kind, stereo, added_at)
-             VALUES (1, 'smb://nas/a.mkv', 'nas', '', '{}', 'default', 'flat', 'mono', 0);
-             INSERT INTO downloads (media_id, folder, file, added_at)
-             VALUES (1, '/d/a', 'a.mkv', 0);",
-        )
-        .unwrap();
-        assert_eq!(
-            lib.download_folders().unwrap(),
-            HashSet::from(["/d/a".to_string()])
-        );
-    }
-
-    #[test]
-    fn an_earlier_library_that_cant_be_read_stops_a_clean_up() {
-        let dir = tempfile::tempdir().unwrap();
-        let old = dir.path().join("library-6.sqlite3");
-        let mut conn = Connection::open(&old).unwrap();
-        schema::configure(&conn).unwrap();
-        // From before downloads and found subtitles: it has none of them.
-        schema::migrate(&mut conn, &schema::MIGRATIONS[..1]).unwrap();
-        let lib = Library::open_in(dir.path()).unwrap();
-        assert!(lib.download_folders().unwrap().is_empty());
-        assert!(
-            lib.in_use("user_subtitles", "storage_key")
-                .unwrap()
-                .is_empty()
-        );
-        drop(conn);
-        std::fs::write(&old, "damaged".repeat(1000)).unwrap();
-        assert!(lib.download_folders().is_err());
-        assert!(lib.in_use("user_subtitles", "storage_key").is_err());
     }
 
     #[test]

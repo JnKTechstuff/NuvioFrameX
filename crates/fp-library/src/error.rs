@@ -23,9 +23,14 @@ pub enum Error {
     /// Encoding a thumbnail as JPEG failed.
     #[error("JPEG encoding failed: {0}")]
     Jpeg(String),
-    /// A newer FramePlayerX moved the library to a format this one can't use.
-    #[error("the library is in format {found}, and this version uses {supported}")]
-    TooNew { found: i64, supported: i64 },
+    /// The database was written by a newer FramePlayerX.
+    #[error("database schema version {found} is newer than this build supports ({supported})")]
+    SchemaTooNew {
+        /// `PRAGMA user_version` found in the file.
+        found: i64,
+        /// Latest version this build knows.
+        supported: i64,
+    },
     #[error("media {0} not found")]
     MediaNotFound(MediaId),
     #[error("playlist {0} not found")]

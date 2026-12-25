@@ -4,8 +4,7 @@
 //! videos with [`fp_core::source::is_video_name`], attaches side files
 //! (haptic scripts, subtitles) and indexes everything in batched
 //! transactions. Unchanged files (same size, mtime and side files) cause no
-//! writes; files that disappeared are marked missing, never deleted, and
-//! one that was renamed or moved takes along what the viewer kept with it.
+//! writes; files that disappeared are marked missing, never deleted.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -17,7 +16,7 @@ use walkdir::WalkDir;
 
 use crate::error::{Error, Result};
 use crate::library::{Library, MediaUpsert, UpsertStatus, detect_name, upsert_conn};
-use crate::record::{MediaId, stem_of};
+use crate::record::stem_of;
 
 /// Axis names recognised in multi-axis script names (`video.<axis>.funscript`):
 /// MultiFunPlayer / OSR names and raw TCode channel ids.
@@ -461,7 +460,6 @@ impl Library {
             u.reset_metadata = options.force;
             pending.push((video.path, u));
         }
-        let mut added: HashSet<MediaId> = HashSet::new();
         for batch in pending.chunks(options.batch_size.max(1)) {
             let outcomes = self.in_tx(|c| {
                 batch
@@ -471,9 +469,7 @@ impl Library {
             })?;
             for ((path, _), out) in batch.iter().zip(outcomes) {
                 match out.status {
-                    UpsertStatus::Added => {
-                        added.insert(out.id);
-                    }
+                    UpsertStatus::Added => report.added += 1,
                     UpsertStatus::Updated => report.updated += 1,
                     UpsertStatus::Unchanged => report.unchanged += 1,
                 }
@@ -485,13 +481,6 @@ impl Library {
                 progress(&status);
             }
         }
-
-        // Before marking what disappeared, so what moved counts as neither
-        // new nor missing.
-        for id in self.follow_files()? {
-            added.remove(&id);
-        }
-        report.added = added.len();
 
         // 4. Mark what disappeared.
         status.phase = ScanPhase::MarkingMissing;

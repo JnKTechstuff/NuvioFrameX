@@ -1,5 +1,5 @@
-//! How the headset's display is driven: refresh rate, render resolution,
-//! foveated rendering and anti-shimmer (Settings › General › Display).
+//! How the headset's display is driven: refresh rate, render resolution and
+//! foveated rendering (Settings › General › Display).
 
 use serde::{Deserialize, Serialize};
 
@@ -34,21 +34,16 @@ pub struct Display {
     /// One of [`EYE_RESOLUTIONS`].
     pub eye_resolution: u32,
     pub foveation: Foveation,
-    /// A flat screen's fine detail averaged, so it holds still as the head
-    /// moves.
-    pub anti_shimmer: bool,
 }
 
 /// 120 Hz gives 24, 30 and 60 fps video even frame timing; 3744 shimmers
-/// least; low foveation keeps 8K 10-bit within a 120 Hz frame at 3744;
-/// anti-shimmer softens the picture a little, for a gain not everyone sees.
+/// least; low foveation keeps 8K 10-bit within a 120 Hz frame at 3744.
 impl Default for Display {
     fn default() -> Self {
         Display {
             refresh_rate: 120,
             eye_resolution: 3744,
             foveation: Foveation::Low,
-            anti_shimmer: false,
         }
     }
 }
@@ -69,7 +64,6 @@ impl Display {
                 d.eye_resolution
             },
             foveation: self.foveation,
-            anti_shimmer: self.anti_shimmer,
         }
     }
 }
@@ -84,13 +78,11 @@ mod tests {
             refresh_rate: 144,
             eye_resolution: 4096,
             foveation: Foveation::High,
-            anti_shimmer: true,
         };
         assert_eq!(
             odd.offered(),
             Display {
                 foveation: Foveation::High,
-                anti_shimmer: true,
                 ..Display::default()
             }
         );
@@ -98,7 +90,6 @@ mod tests {
             refresh_rate: 72,
             eye_resolution: 2160,
             foveation: Foveation::Off,
-            anti_shimmer: false,
         };
         assert_eq!(fine.offered(), fine);
     }

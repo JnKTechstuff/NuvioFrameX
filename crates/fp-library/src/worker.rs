@@ -6,11 +6,8 @@
 //! the detected format with container metadata and the frame size, and
 //! writes `<id>.jpg` thumbnails to a cache folder for videos whose server
 //! offers no picture. For partly watched videos it also makes the frame
-//! where they were left off, `<id>_at<seconds>.jpg`. Last, it has the videos
-//! with something to keep looked at for what they are known by once their
-//! file moves.
+//! where they were left off, `<id>_at<seconds>.jpg`.
 
-use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
@@ -98,13 +95,6 @@ pub trait MediaProber: Send + Sync {
         max_height: u32,
         crop: ThumbnailCrop,
     ) -> Result<RgbaImage>;
-
-    /// What `video` is known by wherever its file goes
-    /// ([`Library::known_by`]), empty when nothing tells. `None` when its
-    /// source doesn't answer: the video is asked about again later.
-    fn known_by(&self, _video: &MediaRecord) -> Result<Option<Vec<String>>> {
-        Ok(Some(Vec::new()))
-    }
 }
 
 /// Tuning for the metadata worker.
@@ -412,43 +402,10 @@ fn resume_thumbnails(
     }
 }
 
-/// Stores what each video with something to keep is known by. A source that
-/// doesn't answer is left for a later pass after its first video. Those
-/// `unanswered` most often come last, so that one video that can't be read
-/// doesn't keep the others of its source from being asked about.
-fn identify(
-    library: &Library,
-    prober: &dyn MediaProber,
-    stop: &AtomicBool,
-    unanswered: &mut HashMap<MediaId, u32>,
-) -> Result<()> {
-    let mut silent = HashSet::new();
-    let mut videos = library.unidentified()?;
-    videos.sort_by_key(|v| unanswered.get(&v.id).copied());
-    for video in videos {
-        if stop.load(Ordering::Relaxed) {
-            break;
-        }
-        if silent.contains(&video.source_id) {
-            continue;
-        }
-        match prober.known_by(&video) {
-            Ok(Some(known_by)) => library.set_known_by(&video, &known_by)?,
-            Err(Error::Cancelled) => break,
-            Ok(None) | Err(_) => {
-                *unanswered.entry(video.id).or_default() += 1;
-                silent.insert(video.source_id);
-            }
-        }
-    }
-    Ok(())
-}
-
 /// Processes every pending video once, on the calling thread, until none is
 /// left, `stop` becomes true or the prober cancels: first the files no
 /// video uses go, then the frames where partly watched videos were left off
-/// are made (few, and what Home shows first), then the probes, then what
-/// tells the videos from others.
+/// are made (few, and what Home shows first), then the probes.
 /// [`MetadataWorker`] runs this in the background; call it directly for
 /// synchronous use (tools, tests).
 pub fn process_pending(
@@ -458,31 +415,11 @@ pub fn process_pending(
     stop: &AtomicBool,
     on_event: &mut dyn FnMut(WorkerEvent),
 ) -> Result<WorkerStats> {
-    pass(
-        library,
-        prober,
-        options,
-        stop,
-        on_event,
-        &mut HashMap::new(),
-    )
-}
-
-/// [`process_pending`], which counts in `unanswered` the videos their source
-/// didn't answer for, for the next pass.
-fn pass(
-    library: &Library,
-    prober: &dyn MediaProber,
-    options: &WorkerOptions,
-    stop: &AtomicBool,
-    on_event: &mut dyn FnMut(WorkerEvent),
-    unanswered: &mut HashMap<MediaId, u32>,
-) -> Result<WorkerStats> {
     let mut stats = WorkerStats::default();
     let mut total = library.pending_metadata_count(options.thumbnails)?;
     on_event(WorkerEvent::Started { pending: total });
     sweep(library, options)?;
-    let mut cancelled = resume_thumbnails(library, prober, options, stop, on_event)?;
+    let cancelled = resume_thumbnails(library, prober, options, stop, on_event)?;
     if total > 0 {
         std::fs::create_dir_all(&options.cache_dir)
             .map_err(|e| Error::io(&options.cache_dir, e))?;
@@ -499,10 +436,7 @@ fn pass(
             }
             let r = match process_one(library, prober, options, rec) {
                 // Left pending for a later pass.
-                Err(Error::Cancelled) => {
-                    cancelled = true;
-                    break 'outer;
-                }
+                Err(Error::Cancelled) => break 'outer,
                 // Probed again with the next batch.
                 Ok(None) => continue,
                 Ok(Some(r)) => Ok(r),
@@ -513,9 +447,6 @@ fn pass(
             report(library, rec, done, total, r, &mut stats, on_event)?;
         }
         total = total.max(done + library.pending_metadata_count(options.thumbnails)?);
-    }
-    if !cancelled {
-        identify(library, prober, stop, unanswered)?;
     }
     on_event(WorkerEvent::Idle {
         processed: stats.processed,
@@ -607,17 +538,11 @@ impl MetadataWorker {
                     let _ = event_tx.send(e);
                 };
                 let mut options = options;
-                let mut unanswered = HashMap::new();
                 loop {
                     let mut forward = |e: WorkerEvent| send(e);
-                    if let Err(e) = pass(
-                        &library,
-                        &*prober,
-                        &options,
-                        &thread_stop,
-                        &mut forward,
-                        &mut unanswered,
-                    ) {
+                    if let Err(e) =
+                        process_pending(&library, &*prober, &options, &thread_stop, &mut forward)
+                    {
                         send(WorkerEvent::Error(e.to_string()));
                     }
                     if thread_stop.load(Ordering::Relaxed) {
@@ -707,8 +632,8 @@ mod tests {
     use crate::library::MediaUpsert;
     use fp_core::Projection;
     use fp_core::source::{Entry, EntryKind};
+    use std::collections::{HashMap, HashSet};
     use std::sync::Mutex;
-    use std::time::Instant;
 
     /// A prober that knows a fixed set of files and paints solid frames of
     /// the right (cropped, fitted) size.
@@ -720,9 +645,6 @@ mod tests {
         calls: Mutex<Vec<(String, f64, ThumbnailCrop)>>,
         /// Thumbnail calls from this one on are cancelled.
         cancel_from_call: Option<usize>,
-        /// Sources that don't answer when asked what a video is known by.
-        silent: HashSet<String>,
-        identified: Mutex<Vec<String>>,
     }
 
     impl FakeProber {
@@ -795,13 +717,6 @@ mod tests {
             let (w, h) = crate::image::fit_size(w, h, max_w, max_h);
             Ok(RgbaImage::filled(w, h, [200, 100, 50, 255]))
         }
-
-        fn known_by(&self, video: &MediaRecord) -> Result<Option<Vec<String>>> {
-            self.identified.lock().unwrap().push(video.location.clone());
-            let silent =
-                self.silent.contains(&video.source_id) || self.silent.contains(&video.location);
-            Ok((!silent).then(|| vec!["file:1:a".into()]))
-        }
     }
 
     fn opts(dir: &Path) -> WorkerOptions {
@@ -828,61 +743,6 @@ mod tests {
     fn watch(lib: &Library, id: MediaId, at: f64) {
         let s = lib.start_playback(id).unwrap();
         lib.update_playback(s, at, false).unwrap();
-    }
-
-    #[test]
-    fn videos_worth_keeping_are_identified_once_and_a_silent_source_is_asked_once_a_pass() {
-        let dir = tempfile::tempdir().unwrap();
-        let lib = Library::open_in_memory().unwrap();
-        for (location, source) in [("/a", "on"), ("/b", "off"), ("/c", "off"), ("/d", "on")] {
-            let id = lib.upsert(&MediaUpsert::new(location, source)).unwrap().id;
-            if location != "/d" {
-                lib.set_favorite(id, true).unwrap();
-            }
-        }
-        let mut prober = FakeProber {
-            silent: HashSet::from(["off".to_string()]),
-            ..FakeProber::default()
-        };
-        run(&lib, &prober, &opts(dir.path()));
-        assert_eq!(*prober.identified.lock().unwrap(), ["/c", "/a"]);
-        prober.silent.clear();
-        prober.identified.lock().unwrap().clear();
-        run(&lib, &prober, &opts(dir.path()));
-        assert_eq!(*prober.identified.lock().unwrap(), ["/c", "/b"]);
-        run(&lib, &prober, &opts(dir.path()));
-        assert_eq!(prober.identified.lock().unwrap().len(), 2, "nothing left");
-    }
-
-    #[test]
-    fn a_video_that_cant_be_read_does_not_keep_its_source_from_the_others() {
-        let dir = tempfile::tempdir().unwrap();
-        let lib = Library::open_in_memory().unwrap();
-        for location in ["/a", "/b", "/bad"] {
-            let id = lib.upsert(&MediaUpsert::new(location, "s")).unwrap().id;
-            lib.set_favorite(id, true).unwrap();
-        }
-        let prober = Arc::new(FakeProber {
-            silent: HashSet::from(["/bad".to_string()]),
-            ..FakeProber::default()
-        });
-        let left = || -> Vec<String> {
-            let left = lib.unidentified().unwrap();
-            left.into_iter().map(|v| v.location).collect()
-        };
-        let options = opts(dir.path());
-        let (worker, _events) =
-            MetadataWorker::spawn(lib.clone(), prober.clone(), options).unwrap();
-        // As after each video played.
-        let until = Instant::now() + Duration::from_secs(10);
-        while left() != ["/bad"] {
-            assert!(Instant::now() < until, "left: {:?}", left());
-            worker.wake();
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        let first: Vec<String> = prober.identified.lock().unwrap()[..3].to_vec();
-        assert_eq!(first, ["/bad", "/b", "/a"]);
-        worker.stop();
     }
 
     #[test]
