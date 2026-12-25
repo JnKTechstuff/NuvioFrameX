@@ -1423,9 +1423,7 @@ impl Library {
                 params_from_iter(args.iter()),
             )?
             .into_iter()
-            .flat_map(|r| {
-                r.thumbnail.into_iter()
-            })
+            .flat_map(|r| r.thumbnail.into_iter())
             .collect();
             let n = c.execute(
                 &format!("DELETE FROM media WHERE {keep}"),
