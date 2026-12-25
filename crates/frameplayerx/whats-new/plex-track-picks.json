@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "While Plex transcodes a video, it now plays the audio track and subtitles you pick, where it used to keep to its own choice. Plex remembers your pick for that video in its other apps too.",
+  "de": "Während Plex ein Video transkodiert, spielt es jetzt die Tonspur und die Untertitel, die Sie auswählen; bisher blieb es bei seiner eigenen Auswahl. Plex merkt sich Ihre Wahl für dieses Video auch in seinen anderen Apps.",
+  "es": "Mientras Plex transcodifica un vídeo, ahora reproduce la pista de audio y los subtítulos que elijas; antes mantenía los suyos. Plex también recuerda tu elección para ese vídeo en sus otras aplicaciones.",
+  "fr": "Pendant que Plex transcode une vidéo, il lit désormais la piste audio et les sous-titres que vous choisissez, alors qu’il gardait jusqu’ici les siens. Plex retient aussi votre choix pour cette vidéo dans ses autres applications.",
+  "pl": "Gdy Plex transkoduje film, odtwarza teraz wybraną przez Ciebie ścieżkę dźwiękową i napisy; wcześniej trzymał się własnego wyboru. Plex zapamiętuje Twój wybór dla tego filmu także w swoich innych aplikacjach.",
+  "ja": "Plexが映像をトランスコードしているときも、選んだ音声と字幕で再生されるようになりました。これまではPlex側の選択のままでした。選んだ内容はPlexのほかのアプリでもその映像に使われます。",
+  "zh-CN": "Plex 转码视频时，现在会播放你选择的音轨和字幕，以前则始终使用它自己的选择。Plex 的其他应用播放该视频时也会记住你的选择。",
+  "zh-TW": "Plex 轉碼影片時，現在會播放您選擇的音軌和字幕，以前則一律使用它自己的選擇。Plex 的其他應用程式播放該影片時也會記住您的選擇。"
+}

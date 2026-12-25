@@ -1,6 +1,6 @@
 //! What a server marks in a video: Skip intro, Skip recap and Skip credits
-//! while they play, and Up next in an episode's last credits when the
-//! series' next episode follows.
+//! while they play, intros skipped without a press, and Up next in an
+//! episode's last credits when the series' next episode follows.
 
 use fp_core::source::{Segment, SegmentKind};
 
@@ -28,6 +28,16 @@ pub struct Skips {
     hidden: Option<usize>,
     /// Where Up next started counting down, in the video's time.
     countdown_from: Option<f64>,
+    /// The furthest the video has got since it last began.
+    reached: f64,
+}
+
+fn end(s: &Segment, duration: f64) -> f64 {
+    s.end.unwrap_or(duration).min(duration)
+}
+
+fn plays_at(s: &Segment, t: f64, duration: f64) -> bool {
+    s.start <= t && t < end(s, duration) - 0.5
 }
 
 impl Skips {
@@ -42,10 +52,7 @@ impl Skips {
         next: bool,
         autoplay: bool,
     ) -> Option<Offer> {
-        let end = |s: &Segment| s.end.unwrap_or(duration).min(duration);
-        let at = segments
-            .iter()
-            .position(|s| s.start <= t && t < end(s) - 0.5);
+        let at = segments.iter().position(|s| plays_at(s, t, duration));
         self.current = at;
         if self.hidden != at {
             self.hidden = None;
@@ -55,12 +62,13 @@ impl Skips {
             return None;
         };
         let s = &segments[i];
-        let last = s.kind == SegmentKind::Credits && end(s) >= duration - END_SLACK;
+        let end = end(s, duration);
+        let last = s.kind == SegmentKind::Credits && end >= duration - END_SLACK;
         if !(last && next) {
             self.countdown_from = None;
             return Some(Offer::Skip {
                 kind: s.kind,
-                to: end(s),
+                to: end,
             });
         }
         let from = match self.countdown_from {
@@ -71,6 +79,24 @@ impl Skips {
         Some(Offer::UpNext {
             left: autoplay.then(|| (COUNTDOWN - (t - from)).max(0.0)),
         })
+    }
+
+    /// Where the intro playing at `t` ends, to go there without a press.
+    /// None once the video has been further: an intro gone back to plays.
+    /// Call it at every `t`, so it knows.
+    pub fn past_intro(&mut self, segments: &[Segment], t: f64, duration: f64) -> Option<f64> {
+        let back = t < self.reached;
+        self.reached = self.reached.max(t);
+        segments
+            .iter()
+            .filter(|s| !back && s.kind == SegmentKind::Intro)
+            .find(|s| plays_at(s, t, duration))
+            .map(|s| end(s, duration))
+    }
+
+    /// The video ended: played again, its intro is new again.
+    pub fn ended(&mut self) {
+        self.reached = 0.0;
     }
 
     /// Hides the offer until its segment is left.
@@ -155,6 +181,23 @@ mod tests {
                 to: 1000.0
             })
         );
+    }
+
+    #[test]
+    fn an_intro_is_passed_once_and_plays_when_gone_back_to() {
+        let mut s = Skips::default();
+        let at = |s: &mut Skips, t| s.past_intro(&segments(), t, 1000.0);
+        assert_eq!(at(&mut s, 9.0), None);
+        assert_eq!(at(&mut s, 10.0), Some(70.0));
+        assert_eq!(at(&mut s, 70.0), None);
+        assert_eq!(at(&mut s, 502.0), None, "credits keep their button");
+        assert_eq!(at(&mut s, 10.0), None);
+        assert_eq!(at(&mut s, 40.0), None);
+        s.ended();
+        assert_eq!(at(&mut s, 0.0), None);
+        assert_eq!(at(&mut s, 10.0), Some(70.0));
+        // Resumed part way through one.
+        assert_eq!(at(&mut Skips::default(), 40.0), Some(70.0));
     }
 
     #[test]

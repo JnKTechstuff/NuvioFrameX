@@ -1,7 +1,8 @@
-// Renders docs/USER-GUIDE.md as the website's user guide: /guide lists the
-// sections, and each "## " section becomes /guide/<its anchor>. Anchors are
-// the ones GitHub makes, so links written for GitHub still land; links to
-// other files in the repository go to GitHub.
+// Renders the guides in docs/ as pages of the website: /guide lists the user
+// guide's sections, and each "## " section becomes /guide/<its anchor>; the
+// same for the developer guide under /developers. Anchors are the ones GitHub
+// makes, so links written for GitHub still land; links to other files in the
+// repository go to GitHub. The README's credits become /credits.
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, posix } from "node:path";
 import { Lexer, Marked } from "marked";
@@ -10,17 +11,64 @@ const REPO = "https://github.com/JnKTechstuff/NuvioFrameX";
 const SITE = process.env.NUVIOFRAME_SITE_URL || "";
 const FRAME_CONTROL = "frame-control://install?manifest=" + encodeURIComponent(`${REPO}/releases/latest/download/frameplayerx.json`);
 
-export async function buildGuide(root, output) {
-  const source = (await readFile(join(root, "docs", "USER-GUIDE.md"), "utf8")).replaceAll("\r\n", "\n");
-  // The site's header and footer, so the guide looks like the other pages.
+const GUIDES = [
+  { file: "docs/USER-GUIDE.md", path: "guide", title: "User guide" },
+  { file: "docs/DEVELOPMENT.md", path: "developers", title: "Developer guide" },
+];
+
+export async function buildGuides(root, output) {
+  // The site's header and footer, so the guides look like the other pages.
   const home = (await readFile(join(root, "site", "index.html"), "utf8")).replaceAll("\r\n", "\n");
   const header = home.match(/  <header class="site-header">[\s\S]*?<\/header>\n/)?.[0];
   const footer = home.match(/  <footer class="site-footer">[\s\S]*?<\/footer>\n/)?.[0];
   if (!header || !footer) throw new Error("site/index.html has no header or footer to reuse");
-  const nav = header
-    .replace('href="/" aria-current="page"', 'href="/"')
-    .replace('href="/guide"', 'href="/guide" aria-current="page"');
+  // All are read first, as they link to each other's sections.
+  const guides = [];
+  for (const guide of GUIDES) {
+    const source = (await readFile(join(root, guide.file), "utf8")).replaceAll("\r\n", "\n");
+    guides.push({ ...guide, ...outline(source) });
+  }
+  for (const guide of guides) {
+    const nav = header
+      .replace('href="/" aria-current="page"', 'href="/"')
+      .replace(`href="/${guide.path}"`, `href="/${guide.path}" aria-current="page"`);
+    await writeGuide(guide, guides, { root, output, nav, footer });
+  }
+  await writeCredits({ root, output, nav: header.replace('href="/" aria-current="page"', 'href="/"'), footer });
+}
 
+// The README's "## Credits" section as a page of its own.
+async function writeCredits({ root, output, nav, footer }) {
+  const source = (await readFile(join(root, "README.md"), "utf8")).replaceAll("\r\n", "\n");
+  const { tokens, sections } = outline(source);
+  const section = sections.find((one) => one.slug === "credits");
+  if (!section) throw new Error("README.md has no Credits section");
+  const marked = new Marked({
+    renderer: {
+      heading({ tokens: inline, depth, slug: id }) {
+        return `<h${depth - 1} id="${id}">${this.parser.parseInline(inline)}</h${depth - 1}>\n`;
+      },
+      link({ href, tokens: inline }) {
+        const text = this.parser.parseInline(inline);
+        const outside = /^[a-z][a-z0-9+.-]*:/i.test(href);
+        const target = outside ? href : href.startsWith("#") ? `${REPO}${href}` : `${REPO}/blob/main/${href}`;
+        return `<a href="${escape(target)}">${text}</a>`;
+      },
+    },
+  });
+  const shown = section.tokens.filter((token) => token.type !== "hr");
+  const html = marked.Parser.parse(Object.assign(shown, { links: tokens.links }), marked.defaults);
+  const main = `    <div class="wrap credits">
+      <article class="prose">
+${html}      </article>
+    </div>
+`;
+  const description = summary(section.tokens);
+  await writeFile(join(output, "credits.html"), page({ title: "Credits · FramePlayerX", description, path: "credits", nav, footer, main }));
+}
+
+// A guide's sections, and which section's page each heading is on.
+function outline(source) {
   const tokens = Lexer.lex(source);
   const seen = new Map();
   const intro = [];
@@ -43,20 +91,24 @@ export async function buildGuide(root, output) {
   for (const section of sections) {
     for (const token of section.tokens) if (token.type === "heading") pageOf.set(token.slug, section.slug);
   }
+  return { tokens, intro, sections, pageOf };
+}
 
+async function writeGuide(guide, guides, { root, output, nav, footer }) {
+  const { tokens, intro, sections } = guide;
   const assets = new Set();
   let current = null;
   const rewrite = (target) => {
-    if (target.startsWith("#")) {
-      const id = target.slice(1);
-      const page = pageOf.get(id);
+    const section = (to, id) => {
+      const page = to.pageOf.get(id);
       if (!page) {
-        console.warn(`USER-GUIDE.md links to #${id}, which no heading makes`);
-        return target;
+        console.warn(`${guide.file} links to #${id} in ${to.file}, which no heading makes`);
+        return `/${to.path}`;
       }
-      if (page === current) return target;
-      return page === id ? `/guide/${page}` : `/guide/${page}#${id}`;
-    }
+      if (to === guide && page === current) return `#${id}`;
+      return page === id ? `/${to.path}/${page}` : `/${to.path}/${page}#${id}`;
+    };
+    if (target.startsWith("#")) return section(guide, target.slice(1));
     // GitHub drops links that open apps, so the guide sends GitHub readers to
     // /frame-control; on the site the button can open Frame Control itself.
     if (target === `${SITE}/frame-control`) return FRAME_CONTROL;
@@ -72,6 +124,8 @@ export async function buildGuide(root, output) {
       assets.add(file);
       return `/${file}`;
     }
+    const other = guides.find((one) => one.file === file);
+    if (other) return hash ? section(other, hash.slice(1)) : `/${other.path}`;
     return `${REPO}/blob/main/${file}${hash}`;
   };
 
@@ -100,39 +154,39 @@ export async function buildGuide(root, output) {
     return html.replace(/<table>/g, '<div class="table-wrap"><table>').replace(/<\/table>/g, "</table></div>");
   };
 
-  await mkdir(join(output, "guide"), { recursive: true });
+  await mkdir(join(output, guide.path), { recursive: true });
   for (const [index, section] of sections.entries()) {
     current = section.slug;
     const main = `    <div class="wrap guide">
-${sidebar(sections, section)}
+${sidebar(guide, section)}
       <article class="prose">
 ${render(section.tokens)}
-${pager(sections[index - 1], sections[index + 1])}
+${pager(guide, sections[index - 1], sections[index + 1])}
       </article>
     </div>
 `;
     const html = page({
-      title: `${section.title} · FramePlayerX user guide`,
+      title: `${section.title} · FramePlayerX ${guide.title.toLowerCase()}`,
       description: summary(section.tokens),
-      path: `guide/${section.slug}`,
+      path: `${guide.path}/${section.slug}`,
       nav,
       footer,
       main,
     });
-    await writeFile(join(output, "guide", `${section.slug}.html`), html);
+    await writeFile(join(output, guide.path, `${section.slug}.html`), html);
   }
 
   current = null;
   const contents = sections.map((section) => {
     const subs = section.subs.length
-      ? `<ul>${section.subs.map((sub) => `<li><a href="/guide/${section.slug}#${sub.slug}">${escape(sub.title)}</a></li>`).join("")}</ul>`
+      ? `<ul>${section.subs.map((sub) => `<li><a href="/${guide.path}/${section.slug}#${sub.slug}">${escape(sub.title)}</a></li>`).join("")}</ul>`
       : "";
-    return `          <li><a class="toc-title" href="/guide/${section.slug}">${escape(section.title)}</a>${subs}</li>`;
+    return `          <li><a class="toc-title" href="/${guide.path}/${section.slug}">${escape(section.title)}</a>${subs}</li>`;
   });
   const main = `    <div class="wrap guide">
-${sidebar(sections, null)}
+${sidebar(guide, null)}
       <article class="prose">
-        <h1>User guide</h1>
+        <h1>${escape(guide.title)}</h1>
 ${render(intro.filter((token) => token.type === "paragraph"))}
         <ol class="guide-contents">
 ${contents.join("\n")}
@@ -141,7 +195,8 @@ ${contents.join("\n")}
     </div>
 `;
   const description = summary(intro);
-  await writeFile(join(output, "guide.html"), page({ title: "User guide · FramePlayerX", description, path: "guide", nav, footer, main }));
+  const title = `${guide.title} · FramePlayerX`;
+  await writeFile(join(output, `${guide.path}.html`), page({ title, description, path: guide.path, nav, footer, main }));
 
   for (const file of assets) {
     await mkdir(join(output, posix.dirname(file)), { recursive: true });
@@ -149,25 +204,25 @@ ${contents.join("\n")}
   }
 }
 
-function sidebar(sections, current) {
-  const items = sections.map((section) => {
+function sidebar(guide, current) {
+  const items = guide.sections.map((section) => {
     const here = section === current;
     const subs = here && section.subs.length
       ? `<ol>${section.subs.map((sub) => `<li><a href="#${sub.slug}">${escape(sub.title)}</a></li>`).join("")}</ol>`
       : "";
-    return `          <li><a href="/guide/${section.slug}"${here ? ' aria-current="page"' : ""}>${escape(section.title)}</a>${subs}</li>`;
+    return `          <li><a href="/${guide.path}/${section.slug}"${here ? ' aria-current="page"' : ""}>${escape(section.title)}</a>${subs}</li>`;
   });
-  return `      <nav class="guide-nav" aria-label="User guide">
-        <a class="guide-home" href="/guide"${current ? "" : ' aria-current="page"'}>User guide</a>
+  return `      <nav class="guide-nav" aria-label="${escape(guide.title)}">
+        <a class="guide-home" href="/${guide.path}"${current ? "" : ' aria-current="page"'}>${escape(guide.title)}</a>
         <ol>
 ${items.join("\n")}
         </ol>
       </nav>`;
 }
 
-function pager(previous, next) {
+function pager(guide, previous, next) {
   const link = (section, rel) => section
-    ? `<a class="${rel}" href="/guide/${section.slug}" rel="${rel}"><small>${rel === "prev" ? "Previous" : "Next"}</small>${escape(section.title)}</a>`
+    ? `<a class="${rel}" href="/${guide.path}/${section.slug}" rel="${rel}"><small>${rel === "prev" ? "Previous" : "Next"}</small>${escape(section.title)}</a>`
     : "<span></span>";
   return `        <nav class="pager" aria-label="Previous and next">
           ${link(previous, "prev")}

@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "With a DeoVR feed or HereSphere API, point at a scene for a moment and a short clip of it plays right on its card, if your server has one.",
+  "de": "Bei einem DeoVR-Feed oder einer HereSphere-API genügt es, kurz auf eine Szene zu zeigen: Ein kurzer Clip läuft dann direkt auf ihrer Karte, sofern Ihr Server einen hat.",
+  "es": "Con un feed de DeoVR o una API de HereSphere, apunta un momento a una escena y un clip corto de ella se reproduce en su tarjeta, si tu servidor tiene uno.",
+  "fr": "Avec un flux DeoVR ou une API HereSphere, pointez une scène un instant et un court extrait se lit directement sur sa carte, si votre serveur en a un.",
+  "pl": "W kanale DeoVR lub API HereSphere wskaż na chwilę scenę, a na jej karcie odtworzy się krótki klip, jeśli twój serwer go ma.",
+  "ja": "DeoVRフィードやHereSphere APIでは、シーンを少しの間指すと、サーバーに短いクリップがあればカード上でそのまま再生されます。",
+  "zh-CN": "使用 DeoVR 源或 HereSphere API 时，指向某个场景片刻，如果服务器有它的短片，就会直接在卡片上播放。",
+  "zh-TW": "使用 DeoVR feed 或 HereSphere API 時，指向某個場景片刻，如果伺服器有它的短片，就會直接在卡片上播放。"
+}

@@ -164,6 +164,7 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
             v.actions.push(Action::ShowBrowser(false));
         } else {
             v.state.screen = super::Screen::Home;
+            v.state.refresh_home();
         }
     }
     let Some((_, rows)) = v.state.up_next.take() else {

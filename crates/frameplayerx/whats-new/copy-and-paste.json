@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "Copy an address, a password or an API key, in Steam's browser for example, and put it in with the new Paste key on the on-screen keyboard. On a real keyboard, Ctrl+C and Ctrl+V copy and paste.",
+  "de": "Kopieren Sie eine Adresse, ein Passwort oder einen API-Schlüssel, zum Beispiel im Browser von Steam, und fügen Sie ihn mit der neuen Taste „Einfügen“ auf der Bildschirmtastatur ein. Auf einer echten Tastatur kopieren und fügen Sie mit Strg+C und Strg+V ein.",
+  "es": "Copia una dirección, una contraseña o una clave de API, por ejemplo en el navegador de Steam, y ponla con la nueva tecla Pegar del teclado en pantalla. En un teclado de verdad, Ctrl+C y Ctrl+V copian y pegan.",
+  "fr": "Copiez une adresse, un mot de passe ou une clé d’API, par exemple dans le navigateur de Steam, et placez-le avec la nouvelle touche Coller du clavier à l’écran. Sur un vrai clavier, Ctrl+C et Ctrl+V copient et collent.",
+  "pl": "Skopiuj adres, hasło lub klucz API, na przykład w przeglądarce Steam, i wstaw go nowym klawiszem Wklej na klawiaturze ekranowej. Na prawdziwej klawiaturze Ctrl+C kopiuje, a Ctrl+V wkleja.",
+  "ja": "Steamのブラウザーなどでコピーしたアドレス、パスワード、APIキーを、画面のキーボードに新しく加わった「貼り付け」キーで入力できるようになりました。実際のキーボードでは、Ctrl+Cでコピー、Ctrl+Vで貼り付けができます。",
+  "zh-CN": "在 Steam 浏览器等处复制地址、密码或 API 密钥后，可以用屏幕键盘上新增的“粘贴”键填入。使用实体键盘时，可以用 Ctrl+C 复制、Ctrl+V 粘贴。",
+  "zh-TW": "在 Steam 瀏覽器等處複製網址、密碼或 API 金鑰後，可以用螢幕鍵盤上新增的「貼上」鍵填入。使用實體鍵盤時，可以用 Ctrl+C 複製、Ctrl+V 貼上。"
+}

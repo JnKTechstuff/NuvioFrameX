@@ -24,9 +24,10 @@ A clear and concise description of what you expected to happen.
 If applicable, add screenshots to help explain your problem.
 
 **Technical details:**
- - SteamOS Version: [e.g. 3.8.28]
- - Video Codec: [e.g. HEVC 10 bit]
- - Version [e.g. 0.12.0]
+ - FramePlayerX version: [e.g. 0.24.0, in Settings › About]
+ - SteamOS version: [e.g. 0.5.12]
+ - Video codec: [e.g. HEVC 10-bit]
+ - Diagnostics reference: [e.g. D-142, from Send diagnostics in Settings › About]
 
 **Additional context**
 Add any other context about the problem here.

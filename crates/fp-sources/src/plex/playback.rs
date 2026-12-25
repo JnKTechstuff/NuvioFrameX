@@ -148,7 +148,11 @@ impl PlexSource {
                         .or_else(|| text(s, "language"))
                         .or_else(|| text(s, "codec"))
                         .unwrap_or_default(),
+                    language: text(s, "languageTag").or_else(|| text(s, "languageCode")),
                     codec: text(s, "codec").unwrap_or_default(),
+                    channels: uint(s, "channels").unwrap_or(0),
+                    forced: boolean(s, "forced") == Some(true),
+                    hearing_impaired: boolean(s, "hearingImpaired") == Some(true),
                     selected: boolean(s, "selected") == Some(true),
                 })
             })
@@ -168,11 +172,14 @@ impl PlexSource {
         let item = self
             .catalog_item(&raw)
             .ok_or_else(|| Error::Unsupported("Plex item is not a video".into()))?;
+        let opened_as = entry.name.clone();
         let mut entry = item.to_entry();
+        entry.name = item.name_opened_as(&opened_as);
         // Only a version someone picked: the video otherwise keeps the one
         // location it is listed under, and with it one row in the library.
         entry.location = self.location("item", &location.id, selected.as_deref());
         entry.resume = Some(num(&raw, "viewOffset").unwrap_or(0.0).max(0.0) / 1000.0);
+        entry.last_played = item.last_played;
         entry.duration = num(&raw, "duration").map(|n| n / 1000.0);
         entry.modified = num(&raw, "updatedAt").map(|n| n as i64);
         if let Some(part) = array(media, "Part").first() {
@@ -223,6 +230,7 @@ impl PlexSource {
             })
             .collect();
         entry.segments = segments(&raw);
+        entry.ids = item_identity(&raw, None).ids();
         Ok(entry)
     }
 
@@ -237,19 +245,6 @@ impl PlexSource {
             .filter(|d| d.is_finite() && *d > 0.0)
             .map(|d| (d * 1000.0) as u64);
         session.media_id = location.media.clone();
-        if let Some((_, raw)) = lock(&self.metadata).get(&location.id).cloned()
-            && let Ok(media) = self.choose_media(&raw, location.media.as_deref())
-            && let Some(part) = array(media, "Part").first()
-        {
-            session.audio_stream = array(part, "Stream")
-                .iter()
-                .find(|s| num(s, "streamType") == Some(2.0) && boolean(s, "selected") == Some(true))
-                .and_then(|s| text(s, "id"));
-            session.subtitle_stream = array(part, "Stream")
-                .iter()
-                .find(|s| num(s, "streamType") == Some(3.0) && boolean(s, "selected") == Some(true))
-                .and_then(|s| text(s, "id"));
-        }
         Ok(session)
     }
 
@@ -454,6 +449,7 @@ mod identity_tests {
         let identity = item_identity(&movie, None);
         assert_eq!(identity.kind, Some(MediaKind::Movie));
         assert_eq!(identity.imdb_id, Some(46889));
+        assert_eq!(identity.ids(), ["movie:imdb:46889"]);
     }
 
     #[test]

@@ -422,7 +422,7 @@ fn browse(ui: &mut egui::Ui, v: &mut View) {
     match step {
         Back::Done => {}
         Back::Parent(a) => v.actions.push(*a),
-        Back::Leave => return,
+        Back::Leave => return v.state.keep_source(sv),
     }
     // Something on the page may have opened another source meanwhile.
     if v.state.source.is_none() {

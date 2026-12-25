@@ -19,15 +19,16 @@
 @group(0) @binding(13) var chroma3: texture_2d<f32>;
 
 // Where `uv` falls in a plane read in bands `b` (Params.tp10): the
-// coordinates in its band, and the band.
-fn in_band(uv: vec2<f32>, b: vec4<f32>) -> vec3<f32> {
+// coordinates in its band, the band, and the plane's height in its own.
+fn in_band(uv: vec2<f32>, b: vec4<f32>) -> vec4<f32> {
     let y = uv.y * b.z;
     let k = clamp(round((y - 0.5 * b.y) / b.x), 0.0, b.w - 1.0);
     let row0 = k * b.x;
-    return vec3<f32>(uv.x, (y - row0) / min(b.y, b.z - row0), k);
+    let rows = min(b.y, b.z - row0);
+    return vec4<f32>(uv.x, (y - row0) / rows, k, b.z / rows);
 }
 
-fn luma_tp10(uv: vec2<f32>) -> f32 {
+fn luma_read(uv: vec2<f32>) -> f32 {
     let p = in_band(uv, params.tp10);
     switch u32(p.z) {
         case 0u: { return textureSampleLevel(luma0, samp, p.xy, 0.0).r; }
@@ -41,7 +42,7 @@ fn luma_tp10(uv: vec2<f32>) -> f32 {
     }
 }
 
-fn chroma_tp10(uv: vec2<f32>) -> vec2<f32> {
+fn chroma_read(uv: vec2<f32>) -> vec2<f32> {
     let p = in_band(uv, params.tp10_uv);
     switch u32(p.z) {
         case 0u: { return textureSampleLevel(chroma0, samp, p.xy, 0.0).rg; }
@@ -51,11 +52,32 @@ fn chroma_tp10(uv: vec2<f32>) -> vec2<f32> {
     }
 }
 
-fn sample_yuv(uv: vec2<f32>) -> vec3<f32> {
-    let yuv = vec3<f32>(luma_tp10(uv), chroma_tp10(uv)) * params.yuv_offset.w - params.yuv_offset.xyz;
-    return vec3<f32>(dot(params.yuv_r.xyz, yuv), dot(params.yuv_g.xyz, yuv), dot(params.yuv_b.xyz, yuv));
+// The average of four reads round `uv`, `dx` and `dy` either side of it, all
+// from its band: bands overlap by far more than a pixel spans.
+fn luma_four(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> f32 {
+    let p = in_band(uv, params.tp10);
+    let x = vec2<f32>(dx.x, dx.y * p.w);
+    let y = vec2<f32>(dy.x, dy.y * p.w);
+    switch u32(p.z) {
+        case 0u: { return four(luma0, p.xy, x, y).r; }
+        case 1u: { return four(luma1, p.xy, x, y).r; }
+        case 2u: { return four(luma2, p.xy, x, y).r; }
+        case 3u: { return four(luma3, p.xy, x, y).r; }
+        case 4u: { return four(luma4, p.xy, x, y).r; }
+        case 5u: { return four(luma5, p.xy, x, y).r; }
+        case 6u: { return four(luma6, p.xy, x, y).r; }
+        default: { return four(luma7, p.xy, x, y).r; }
+    }
 }
 
-fn luma_at(uv: vec2<f32>) -> f32 {
-    return luma_tp10(uv) * params.yuv_offset.w;
+fn chroma_four(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec2<f32> {
+    let p = in_band(uv, params.tp10_uv);
+    let x = vec2<f32>(dx.x, dx.y * p.w);
+    let y = vec2<f32>(dy.x, dy.y * p.w);
+    switch u32(p.z) {
+        case 0u: { return four(chroma0, p.xy, x, y); }
+        case 1u: { return four(chroma1, p.xy, x, y); }
+        case 2u: { return four(chroma2, p.xy, x, y); }
+        default: { return four(chroma3, p.xy, x, y); }
+    }
 }

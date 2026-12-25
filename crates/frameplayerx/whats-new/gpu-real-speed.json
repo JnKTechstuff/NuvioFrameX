@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "The performance overlay now shows the speed the GPU really runs at, not the speed asked of it, which can be far higher.",
+  "de": "Die Leistungsanzeige zeigt jetzt die Geschwindigkeit, mit der die GPU tatsächlich läuft, und nicht die angeforderte, die weit höher sein kann.",
+  "es": "El indicador de rendimiento ahora muestra la velocidad a la que funciona de verdad la GPU, no la que se le pide, que puede ser mucho mayor.",
+  "fr": "L’affichage des performances indique désormais la vitesse à laquelle le GPU tourne vraiment, et non celle qui lui est demandée, parfois bien plus élevée.",
+  "pl": "Nakładka wydajności pokazuje teraz prędkość, z jaką GPU naprawdę pracuje, a nie tę, której od niego zażądano, a która może być znacznie wyższa.",
+  "ja": "パフォーマンス表示に、GPUに要求された速度ではなく、実際に動作している速度が表示されるようになりました。要求された速度はずっと高いことがあります。",
+  "zh-CN": "性能叠加层现在显示 GPU 实际运行的速度，而不是要求它达到的速度，后者可能高得多。",
+  "zh-TW": "效能內嵌介面現在會顯示 GPU 實際運作的速度，而不是要求它達到的速度，後者可能高出許多。"
+}

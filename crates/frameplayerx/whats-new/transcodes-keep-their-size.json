@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "Large sizes transcoded by Jellyfin, Emby and Plex now really come at that size. 2160p could come as 1440p or 1080p, and VR videos from Emby even smaller.",
+  "de": "Große Bildgrößen, die Jellyfin, Emby und Plex transkodieren, kommen jetzt wirklich in dieser Größe an. 2160p konnte als 1440p oder 1080p ankommen, VR-Videos von Emby sogar noch kleiner.",
+  "es": "Los tamaños grandes que transcodifican Jellyfin, Emby y Plex ahora llegan de verdad con ese tamaño. 2160p podía llegar como 1440p o 1080p, y los vídeos VR de Emby aún más pequeños.",
+  "fr": "Les grandes tailles transcodées par Jellyfin, Emby et Plex arrivent maintenant vraiment à cette taille. Le 2160p pouvait arriver en 1440p ou 1080p, et les vidéos VR d’Emby encore plus petites.",
+  "pl": "Duże rozmiary transkodowane przez Jellyfin, Emby i Plex teraz naprawdę przychodzą w tym rozmiarze. 2160p mogło przyjść jako 1440p lub 1080p, a filmy VR z Emby jako jeszcze mniejsze.",
+  "ja": "Jellyfin、Emby、Plexがトランスコードした大きな映像が、選んだ大きさのまま届くようになりました。これまで2160pが1440pや1080pで、EmbyのVR映像はさらに小さく届くことがありました。",
+  "zh-CN": "Jellyfin、Emby 和 Plex 转码的大尺寸画面现在会以所选尺寸播放。以前 2160p 可能变成 1440p 或 1080p，Emby 上的 VR 视频甚至更小。",
+  "zh-TW": "Jellyfin、Emby 和 Plex 轉碼的大尺寸畫面現在會以所選尺寸播放。以前 2160p 可能變成 1440p 或 1080p，Emby 上的 VR 影片甚至更小。"
+}

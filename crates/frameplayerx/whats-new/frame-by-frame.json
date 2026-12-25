@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "Step through a video one frame at a time: hold the right grip and push the thumbstick left or right, press Ctrl with an arrow key, or use Frame by frame on the Chapters tab in Adjust.",
+  "de": "Gehen Sie ein Video Bild für Bild durch: Halten Sie den rechten Griff und drücken Sie den Stick nach links oder rechts, drücken Sie Strg mit einer Pfeiltaste oder nutzen Sie „Bild für Bild“ im Tab „Kapitel“ unter „Anpassen“.",
+  "es": "Recorre un vídeo fotograma a fotograma: mantén el agarre derecho y mueve el joystick a la izquierda o a la derecha, pulsa Ctrl con una flecha o usa Fotograma a fotograma en la pestaña Capítulos de Ajustar.",
+  "fr": "Parcourez une vidéo image par image : tenez la poignée droite et poussez le joystick à gauche ou à droite, appuyez sur Ctrl avec une flèche, ou utilisez Image par image dans l’onglet Chapitres d’Ajuster.",
+  "pl": "Przeglądaj film klatka po klatce: przytrzymaj prawy uchwyt i wychyl drążek w lewo lub w prawo, naciśnij Ctrl ze strzałką albo użyj opcji Klatka po klatce na karcie Rozdziały w Dostosuj.",
+  "ja": "映像を1コマずつ見られるようになりました。右のグリップを握ったままスティックを左右に倒すか、Ctrl キーと矢印キーを押すか、「調整」の「チャプター」タブにある「コマ送り」を使ってください。",
+  "zh-CN": "现在可以逐帧查看视频：按住右控制器的握把并向左或向右推摇杆，按 Ctrl 加方向键，或使用“调整”中“章节”标签页的“逐帧播放”。",
+  "zh-TW": "現在可以逐格檢視影片：按住右控制器的握持鍵並向左或向右推搖桿、按 Ctrl 加方向鍵，或使用「調整」中「章節」分頁的「逐格播放」。"
+}

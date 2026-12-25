@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// An original source track whose identity survives server transcoding.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PlaybackTrack {
     pub id: String,
     /// Index in the original container; absent for external tracks.
@@ -17,7 +17,15 @@ pub struct PlaybackTrack {
     pub subtitle: bool,
     pub language: Option<String>,
     pub title: String,
+    /// As the server writes it (`ger`, `de`).
+    pub language: Option<String>,
     pub codec: String,
+    /// Of audio.
+    pub channels: u32,
+    /// Subtitles for only the parts in another language.
+    pub forced: bool,
+    /// Subtitles that describe sounds too (SDH).
+    pub hearing_impaired: bool,
     pub selected: bool,
 }
 
@@ -37,7 +45,10 @@ pub struct WatchSession {
     /// Selected source media and stream identities, independent of output
     /// stream indexes after a server transcode.
     pub media_id: Option<String>,
+    /// None leaves the track to the server. Plex saves the ones given.
     pub audio_stream: Option<String>,
+    /// Drawn into the picture by Plex, whose "0" is none; a stream of its
+    /// own from Jellyfin and Emby.
     pub subtitle_stream: Option<String>,
 }
 

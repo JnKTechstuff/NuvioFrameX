@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "Streamed films with many subtitle languages, such as 3D films from streaming services, no longer stall when people talk. This happened with some MP4 files from a media server or network share.",
+  "de": "Gestreamte Filme mit vielen Untertitelsprachen, etwa 3D-Filme von Streamingdiensten, stocken nicht mehr, wenn gesprochen wird. Das kam bei manchen MP4-Dateien von einem Medienserver oder einer Netzwerkfreigabe vor.",
+  "es": "Las películas en streaming con muchos idiomas de subtítulos, como las películas 3D de servicios de streaming, ya no se detienen cuando alguien habla. Pasaba con algunos archivos MP4 de un servidor multimedia o una carpeta de red.",
+  "fr": "Les films en streaming avec de nombreuses langues de sous-titres, comme les films 3D des services de streaming, ne se bloquent plus pendant les dialogues. Cela arrivait avec certains fichiers MP4 d’un serveur multimédia ou d’un partage réseau.",
+  "pl": "Strumieniowane filmy z wieloma językami napisów, na przykład filmy 3D z serwisów streamingowych, nie zacinają się już podczas dialogów. Zdarzało się to przy niektórych plikach MP4 z serwera multimediów lub udziału sieciowego.",
+  "ja": "ストリーミングサービスの 3D 映画など、字幕の言語が多い映画をストリーミングしたとき、会話の場面で止まらなくなりました。メディアサーバーやネットワーク共有にある一部の MP4 ファイルで起きていました。",
+  "zh-CN": "串流播放带有多种字幕语言的电影（如流媒体服务的 3D 电影）时，对话场景不再卡顿。此问题曾出现在媒体服务器或网络共享中的部分 MP4 文件上。",
+  "zh-TW": "串流播放有多種字幕語言的電影（例如串流服務的 3D 電影）時，對話場景不會再卡頓。這個問題曾出現在媒體伺服器或網路共用中的部分 MP4 檔案。"
+}

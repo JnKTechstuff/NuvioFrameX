@@ -13,8 +13,8 @@ use std::collections::VecDeque;
 use std::io::{self, Read};
 use std::sync::{Arc, Mutex};
 
-/// What a server can transcode a video to when asked: a picture height,
-/// and for a feed the address it encodes from.
+/// What a server can transcode a video to when asked: a picture height at
+/// a data rate, and for a feed the address it encodes from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TranscodeTarget {
     /// What [`crate::Source::open_transcode`] takes back.
@@ -23,12 +23,181 @@ pub struct TranscodeTarget {
     pub label: String,
     /// Picture height in pixels, when known.
     pub height: Option<u32>,
+    /// The picture's bits a second, when known.
+    pub bitrate: Option<u64>,
+    /// Of the targets this tall, the one that Automatic asks for.
+    pub automatic: bool,
     /// The server starts encoding at a time asked, so it seeks.
     pub seekable: bool,
 }
 
 /// Picture heights offered below a video's own.
-const HEIGHTS: [u32; 5] = [2880, 2160, 1440, 1080, 720];
+const HEIGHTS: [u32; 6] = [2880, 2160, 1440, 1080, 720, 480];
+
+/// The sizes and data rates a media server transcodes to. Rates are in
+/// kbit/s.
+pub(crate) struct Server {
+    /// The list in the server's own app: heights, each with its rates,
+    /// highest first. Sizes under 480p are left out, as are rates at which
+    /// the server makes the picture smaller than its row says.
+    list: &'static [(u32, &'static [u64])],
+    /// The least rate at which the server keeps a picture wider than so many
+    /// pixels, widest first (measured: Jellyfin 12.4, Emby 4.11, Plex 1.43).
+    keeps: &'static [(u32, u64)],
+    /// It keeps the picture's size too at a rate no lower than the file's.
+    keeps_at_file_rate: bool,
+    /// The most it sends.
+    most: Option<u64>,
+}
+
+/// The list Jellyfin's app had up to 10.9; its newer one has rates only.
+pub(crate) const JELLYFIN: Server = Server {
+    list: &[
+        (2160, &[120_000, 80_000]),
+        (1080, &[60_000, 40_000, 20_000, 15_000, 10_000]),
+        (720, &[8_000, 6_000, 4_000]),
+        (480, &[3_000, 1_500]),
+    ],
+    keeps: &[
+        (3840, 50_100),
+        (2560, 28_100),
+        (1920, 13_600),
+        (1280, 6_100),
+        (960, 3_100),
+    ],
+    keeps_at_file_rate: true,
+    most: None,
+};
+
+pub(crate) const EMBY: Server = Server {
+    list: &[
+        (
+            2160,
+            &[
+                200_000, 160_000, 140_000, 120_000, 100_000, 80_000, 60_000, 40_000,
+            ],
+        ),
+        (
+            1080,
+            &[
+                60_000, 50_000, 40_000, 30_000, 25_000, 20_000, 15_000, 12_000, 10_000, 8_000,
+                6_000, 5_000, 4_000,
+            ],
+        ),
+        (720, &[4_000, 3_000]),
+        (480, &[1_000]),
+    ],
+    keeps: &[(1920, 35_500), (1280, 4_000), (854, 3_000)],
+    keeps_at_file_rate: false,
+    most: None,
+};
+
+pub(crate) const PLEX: Server = Server {
+    list: &[
+        (1080, &[20_000, 12_000, 10_000, 8_000]),
+        (720, &[4_000, 3_000]),
+        (480, &[1_500]),
+    ],
+    keeps: &[(1920, 20_000), (1280, 6_000), (854, 3_000)],
+    keeps_at_file_rate: false,
+    most: Some(20_000),
+};
+
+/// One size and data rate a media server is offered to transcode to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Choice {
+    pub width: u32,
+    pub height: u32,
+    /// Bits a second.
+    pub bitrate: u64,
+    /// See [`TranscodeTarget::automatic`].
+    pub automatic: bool,
+}
+
+impl Choice {
+    /// How wide a server's own app has the picture at this height, where the
+    /// video is as wide as that.
+    pub(crate) fn usual_width(&self) -> u32 {
+        self.width.min(self.height * 16 / 9)
+    }
+}
+
+impl Server {
+    /// What a `width` x `height` video can be transcoded to, tallest first:
+    /// at each height the rates in the server's own list, but none the file
+    /// (`file`, bits a second) or the tallest picture doesn't reach; where
+    /// that leaves none, the one that suits the picture.
+    pub(crate) fn choices(
+        &self,
+        width: u32,
+        height: u32,
+        fps: f64,
+        file: Option<u64>,
+    ) -> Vec<Choice> {
+        let file = file.filter(|b| *b > 0);
+        let mut highest = None;
+        let mut all = Vec::new();
+        for h in heights_below(height) {
+            let w = (f64::from(width) * f64::from(h) / f64::from(height.max(1)) / 2.0).round();
+            let mut choice = Choice {
+                width: (w as u32 * 2).max(2),
+                height: h,
+                bitrate: 0,
+                automatic: false,
+            };
+            let clean = bitrate(choice.width, h, fps, file.map(|b| (b, height)))
+                .max(self.keeps(choice.usual_width(), file))
+                .min(self.most.map_or(u64::MAX, |kbit| kbit * 1000));
+            let mut rates: Vec<u64> = self
+                .rates(h)
+                .iter()
+                .map(|kbit| kbit * 1000)
+                .filter(|r| file.is_none_or(|f| *r < f) && highest.is_none_or(|t| *r <= t))
+                .collect();
+            if rates.is_empty() {
+                rates.push(clean);
+            }
+            highest = highest.or(rates.first().copied());
+            let automatic = rates.iter().rposition(|r| *r >= clean).unwrap_or(0);
+            all.extend(rates.into_iter().enumerate().map(|(i, bitrate)| {
+                choice.bitrate = bitrate;
+                choice.automatic = i == automatic;
+                choice
+            }));
+        }
+        all
+    }
+
+    /// The rates in the server's own list for a picture `height` tall, or for
+    /// the next usual height up from it.
+    fn rates(&self, height: u32) -> &'static [u64] {
+        let usual = HEIGHTS.into_iter().rev().find(|h| *h >= height);
+        self.list
+            .iter()
+            .find(|(h, _)| Some(*h) == usual)
+            .map_or(&[], |(_, rates)| rates)
+    }
+
+    /// The least bits a second at which a picture `width` wide keeps its size.
+    fn keeps(&self, width: u32, file: Option<u64>) -> u64 {
+        let least = self
+            .keeps
+            .iter()
+            .find(|(over, _)| width > *over)
+            .map_or(0, |(_, kbit)| kbit * 1000);
+        match file {
+            Some(b) if self.keeps_at_file_rate => least.min(b),
+            _ => least,
+        }
+    }
+}
+
+/// The codec a track of so many channels is asked for in. No server encodes
+/// more than 5.1 to AAC (measured: Jellyfin 12.4, Emby 4.11, Plex 1.43); the
+/// first and the last encode 7.1 to Opus.
+pub(crate) fn audio_codec(channels: u32) -> &'static str {
+    if channels >= 8 { "opus" } else { "aac" }
+}
 
 /// The heights a picture `height` pixels tall can be transcoded to: its
 /// own, then [`HEIGHTS`] below it.
@@ -54,24 +223,19 @@ pub(crate) fn bitrate(width: u32, height: u32, fps: f64, file: Option<(u64, u32)
 }
 
 /// The targets not above a source's maximum height (those of unknown
-/// height too); when every one is taller, the smallest.
-pub(crate) fn within(
-    max_height: Option<u32>,
-    mut all: Vec<TranscodeTarget>,
-) -> Vec<TranscodeTarget> {
+/// height too); when every one is taller, those of the smallest.
+pub(crate) fn within(max_height: Option<u32>, all: Vec<TranscodeTarget>) -> Vec<TranscodeTarget> {
     let Some(max) = max_height else {
         return all;
     };
-    let smallest = all.iter().rposition(|t| t.height.is_some());
-    let fitting: Vec<TranscodeTarget> = all
-        .iter()
+    let max = if all.iter().any(|t| t.height.is_none_or(|h| h <= max)) {
+        max
+    } else {
+        all.iter().filter_map(|t| t.height).min().unwrap_or(max)
+    };
+    all.into_iter()
         .filter(|t| t.height.is_none_or(|h| h <= max))
-        .cloned()
-        .collect();
-    match smallest {
-        Some(i) if fitting.is_empty() => vec![all.swap_remove(i)],
-        _ => fitting,
-    }
+        .collect()
 }
 
 /// "1440p".
@@ -249,9 +413,94 @@ mod tests {
 
     #[test]
     fn heights_go_down_from_the_videos_own() {
-        assert_eq!(heights_below(3840), [3840, 2880, 2160, 1440, 1080, 720]);
-        assert_eq!(heights_below(1080), [1080, 720]);
+        assert_eq!(
+            heights_below(3840),
+            [3840, 2880, 2160, 1440, 1080, 720, 480]
+        );
+        assert_eq!(heights_below(1080), [1080, 720, 480]);
         assert_eq!(heights_below(480), [480]);
+    }
+
+    /// `server`'s choices as "1080p 20", Automatic's of each height marked.
+    fn listed(server: &Server, size: (u32, u32), fps: f64, file_mbit: u64) -> Vec<String> {
+        server
+            .choices(size.0, size.1, fps, Some(file_mbit * 1_000_000))
+            .iter()
+            .map(|c| {
+                let mark = if c.automatic { "*" } else { "" };
+                format!("{}p {}{mark}", c.height, c.bitrate as f64 / 1e6)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_film_has_the_list_of_the_servers_own_app() {
+        assert_eq!(
+            listed(&JELLYFIN, (3840, 2160), 24.0, 100),
+            [
+                "2160p 80*",
+                "1440p 13.6*",
+                "1080p 60",
+                "1080p 40",
+                "1080p 20",
+                "1080p 15",
+                "1080p 10*",
+                "720p 8",
+                "720p 6",
+                "720p 4*",
+                "480p 3*",
+                "480p 1.5",
+            ]
+        );
+        assert_eq!(
+            listed(&PLEX, (3840, 2160), 24.0, 60),
+            [
+                "2160p 20*",
+                "1440p 20*",
+                "1080p 20",
+                "1080p 12",
+                "1080p 10",
+                "1080p 8*",
+                "720p 4",
+                "720p 3*",
+                "480p 1.5*",
+            ]
+        );
+        // Rates the file itself doesn't have are of no use.
+        assert_eq!(
+            listed(&EMBY, (1920, 800), 24.0, 9),
+            [
+                "800p 8", "800p 6", "800p 5*", "800p 4", "720p 4*", "720p 3", "480p 1*",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_large_vr_picture_gets_what_the_server_needs_to_keep_its_size() {
+        let tall = |server: &Server, size, mbit| {
+            let mut all = listed(server, size, 30.0, mbit);
+            all.retain(|c| !["1080p", "720p", "480p"].contains(&c.split(' ').next().unwrap()));
+            all
+        };
+        let vr = (5760, 2880);
+        assert_eq!(
+            tall(&JELLYFIN, vr, 90),
+            ["2880p 59.71968*", "2160p 33.59232*", "1440p 14.92992*"]
+        );
+        assert_eq!(
+            tall(&EMBY, vr, 90),
+            ["2880p 59.71968*", "2160p 40*", "1440p 35.5*"]
+        );
+        // The file's own rate is enough for Jellyfin, but not for Emby.
+        assert_eq!(
+            tall(&JELLYFIN, vr, 20),
+            ["2880p 20*", "2160p 20*", "1440p 13.6*"]
+        );
+        assert_eq!(
+            tall(&EMBY, vr, 20),
+            ["2880p 35.5*", "2160p 35.5*", "1440p 35.5*"]
+        );
+        assert_eq!(tall(&PLEX, vr, 90), ["2880p 20*", "2160p 20*", "1440p 20*"]);
     }
 
     #[test]
@@ -260,6 +509,8 @@ mod tests {
             id: format!("{h:?}"),
             label: height_label(h),
             height: h,
+            bitrate: None,
+            automatic: true,
             seekable: true,
         };
         let all = vec![t(Some(2160)), t(Some(1080)), t(None), t(Some(720))];
@@ -272,7 +523,8 @@ mod tests {
             ids(within(Some(1440), all.clone())),
             ["1080p", "Transcode", "720p"]
         );
-        assert_eq!(ids(within(Some(480), all[..2].to_vec())), ["1080p"]);
+        let twice = vec![t(Some(2160)), t(Some(1080)), t(Some(1080))];
+        assert_eq!(ids(within(Some(480), twice)), ["1080p", "1080p"]);
     }
 
     #[test]

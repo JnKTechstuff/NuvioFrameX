@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "With the watch history off, Home can open with a Jellyfin, Emby or Plex server's Continue watching and libraries. Choose it under Settings › General, Server on Home.",
+  "de": "Ist der Verlauf ausgeschaltet, kann Start mit Weiterschauen und den Bibliotheken eines Jellyfin-, Emby- oder Plex-Servers beginnen. Wählen Sie ihn unter Einstellungen › Allgemein, „Server auf Start“.",
+  "es": "Con el historial desactivado, Inicio puede empezar con Seguir viendo y las bibliotecas de un servidor Jellyfin, Emby o Plex. Elígelo en Ajustes › General, Servidor en Inicio.",
+  "fr": "Quand l’historique est désactivé, l’Accueil peut commencer par Reprendre et les bibliothèques d’un serveur Jellyfin, Emby ou Plex. Choisissez-le dans Paramètres › Général, Serveur sur l’Accueil.",
+  "pl": "Gdy historia oglądania jest wyłączona, ekran Start może zaczynać się od sekcji Oglądaj dalej i bibliotek serwera Jellyfin, Emby lub Plex. Wybierz go w Ustawienia › Ogólne, Serwer na ekranie Start.",
+  "ja": "視聴履歴がオフのとき、ホームの先頭にJellyfin、Emby、Plexサーバーの「視聴を続ける」とライブラリを表示できます。設定 › 一般の「ホームに表示するサーバー」で選べます。",
+  "zh-CN": "关闭观看记录后，主页顶部可以显示 Jellyfin、Emby 或 Plex 服务器的“继续观看”和媒体库。请在“设置 › 常规”的“主页上的服务器”中选择。",
+  "zh-TW": "關閉觀看記錄後，首頁頂端可以顯示 Jellyfin、Emby 或 Plex 伺服器的「繼續觀看」與媒體庫。請在「設定 › 一般」的「首頁上的伺服器」中選擇。"
+}

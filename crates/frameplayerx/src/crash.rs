@@ -76,7 +76,8 @@ impl Private {
             leaves(&serde_json::to_value(s).unwrap_or_default(), &mut p.servers);
         }
         leaves(
-            &serde_json::to_value(&settings.haptic_devices).unwrap_or_default(),
+            &serde_json::to_value((&settings.haptic_devices, &settings.audio_output))
+                .unwrap_or_default(),
             &mut p.local,
         );
         p.local.extend(std::env::var("HOME"));
@@ -648,6 +649,22 @@ mod tests {
         }
         let body: serde_json::Value = serde_json::from_slice(&r.body()).unwrap();
         assert_eq!(body["kind"], "diagnostics");
+    }
+
+    #[test]
+    fn the_sound_output_picked_is_hidden() {
+        let settings = crate::settings::Settings {
+            audio_output: Some(crate::audio_outputs::AudioOutput {
+                name: "bluez_output.00:11:22:33:44:55".into(),
+                description: "Alice's Headphones".into(),
+            }),
+            ..Default::default()
+        };
+        let library = fp_library::Library::open_in_memory().unwrap();
+        let private = Private::gather(&library, &[], &settings);
+        let text =
+            Scrubber::new(&private).text("bluez_output.00:11:22:33:44:55 is Alice's Headphones");
+        assert!(!text.contains("00:11") && !text.contains("Alice"), "{text}");
     }
 
     #[test]

@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "The Quality list for Jellyfin, Emby and Plex lets you pick the size and the data rate together, such as 1080p at 20 Mbit/s, as in their own apps.",
+  "de": "In der Qualitätsliste für Jellyfin, Emby und Plex wählen Sie Größe und Datenrate zusammen, etwa 1080p mit 20 Mbit/s, wie in deren eigenen Apps.",
+  "es": "La lista Calidad de Jellyfin, Emby y Plex permite elegir a la vez el tamaño y la velocidad de datos, como 1080p a 20 Mbit/s, igual que en sus propias aplicaciones.",
+  "fr": "La liste Qualité de Jellyfin, d’Emby et de Plex permet de choisir ensemble la taille et le débit, par exemple 1080p à 20 Mbit/s, comme dans leurs propres applications.",
+  "pl": "Lista Jakość dla Jellyfin, Emby i Plex pozwala wybrać jednocześnie rozmiar i szybkość transmisji, na przykład 1080p przy 20 Mbit/s, tak jak w ich własnych aplikacjach.",
+  "ja": "Jellyfin、Emby、Plexの「画質」の一覧で、1080pを20 Mbit/sのように、大きさとデータ量をまとめて選べるようになりました。各サーバーのアプリと同じ選び方です。",
+  "zh-CN": "Jellyfin、Emby 和 Plex 的“画质”列表现在可以同时选择尺寸和码率，例如 20 Mbit/s 的 1080p，与它们自己的应用一样。",
+  "zh-TW": "Jellyfin、Emby 和 Plex 的「畫質」清單現在可以同時選擇尺寸與位元率，例如 20 Mbit/s 的 1080p，與它們自己的應用程式一樣。"
+}

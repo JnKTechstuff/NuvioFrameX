@@ -73,6 +73,8 @@ pub struct FrameInput {
     /// True while the OpenXR session does not have focus (e.g. SteamVR
     /// dashboard open); physical keyboard and mouse events are ignored.
     pub unfocused: bool,
+    /// The headset was taken off and is still off.
+    pub headset_off: bool,
     /// The floor's height in the play space, metres, where the runtime
     /// knows it.
     pub floor: Option<f32>,
@@ -121,12 +123,21 @@ const ADJUST: usize = 2;
 const KEYBOARD: usize = 3;
 /// The audio and subtitles picker, above the control bar.
 const TRACKS: usize = 4;
-/// Show controls, above the picture while the control bar is hidden: with
+/// Show controls, below the picture while the control bar is hidden: with
 /// hands-free navigation there is no trigger to bring the bar back.
 const WAKE: usize = 5;
+/// How far down it is: about where the bar starts, and clear of what you
+/// watch, as a default screen's bottom edge is about 23° down and a cinema's
+/// screen may stand well above you.
+const WAKE_DOWN_DEG: f32 = 36.0;
+/// Metres away.
+const WAKE_DISTANCE: f32 = 1.05;
 /// Show controls shows only while the head points this close to it, so it is
 /// out of sight while you watch.
-const WAKE_REVEAL_DEG: f32 = 12.0;
+const WAKE_REVEAL_DEG: f32 = 10.0;
+/// Its panel, mostly clear, reaches as far as that at the smallest interface
+/// size too: wherever the key shows, so does the dot to bring onto it.
+const WAKE_PX: [u32; 2] = [560, 560];
 /// A toast over the video, above where the control bar sits. Nothing to point
 /// at, so the rays pass through it and don't show for it.
 const TOAST: usize = 6;
@@ -180,6 +191,11 @@ const OPEN_TIMEOUT: Duration = Duration::from_secs(45);
 /// How long a video opens with the controls hidden before a toast says so;
 /// a quicker one shows nothing.
 const SLOW_OPEN: Duration = Duration::from_millis(500);
+
+/// How long Free decoder automatically waits to do so again. Steam's browser
+/// stops using the GPU once its GPU process has ended three times, and
+/// forgets one every five minutes (Chromium's `gpu_process_host.cc`).
+const FREE_DECODER_REST: Duration = Duration::from_secs(6 * 60);
 
 /// How often settings that couldn't be saved are tried again.
 const SETTINGS_RETRY: Duration = Duration::from_secs(10);
@@ -284,6 +300,9 @@ pub struct App {
     /// One that couldn't start: its keyboard is the English one from then on.
     #[allow(dead_code)]
     ime_failed: Option<crate::ime::Method>,
+    clipboard: crate::clipboard::Clipboard,
+    /// The panel and the text field the last paste goes into.
+    pasting: Option<(usize, egui::Id)>,
     mouse: crate::mouse::MousePointer,
     km_controls: crate::mouse::KmControls,
     /// What the panels last heard of Settings › Controls › Hands-free
@@ -295,18 +314,27 @@ pub struct App {
     /// `open_seq` of an open to try the hardware decoder again, which says
     /// so once it plays in hardware.
     hardware_retry_open: Option<u64>,
+    /// `open_seq` of a reopen after Free decoder: says how it went once
+    /// opened, and doesn't offer Free decoder again if it still fell back.
+    freed_decoder_open: Option<u64>,
+    /// When Steam's browser helpers were last ended.
+    decoder_freed_at: Option<Instant>,
     subtitle_search: subtitle_search::Service,
     /// When the video being opened was asked for.
     open_started: Instant,
     /// The video being opened replaces one watched with the controls
     /// hidden, so they stay hidden.
     open_hidden: bool,
+    /// The headset was off last frame ([`FrameInput::headset_off`]).
+    headset_off: bool,
     jobs: Jobs<Job>,
     folder_play_all: Option<FolderPlayAll>,
     anchor: Option<Mat4>,
     cinema: frame::Cinema,
     reanchor: bool,
     ui_visible: bool,
+    /// The held thumbstick is moving along the seek bar.
+    stick_scrub: Option<StickScrub>,
     show_browser: bool,
     last_activity: Instant,
     /// Each hand's ray direction when it last counted as moving.
@@ -355,6 +383,9 @@ pub struct App {
     /// and what it says, waiting for the library panel to show.
     start_check: Option<u64>,
     update_notice: Option<String>,
+    /// Another copy was started and quit again, as this one is open: to be
+    /// said once it can be read, not behind SteamVR's dashboard.
+    already_open: bool,
     /// Removable drives seen at the last check, and when that was.
     mounts: Vec<std::path::PathBuf>,
     mounts_checked: Instant,
@@ -364,10 +395,20 @@ pub struct App {
     /// are being fetched.
     feed_queue: std::collections::VecDeque<(String, String)>,
     feed_busy: usize,
+    feed_ratings: Arc<sources::FeedRatings>,
     /// The downloads' generation last shown.
     downloads_seen: u64,
     quit: bool,
     restart: bool,
+}
+
+/// A held thumbstick moving along the seek bar.
+struct StickScrub {
+    /// The video's `open_seq`.
+    open: u64,
+    /// Whether the controls, and the library over them, showed before.
+    controls: bool,
+    browser: bool,
 }
 
 /// A panel held by a grip: which panel and hand, and where the hand pointed
@@ -468,9 +509,19 @@ fn floating_panel(px: [u32; 2], width_m: f32, ppp: f32) -> Panel {
 
 impl App {
     pub fn new(settings: Settings, library: Library) -> App {
+        App::build(settings, library, false)
+    }
+
+    /// Only the page asking to update FramePlayerX, for a library this
+    /// version can't use ([`fp_library::Error::TooNew`]).
+    pub fn outdated(settings: Settings) -> fp_library::Result<App> {
+        Ok(App::build(settings, Library::open_in_memory()?, true))
+    }
+
+    fn build(settings: Settings, library: Library, outdated: bool) -> App {
         crate::i18n::set_language(&settings.interface_language());
         crate::clock::set_24_hour(settings.clock_24_hour);
-        let services = Services::new(&settings, library);
+        let services = Services::new(&settings, library, outdated);
         let thumbs = ui::thumbs::Thumbs::new(services.opener.clone(), services.images.clone(), 3);
         let skip_thumbs =
             ui::thumbs::Thumbs::new(services.opener.clone(), services.images.clone(), 1);
@@ -482,7 +533,7 @@ impl App {
             // As fine as the bar it sits on, and growing with it.
             growing_panel(PICKER_PX, PICKER_PX[0] as f32 * BAR_M_PER_PX, 1.25),
             // As fine as the bar it stands in for.
-            growing_panel([400, 100], 400.0 * BAR_M_PER_PX, 1.25),
+            growing_panel(WAKE_PX, WAKE_PX[0] as f32 * BAR_M_PER_PX, 1.25),
             growing_panel([1100, 90], 1100.0 * BAR_M_PER_PX, 1.25),
             clock_panel(),
             growing_panel([760, 240], 760.0 * BAR_M_PER_PX, 1.25),
@@ -509,7 +560,10 @@ impl App {
             quick_connect_request: 0,
             settings,
             services,
-            ui: UiState::default(),
+            ui: UiState {
+                outdated,
+                ..UiState::default()
+            },
             thumbs,
             skip_thumbs,
             panels,
@@ -544,6 +598,8 @@ impl App {
             injected_km: Vec::new(),
             ime: None,
             ime_failed: None,
+            clipboard: Default::default(),
+            pasting: None,
             mouse: crate::mouse::MousePointer::default(),
             km_controls: crate::mouse::KmControls::default(),
             hands_free_ui: false,
@@ -551,15 +607,19 @@ impl App {
             open_seq: 0,
             reopen_tracks: false,
             hardware_retry_open: None,
+            freed_decoder_open: None,
+            decoder_freed_at: None,
             subtitle_search,
             open_started: Instant::now(),
             open_hidden: false,
+            headset_off: false,
             jobs: Jobs::new(),
             folder_play_all: None,
             anchor: None,
             cinema: frame::Cinema::default(),
             reanchor: true,
             ui_visible: true,
+            stick_scrub: None,
             show_browser: true,
             last_activity: Instant::now(),
             activity_aim: [None; 2],
@@ -584,6 +644,7 @@ impl App {
             update_check: 0,
             start_check: None,
             update_notice: None,
+            already_open: false,
             mounts: crate::drives::removable_mounts(),
             // In the past, so the first check (and mount) runs at once.
             mounts_checked: Instant::now()
@@ -593,13 +654,19 @@ impl App {
             feed_queue: Default::default(),
             downloads_seen: 0,
             feed_busy: 0,
+            feed_ratings: Arc::default(),
             quit: false,
             restart: false,
         };
         app.offsets = app.settings.panel_offsets;
         app.apply_ui_scale();
+        if outdated {
+            app.check_updates();
+            return app;
+        }
         app.refresh_subtitle_account();
         app.maintain_subtitle_downloads();
+        app.clear_old_updates();
         app.check_last_run();
         app.scan_libraries(|_| true, false, false);
         app.connect_devices();
@@ -763,6 +830,12 @@ impl App {
             self.ui.keyboard.english = false;
             self.ime_failed = None;
         }
+        if self.settings.audio_delay_ms != self.saved.audio_delay_ms
+            && let Some(p) = &mut self.playback
+        {
+            p.audio_delay_ms = self.settings.audio_delay_ms;
+            p.apply_timing();
+        }
         if self.settings.image_cache_mb != self.saved.image_cache_mb {
             self.services.images.set_limit(self.settings.image_cache_mb);
         }
@@ -916,6 +989,11 @@ impl App {
             }
             self.last_status = Some(s);
         }
+    }
+
+    /// Another copy was started, and quit as this one is open.
+    pub fn another_copy_started(&mut self) {
+        self.already_open = true;
     }
 
     pub fn shutdown(mut self) {

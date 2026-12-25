@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "When a video in Steam's menus keeps the headset's video decoder busy and a video stutters, select Free decoder on the control bar to free it and resume smooth playback without restarting the headset.",
+  "de": "Hält ein Video in den Steam-Menüs den Videodecoder des Headsets belegt und ein Video ruckelt, wählen Sie auf der Steuerleiste „Decoder freigeben“, um ihn freizugeben und flüssig weiterzuschauen, ohne das Headset neu zu starten.",
+  "es": "Cuando un vídeo en los menús de Steam deja ocupado el decodificador de vídeo del visor y un vídeo va a tirones, elige «Liberar decodificador» en la barra de controles para liberarlo y seguir viéndolo fluido sin reiniciar el visor.",
+  "fr": "Lorsqu’une vidéo dans les menus de Steam garde le décodeur vidéo du casque occupé et qu’une vidéo saccade, choisissez « Libérer le décodeur » sur la barre de contrôle pour le libérer et reprendre une lecture fluide sans redémarrer le casque.",
+  "pl": "Gdy film w menu Steam zajmuje dekoder wideo gogli i film się zacina, wybierz Zwolnij dekoder na pasku sterowania, aby go zwolnić i dalej oglądać płynnie bez ponownego uruchamiania gogli.",
+  "ja": "Steam のメニュー内の動画がヘッドセットのビデオデコーダーを占有して映像がカクつくとき、コントロールバーの「デコーダーを解放」を選ぶだけでヘッドセットを再起動せずに解放してなめらかな再生に戻せます。",
+  "zh-CN": "当 Steam 菜单中的视频占用头显的视频解码器导致视频卡顿时，在控制栏上选择“释放解码器”即可释放并恢复流畅播放，无需重启头显。",
+  "zh-TW": "當 Steam 選單中的影片佔用頭戴顯示器的視訊解碼器而導致影片卡頓時，在控制列上選取「釋放解碼器」即可釋放並恢復流暢播放，無需重新啟動頭戴顯示器。"
+}

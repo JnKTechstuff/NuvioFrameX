@@ -4,7 +4,8 @@
 use super::{BACKDROP, LANDSCAPE, LISTING_LIMIT, PAGE_LIMIT, POSTER, PlexSource, container};
 use crate::catalog::{
     Catalog, CatalogCapabilities, CatalogFacets, CatalogFilter, CatalogHome, CatalogItem,
-    CatalogKind, CatalogPage, CatalogQuery, CatalogSort, CatalogVersion, CatalogWidth,
+    CatalogKind, CatalogLanguage, CatalogPage, CatalogQuery, CatalogSort, CatalogVersion,
+    CatalogVideoType, CatalogWidth, ExtraKind,
 };
 use crate::error::{Error, Result};
 use crate::json::{array, boolean, num, text, uint};
@@ -18,6 +19,13 @@ use std::collections::HashSet;
 /// The videos in progress and next up, directly: `/hubs/continueWatching`
 /// without `/items` wraps them in a hub.
 const CONTINUE_WATCHING: &str = "/hubs/continueWatching/items";
+
+/// The id of the playlists library: Plex keeps playlists apart from its
+/// libraries, and its apps show them as one.
+const PLAYLISTS: &str = "playlists";
+
+const AUDIO_LANGUAGE: &str = "audioLanguage";
+const SUBTITLE_LANGUAGE: &str = "subtitleLanguage";
 
 impl PlexSource {
     pub(super) fn libraries(&self) -> Result<Vec<CatalogItem>> {
@@ -59,6 +67,44 @@ impl PlexSource {
             .collect())
     }
 
+    /// The videos in progress and next up; none when the server can't say.
+    fn continue_watching(&self) -> Vec<CatalogItem> {
+        self.json(&format!("{CONTINUE_WATCHING}?X-Plex-Container-Size=20"))
+            .map(|v| {
+                array(container(&v), "Metadata")
+                    .iter()
+                    .filter_map(|v| self.catalog_item(v))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// `libraries`, then the playlists where there are any and our own
+    /// Folders library where it is asked for.
+    fn with_playlists_and_folders(&self, mut libraries: Vec<CatalogItem>) -> Vec<CatalogItem> {
+        let playlists = self
+            .json("/playlists?playlistType=video&X-Plex-Container-Start=0&X-Plex-Container-Size=1");
+        match playlists {
+            Ok(v) if !array(container(&v), "Metadata").is_empty() => {
+                // Named by the app, in the interface's language.
+                libraries.push(CatalogItem {
+                    id: PLAYLISTS.into(),
+                    kind: CatalogKind::Library,
+                    collection_type: Some("playlists".into()),
+                    location: self.location("playlists", "all", None),
+                    ..Default::default()
+                });
+            }
+            Ok(_) => {}
+            Err(e) => log::debug!("playlists on {}: {e}", self.name),
+        }
+        if lock(&self.config).folders_library {
+            let location = self.location("folders", "all", None);
+            libraries.push(CatalogItem::folders_library(location));
+        }
+        libraries
+    }
+
     pub(super) fn catalog_item(&self, v: &Value) -> Option<CatalogItem> {
         let id = text(v, "ratingKey")?;
         let kind = match text(v, "type")?.as_str() {
@@ -69,6 +115,7 @@ impl PlexSource {
             "episode" => CatalogKind::Episode,
             "clip" | "video" => CatalogKind::Video,
             "collection" => CatalogKind::BoxSet,
+            "playlist" => CatalogKind::Playlist,
             "folder" => CatalogKind::Folder,
             _ => return None,
         };
@@ -128,7 +175,8 @@ impl PlexSource {
             .or_else(|| text(v, "title").as_deref().and_then(detect_from_name));
         let thumb = text(v, "thumb")
             .or_else(|| text(v, "parentThumb"))
-            .or_else(|| text(v, "grandparentThumb"));
+            .or_else(|| text(v, "grandparentThumb"))
+            .or_else(|| text(v, "composite"));
         let art = text(v, "art").or_else(|| text(v, "grandparentArt"));
         // An episode's thumb is its still, wider than anything's poster.
         let wide = if kind == CatalogKind::Episode {
@@ -190,6 +238,7 @@ impl PlexSource {
             position: num(v, "viewOffset").map_or(0.0, |n| n / 1000.0),
             unplayed,
             added: num(v, "addedAt").map(|n| n as i64),
+            last_played: num(v, "lastViewedAt").map(|n| n as i64),
             landscape,
             poster,
             backdrop,
@@ -199,6 +248,23 @@ impl PlexSource {
             version: selected,
             can_delete: kind.playable() && self.cached_allow_deletion().unwrap_or(false),
             can_download: kind.playable() && self.cached_allow_sync().unwrap_or(false),
+            extra: text(v, "extraType")
+                .map(|_| extra_kind(&text(v, "subtype").unwrap_or_default())),
+            ..Default::default()
+        })
+    }
+
+    /// An actor a search found.
+    fn person(&self, v: &Value) -> Option<CatalogItem> {
+        let id = text(v, "id")?;
+        // Plex sends an icon of its own for someone without a picture.
+        let thumb = text(v, "thumb").filter(|t| !t.starts_with("/:/resources/"));
+        Some(CatalogItem {
+            name: text(v, "tag")?,
+            kind: CatalogKind::Person,
+            location: self.location("person", &id, None),
+            poster: thumb.and_then(|t| self.portrait(&t, POSTER)),
+            id,
             ..Default::default()
         })
     }
@@ -380,9 +446,25 @@ impl PlexSource {
     }
 
     fn query_path(&self, query: &CatalogQuery) -> Result<String> {
+        let page = format!(
+            "X-Plex-Container-Start={}&X-Plex-Container-Size={}",
+            query.start,
+            query.limit.clamp(1, PAGE_LIMIT)
+        );
+        if query.playlist {
+            let id = query.parent.as_deref().unwrap_or_default();
+            return Ok(format!("/playlists/{}/items?{page}", encode_form_value(id)));
+        }
+        if query.parent.as_deref() == Some(PLAYLISTS) {
+            return Ok(format!(
+                "/playlists?playlistType=video&sort=titleSort:asc&{page}"
+            ));
+        }
         if query.filter == CatalogFilter::Favorites
-            || query.person.is_some()
-            || !query.video_types.is_empty()
+            || query
+                .video_types
+                .iter()
+                .any(|t| *t != CatalogVideoType::Hdr)
             || !query.tags.is_empty()
         {
             return Err(Error::Unsupported(
@@ -425,7 +507,10 @@ impl PlexSource {
                 "sort",
                 &format!("{key}:{}", if query.descending { "desc" } else { "asc" }),
             );
-            if let Some(kind) = query.types.first().and_then(|k| type_number(*k)) {
+            if let Some(person) = &query.person {
+                // Films, shows and episodes together, which one type isn't.
+                p.append_pair("actor", person);
+            } else if let Some(kind) = query.types.first().and_then(|k| type_number(*k)) {
                 p.append_pair("type", kind);
             }
             if !query.search.trim().is_empty() {
@@ -479,6 +564,20 @@ impl PlexSource {
                 };
                 p.append_pair("resolution", named);
             }
+            if query.video_types.contains(&CatalogVideoType::Hdr) {
+                p.append_pair("hdr", "1");
+            }
+            if !query.age_ratings.is_empty() {
+                p.append_pair("contentRating", &query.age_ratings.join(","));
+            }
+            for (key, languages) in [
+                (AUDIO_LANGUAGE, &query.audio_languages),
+                (SUBTITLE_LANGUAGE, &query.subtitle_languages),
+            ] {
+                if !languages.is_empty() {
+                    p.append_pair(key, &CatalogLanguage::any_of(languages));
+                }
+            }
             if !query.years.is_empty() {
                 p.append_pair(
                     "year",
@@ -512,6 +611,24 @@ impl PlexSource {
         }
         Ok(names)
     }
+
+    /// Field `field` of what a library lists at `kind`: nothing when it has
+    /// no such list, as older servers don't.
+    fn choices(&self, section: &str, kind: &str, field: &str) -> Vec<String> {
+        match self.json(&format!(
+            "/library/sections/{}/{kind}",
+            encode_form_value(section)
+        )) {
+            Ok(v) => array(container(&v), "Directory")
+                .iter()
+                .filter_map(|d| text(d, field))
+                .collect(),
+            Err(e) => {
+                log::debug!("filters of {}: {e}", self.name);
+                Vec::new()
+            }
+        }
+    }
 }
 
 impl Catalog for PlexSource {
@@ -520,22 +637,12 @@ impl Catalog for PlexSource {
             favorites: false,
             // It calls 5K and 6K videos 4k.
             widths: &[1280, 3840, 7680],
-            people: false,
             tags: false,
         }
     }
 
     fn home(&self) -> Result<CatalogHome> {
-        let mut libraries = self.libraries()?;
-        let resume = self
-            .json(&format!("{CONTINUE_WATCHING}?X-Plex-Container-Size=20"))
-            .map(|v| {
-                array(container(&v), "Metadata")
-                    .iter()
-                    .filter_map(|v| self.catalog_item(v))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let libraries = self.libraries()?;
         let mut latest = Vec::new();
         for library in &libraries {
             let page = self.items(&CatalogQuery {
@@ -551,15 +658,19 @@ impl Catalog for PlexSource {
                 Err(e) => log::debug!("latest in {} on {}: {e}", library.name, self.name),
             }
         }
-        if lock(&self.config).folders_library {
-            let location = self.location("folders", "all", None);
-            libraries.push(CatalogItem::folders_library(location));
-        }
         Ok(CatalogHome {
-            libraries,
-            resume,
+            resume: self.continue_watching(),
+            libraries: self.with_playlists_and_folders(libraries),
             next_up: Vec::new(),
             latest,
+        })
+    }
+
+    fn front(&self, _retry: bool) -> Result<CatalogHome> {
+        Ok(CatalogHome {
+            libraries: self.with_playlists_and_folders(self.libraries()?),
+            resume: self.continue_watching(),
+            ..CatalogHome::default()
         })
     }
 
@@ -570,8 +681,20 @@ impl Catalog for PlexSource {
             limit.clamp(1, PAGE_LIMIT)
         ))?;
         let mut groups: Vec<(&'static str, Vec<CatalogItem>)> = Vec::new();
+        let mut people: Vec<CatalogItem> = Vec::new();
         for hub in array(container(&v), "Hub") {
             let typ = text(hub, "type").unwrap_or_default();
+            if typ == "actor" {
+                // Someone is found once in each library they are in.
+                for person in array(hub, "Directory") {
+                    if let Some(person) = self.person(person)
+                        && people.iter().all(|p| p.id != person.id)
+                    {
+                        people.push(person);
+                    }
+                }
+                continue;
+            }
             let title = match typ.as_str() {
                 "movie" => "Movies",
                 "show" => "Shows",
@@ -591,6 +714,9 @@ impl Catalog for PlexSource {
             } else {
                 groups.push((title, found));
             }
+        }
+        if !people.is_empty() {
+            groups.push(("People", people));
         }
         Ok(groups)
     }
@@ -668,12 +794,32 @@ impl Catalog for PlexSource {
             .filter_map(|s| s.parse().ok())
             .collect();
         years.sort_unstable_by(|a, b| b.cmp(a));
+        // Which others a library has depends on its kind and the server.
+        let filters = self.choices(section, "filters", "filter");
+        let choices = |kind: &str| {
+            if filters.iter().any(|f| f == kind) {
+                self.choices(section, kind, "key")
+            } else {
+                Vec::new()
+            }
+        };
+        let mut age_ratings = choices("contentRating");
+        // Its word for those without one.
+        age_ratings.retain(|r| r != "None");
         Ok(CatalogFacets {
             genres,
             studios,
             years,
             tags: Vec::new(),
-            video_types: Vec::new(),
+            video_types: filters
+                .iter()
+                .any(|f| f == "hdr")
+                .then_some(CatalogVideoType::Hdr)
+                .into_iter()
+                .collect(),
+            age_ratings,
+            audio_languages: CatalogLanguage::of(choices(AUDIO_LANGUAGE)),
+            subtitle_languages: CatalogLanguage::of(choices(SUBTITLE_LANGUAGE)),
         })
     }
 
@@ -691,6 +837,17 @@ impl Catalog for PlexSource {
 
     fn seasons(&self, series: &str) -> Result<Vec<CatalogItem>> {
         self.all_children(series, Some(CatalogKind::Season))
+    }
+    fn extras(&self, id: &str) -> Result<Vec<CatalogItem>> {
+        let v = self.json(&format!(
+            "/library/metadata/{}/extras",
+            encode_form_value(id)
+        ))?;
+        Ok(array(container(&v), "Metadata")
+            .iter()
+            .filter_map(|raw| self.catalog_item(raw))
+            .filter(|i| i.kind.playable() && i.extra.is_some())
+            .collect())
     }
     fn episodes(&self, series: &str, season: Option<&str>) -> Result<Vec<CatalogItem>> {
         match season {
@@ -774,6 +931,20 @@ fn tags(v: &Value, key: &str) -> Vec<String> {
         .filter_map(|t| text(t, "tag"))
         .collect()
 }
+/// An extra's kind, from its `subtype`.
+fn extra_kind(subtype: &str) -> ExtraKind {
+    match subtype {
+        "trailer" => ExtraKind::Trailer,
+        "featurette" => ExtraKind::Featurette,
+        "behindTheScenes" => ExtraKind::BehindTheScenes,
+        "interview" => ExtraKind::Interview,
+        "deletedScene" => ExtraKind::DeletedScene,
+        "sceneOrSample" => ExtraKind::Scene,
+        "short" => ExtraKind::Short,
+        _ => ExtraKind::Other,
+    }
+}
+
 fn type_number(kind: CatalogKind) -> Option<&'static str> {
     match kind {
         CatalogKind::Movie | CatalogKind::Video | CatalogKind::MusicVideo => Some("1"),

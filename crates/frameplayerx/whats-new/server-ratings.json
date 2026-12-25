@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "The stars you give a video from a HereSphere API are saved on your server too, if it takes ratings.",
+  "de": "Die Sterne, die Sie einem Video von einer HereSphere-API geben, werden auch auf Ihrem Server gespeichert, sofern er Bewertungen annimmt.",
+  "es": "Las estrellas que das a un vídeo de una API de HereSphere se guardan también en tu servidor, si acepta valoraciones.",
+  "fr": "Les étoiles que vous donnez à une vidéo d'une API HereSphere sont aussi enregistrées sur votre serveur, s'il accepte les notes.",
+  "pl": "Gwiazdki, które dajesz filmowi z API HereSphere, są zapisywane także na serwerze, jeśli przyjmuje oceny.",
+  "ja": "HereSphere APIの映像に付けた星は、サーバーが評価を受け付ける場合、サーバーにも保存されます。",
+  "zh-CN": "如果服务器接受评分，你给 HereSphere API 中的视频打的星级也会保存到服务器上。",
+  "zh-TW": "如果伺服器接受評分，您給 HereSphere API 中影片的星級也會儲存到伺服器上。"
+}

@@ -1,5 +1,6 @@
-//! Audio devices: ALSA (loaded at run time; on SteamOS it routes to
-//! PipeWire through pipewire-alsa) and a null sink that keeps real time.
+//! Audio devices: ALSA for the default one (on SteamOS it routes to PipeWire
+//! through pipewire-alsa), PulseAudio's interface to PipeWire for one of its
+//! outputs, both loaded at run time, and a null sink that keeps real time.
 
 use crate::{Error, Result};
 use std::ffi::{CStr, CString, c_char, c_int, c_long, c_uint, c_void};
@@ -21,6 +22,9 @@ pub trait Sink: Send {
 pub enum Backend {
     /// ALSA PCM name, e.g. "default" or "pipewire".
     Alsa { device: String, latency_ms: u32 },
+    /// One of PipeWire's outputs, by its name there. PipeWire plays through
+    /// the default one while it isn't connected, and moves back when it is.
+    Output { name: String, latency_ms: u32 },
     /// No sound; timing only.
     Null,
 }
@@ -29,12 +33,13 @@ impl Default for Backend {
     fn default() -> Self {
         Backend::Alsa {
             device: "default".into(),
-            latency_ms: 80,
+            latency_ms: 40,
         }
     }
 }
 
-/// Opens `backend`, falling back to the null sink if ALSA is unavailable.
+/// Opens `backend`, falling back to the default output, then to the null
+/// sink if ALSA is unavailable.
 pub fn open(backend: &Backend, channels: u32) -> Box<dyn Sink> {
     match backend {
         Backend::Alsa { device, latency_ms } => match Alsa::open(device, channels, *latency_ms) {
@@ -42,6 +47,13 @@ pub fn open(backend: &Backend, channels: u32) -> Box<dyn Sink> {
             Err(e) => {
                 log::warn!("audio: {e}; continuing without sound");
                 Box::new(NullSink::new(channels))
+            }
+        },
+        Backend::Output { name, latency_ms } => match Pulse::open(name, channels, *latency_ms) {
+            Ok(p) => Box::new(p),
+            Err(e) => {
+                log::warn!("audio: {e}; playing through the default output");
+                open(&Backend::default(), channels)
             }
         },
         Backend::Null => Box::new(NullSink::new(channels)),
@@ -209,6 +221,7 @@ impl Sink for Alsa {
                 )
             };
             if n < 0 {
+                log::info!("sound output stopped short: {}", self.fns.err(n as c_int));
                 // SAFETY: recover handles underrun/suspend.
                 let r = unsafe { (self.fns.recover)(self.pcm, n as c_int, 1) };
                 if r < 0 {
@@ -247,6 +260,200 @@ impl Drop for Alsa {
     }
 }
 
+const PA_STREAM_PLAYBACK: c_int = 1;
+const PA_SAMPLE_FLOAT32LE: c_int = 5;
+const PA_CHANNEL_POSITION_AUX0: c_int = 12;
+
+/// `pa_sample_spec`.
+#[repr(C)]
+struct SampleSpec {
+    format: c_int,
+    rate: u32,
+    channels: u8,
+}
+
+/// `pa_channel_map`.
+#[repr(C)]
+struct ChannelMap {
+    channels: u8,
+    map: [c_int; 32],
+}
+
+/// `pa_buffer_attr`, in bytes; `u32::MAX` leaves one to the server.
+#[repr(C)]
+struct BufferAttr {
+    maxlength: u32,
+    tlength: u32,
+    prebuf: u32,
+    minreq: u32,
+    fragsize: u32,
+}
+
+struct PulseFns {
+    _lib: libloading::Library,
+    #[allow(clippy::type_complexity)]
+    new: unsafe extern "C" fn(
+        *const c_char,
+        *const c_char,
+        c_int,
+        *const c_char,
+        *const c_char,
+        *const SampleSpec,
+        *const ChannelMap,
+        *const BufferAttr,
+        *mut c_int,
+    ) -> *mut c_void,
+    write: unsafe extern "C" fn(*mut c_void, *const c_void, usize, *mut c_int) -> c_int,
+    latency: unsafe extern "C" fn(*mut c_void, *mut c_int) -> u64,
+    flush: unsafe extern "C" fn(*mut c_void, *mut c_int) -> c_int,
+    free: unsafe extern "C" fn(*mut c_void),
+    strerror: unsafe extern "C" fn(c_int) -> *const c_char,
+}
+
+impl PulseFns {
+    fn load() -> Result<PulseFns> {
+        // SAFETY: loading libpulse-simple and resolving documented symbols
+        // with their C signatures.
+        unsafe {
+            let lib = libloading::Library::new("libpulse-simple.so.0")
+                .map_err(|e| Error::Audio(format!("libpulse-simple: {e}")))?;
+            macro_rules! sym {
+                ($n:literal) => {
+                    *lib.get($n)
+                        .map_err(|e| Error::Audio(format!("libpulse-simple symbol: {e}")))?
+                };
+            }
+            Ok(PulseFns {
+                new: sym!(b"pa_simple_new\0"),
+                write: sym!(b"pa_simple_write\0"),
+                latency: sym!(b"pa_simple_get_latency\0"),
+                flush: sym!(b"pa_simple_flush\0"),
+                free: sym!(b"pa_simple_free\0"),
+                // From libpulse, which it is linked to.
+                strerror: sym!(b"pa_strerror\0"),
+                _lib: lib,
+            })
+        }
+    }
+
+    fn err(&self, code: c_int) -> String {
+        // SAFETY: pa_strerror returns a static string, or null for a code it
+        // doesn't know.
+        unsafe {
+            let text = (self.strerror)(code);
+            if text.is_null() {
+                return format!("error {code}");
+            }
+            CStr::from_ptr(text).to_string_lossy().into_owned()
+        }
+    }
+}
+
+/// One of PipeWire's outputs. Its name stays out of errors and
+/// [`Sink::name`], as a Bluetooth one is the device's address.
+struct Pulse {
+    fns: PulseFns,
+    stream: *mut c_void,
+}
+
+// SAFETY: the stream is only used from the audio thread that owns it.
+unsafe impl Send for Pulse {}
+
+impl Pulse {
+    fn open(name: &str, channels: u32, latency_ms: u32) -> Result<Pulse> {
+        let fns = PulseFns::load()?;
+        let name = CString::new(name).map_err(|_| Error::Audio("bad output name".into()))?;
+        let spec = SampleSpec {
+            format: PA_SAMPLE_FLOAT32LE,
+            rate: super::RATE,
+            channels: channels as u8,
+        };
+        // Numbered channels, which play in order as left and right do: while
+        // the headset's speakers are the default output, SteamOS sends every
+        // stream with places for its channels to them, whatever it asks for
+        // (spatial-node-config.lua, 0.5.12).
+        let mut map = ChannelMap {
+            channels: spec.channels,
+            map: [0; 32],
+        };
+        for (at, place) in (PA_CHANNEL_POSITION_AUX0..).zip(&mut map.map) {
+            *place = at;
+        }
+        let buffer = BufferAttr {
+            maxlength: u32::MAX,
+            tlength: super::RATE * latency_ms / 1000 * channels * size_of::<f32>() as u32,
+            prebuf: u32::MAX,
+            minreq: u32::MAX,
+            fragsize: u32::MAX,
+        };
+        let mut error = 0;
+        // SAFETY: NUL-terminated strings and pointers to structs that outlive
+        // the call.
+        let stream = unsafe {
+            (fns.new)(
+                std::ptr::null(),
+                c"FramePlayerX".as_ptr(),
+                PA_STREAM_PLAYBACK,
+                name.as_ptr(),
+                c"Video".as_ptr(),
+                &spec,
+                &map,
+                &buffer,
+                &mut error,
+            )
+        };
+        if stream.is_null() {
+            return Err(Error::Audio(format!("open output: {}", fns.err(error))));
+        }
+        Ok(Pulse { fns, stream })
+    }
+}
+
+impl Sink for Pulse {
+    fn write(&mut self, interleaved: &[f32]) -> Result<()> {
+        if interleaved.is_empty() {
+            return Ok(());
+        }
+        let mut error = 0;
+        // SAFETY: the stream is open and the buffer holds the bytes given.
+        let r = unsafe {
+            (self.fns.write)(
+                self.stream,
+                interleaved.as_ptr().cast(),
+                size_of_val(interleaved),
+                &mut error,
+            )
+        };
+        if r < 0 {
+            return Err(Error::Audio(self.fns.err(error)));
+        }
+        Ok(())
+    }
+    fn delay(&mut self) -> f64 {
+        let mut error = 0;
+        // SAFETY: the stream is open.
+        match unsafe { (self.fns.latency)(self.stream, &mut error) } {
+            u64::MAX => 0.0,
+            micros => micros as f64 / 1e6,
+        }
+    }
+    fn flush(&mut self) {
+        let mut error = 0;
+        // SAFETY: the stream is open.
+        unsafe { (self.fns.flush)(self.stream, &mut error) };
+    }
+    fn name(&self) -> String {
+        "pulse".into()
+    }
+}
+
+impl Drop for Pulse {
+    fn drop(&mut self) {
+        // SAFETY: closes our stream once.
+        unsafe { (self.fns.free)(self.stream) };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -276,5 +483,18 @@ mod tests {
             2,
         );
         assert_eq!(s.name(), "null");
+    }
+
+    #[test]
+    fn an_output_that_cant_be_opened_falls_back() {
+        // No output's name holds a NUL.
+        let s = open(
+            &Backend::Output {
+                name: "\0".into(),
+                latency_ms: 50,
+            },
+            2,
+        );
+        assert_ne!(s.name(), "pulse");
     }
 }

@@ -60,6 +60,14 @@ impl LocalSource {
         std::fs::remove_file(path).map_err(|e| not_found_or_io(e, path))
     }
 
+    /// The file at `location` on the headset or a card, for a video whose
+    /// source may not be known.
+    pub fn open_at(location: &str) -> Result<Arc<dyn ByteSource>> {
+        let path = path_of(location)?;
+        let file = FileSource::open(&path).map_err(|e| not_found_or_io(e, &path))?;
+        Ok(Arc::new(file))
+    }
+
     /// Scripts and subtitles next to `location` on the headset or a card,
     /// for an open that carries no source (Home, History, Playlists or CLI).
     pub fn sidecars_at(location: &str) -> Result<crate::Sidecars> {
@@ -112,9 +120,7 @@ impl Source for LocalSource {
     }
 
     fn open(&self, location: &str) -> Result<Arc<dyn ByteSource>> {
-        let path = path_of(location)?;
-        let file = FileSource::open(&path).map_err(|e| not_found_or_io(e, &path))?;
-        Ok(Arc::new(file))
+        Self::open_at(location)
     }
 
     fn can_delete(&self) -> bool {
