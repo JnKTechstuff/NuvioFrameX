@@ -6,6 +6,7 @@ on:
     paths:
       - 'site/**'
       - 'docs/USER-GUIDE.md'
+      - 'docs/DEVELOPMENT.md'
       - 'assets/*.svg'
       - 'crates/frameplayerx/assets/fonts/Inter-*'
       - 'tools/crash-relay/**'

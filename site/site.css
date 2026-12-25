@@ -747,25 +747,6 @@ h3 {
   color: var(--text);
 }
 
-/* FAQ */
-
-.faq {
-  display: grid;
-  gap: 2.25rem;
-  max-width: 46rem;
-}
-
-.faq dt {
-  font-size: 1.125rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-}
-
-.faq dd {
-  margin-top: 0.5rem;
-  color: var(--text-2);
-}
-
 /* The home page's way on to Install */
 
 .cta {
@@ -815,7 +796,7 @@ h3 {
   padding-bottom: clamp(3rem, 8vw, 6rem);
 }
 
-/* User guide, rendered from docs/USER-GUIDE.md */
+/* The guides, rendered from docs/ */
 
 .guide {
   display: grid;
@@ -989,11 +970,16 @@ h3 {
   color: var(--text-2);
 }
 
+/* Names stay whole in a narrow column; the table scrolls if one is too long. */
+.prose td code {
+  overflow-wrap: break-word;
+}
+
 .prose tr:last-child td {
   border-bottom: 0;
 }
 
-/* The guide's contents: each section with its parts, in two columns. */
+/* A guide's contents: each section with its parts, in two columns. */
 .prose .guide-contents {
   columns: 2;
   column-gap: 2.5rem;
@@ -1285,7 +1271,7 @@ h3 {
     justify-content: flex-start;
   }
 
-  /* The guide's sections above the page instead of beside it. */
+  /* A guide's sections above the page instead of beside it. */
   .guide {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1307,16 +1293,8 @@ h3 {
   }
 }
 
-@media (max-width: 38rem) {
-  .ruled, .ruled.two, .tour {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .specs dt {
-    font-size: 1.1875rem;
-  }
-
-  /* The links don't fit beside the name: they get their own row. */
+@media (max-width: 48rem) {
+  /* The links don't fit beside the name: they get their own row, and the buttons stay by the name. */
   .site-header {
     position: static;
   }
@@ -1325,13 +1303,45 @@ h3 {
     flex-wrap: wrap;
     height: auto;
     padding-block: 0.75rem;
-    row-gap: 0.5rem;
+    gap: 0.3rem 0.35rem;
+  }
+
+  .header-row::after {
+    content: "";
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .header-row > .brand {
+    margin-inline-end: auto;
   }
 
   .site-nav {
-    justify-content: space-between;
-    width: 100%;
-    gap: 0.65rem;
+    display: contents;
+    font-size: clamp(0.8125rem, 4vw, 0.9375rem);
+  }
+
+  .site-nav a {
+    order: 2;
+  }
+
+  .site-nav .nav-button {
+    order: 0;
+    padding: 0.4rem;
+  }
+
+  .site-nav .nav-button + .nav-button {
+    margin-inline-start: 0;
+  }
+}
+
+@media (max-width: 38rem) {
+  .ruled, .ruled.two, .tour {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .specs dt {
+    font-size: 1.1875rem;
   }
 
   .support-card {

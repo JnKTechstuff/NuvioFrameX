@@ -24,18 +24,18 @@ A VR video player for the Valve Steam Frame. It plays flat, 180°, 360° and fis
 
 ## Features
 
-- **Video formats**: flat, 180°, 360° and fisheye videos in 2D or 3D, 3D Blu-rays, MV-HEVC 3D films and spatial video, and interlaced video, in MP4, MKV, Windows Media and most other files, detected automatically
-- **Hardware decoding**: HEVC and H.264 up to 8K, and AV1 on SteamOS 0.5.10 and later, on the Frame's own video decoder
-- **Performance**: foveated rendering that follows your eyes keeps 8K 10-bit video at full frame rate, a picture that hasn't changed isn't drawn again, and the CPU stays almost idle
+- **Video formats**: flat, 180°, 360° and fisheye videos in 2D or 3D, 3D Blu-rays and MV-HEVC 3D films, detected automatically in MP4, MKV and most other files
+- **Smooth 8K**: HEVC and H.264 up to 8K on the Frame's own video decoder, and AV1 on SteamOS 0.5.10 and later, with the display at 120 Hz and full detail where you look
 - **HDR**: HDR10, HLG and Dolby Vision videos fitted to the Frame's screen
-- **Cinema**: a full-size cinema for flat videos, with house lights that dim as the film starts, a cosy den high over Manhattan at night or a picnic blanket at an open-air screening under the stars
-- **Your videos**: on the headset, a microSD card or a USB drive, network shares, Jellyfin, Emby, Plex and any server with a DeoVR feed or HereSphere API, browsed as pictures, lists or folders, with a film's trailers and extras beside it and downloads to watch offline
-- **Watch history, Up next and playlists**: carry on where you left off, even after a file is renamed or moved or your server gets a better copy, skip intros, recaps and credits and go on to a series' next episode from Jellyfin, Emby or Plex, queue videos, keep playlists from any source and play the ones on Jellyfin, Emby or Plex
-- **Audio and subtitles**: every audio, subtitle and video track a file has, side by side in the player, starting in the audio language you choose, with 5.1 and 7.1 sound from speakers that stay in place around you, voices brought forward and loud scenes softened if you like; subtitles from a file (Blu-ray SUP pictures too) or found on OpenSubtitles, ASS subtitles in their own fonts, colours and places on the picture, and sound or subtitles moved earlier or later to match the picture
-- **Adjustments**: position, depth, exposure and colours, and comfort focus for each video, 3D videos shown in 2D if you prefer, and a screen that follows you lying down
-- **Passthrough**: your room around a flat screen, dimmed as much as you like, around the people in passthrough videos, and behind green or blue screens
-- **Controls**: use the controllers, a Bluetooth or USB keyboard, mouse or media remote, your phone, or go hands-free, and choose what each button and key does
-- **Languages**: the interface, the on-screen keyboard and the phone remote in eight languages, with suggestions as you type in Chinese and Japanese
+- **Cinema**: two halls with rows of seats, a den high over Manhattan and an open-air screening under the stars, with lights that dim as the film starts
+- **Your videos**: from the headset, a microSD card, a USB drive, a network share, Jellyfin, Emby, Plex, or any server with a DeoVR feed or HereSphere API, with downloads to watch offline
+- **Watch history, Up next and playlists**: carry on where you left off, skip intros and credits, go on to a series' next episode, and queue videos from any source
+- **Sound**: 5.1 and 7.1 sound from speakers that stay in place around you, clearer voices and softer loud scenes
+- **Subtitles**: from the video, a file beside it or OpenSubtitles, starting in your language, with a size, place and timing you can change
+- **Adjustments**: position, depth, exposure and colours for each video, and a screen that follows you lying down
+- **Passthrough**: your room around a flat screen, around the people in passthrough videos, and behind green or blue screens
+- **Controls**: the controllers, a keyboard, mouse or media remote, your phone, or hands-free, with every button and key yours to change
+- **Languages**: the interface, the on-screen keyboard and the phone remote in eight languages
 - **No FramePlayerX account or tracking**: it connects only to the servers and services you set up or use, and to check for updates
 
 Every feature, in more detail, is on the website's [Features page](https://frameplayerx.org.uk/features).
@@ -61,26 +61,24 @@ Every feature, in more detail, is on the website's [Features page](https://frame
 
 1. **Install FramePlayerX** with one of the buttons above, or from a terminal:
 
-   - **Desktop Mode, on the headset**: open this page in the headset's browser and press **Desktop Mode** to download the installer. Open `Install-FramePlayerX.desktop` from your Downloads folder and confirm when Desktop Mode asks whether to trust it. A terminal window opens, installs the latest release and adds FramePlayerX to your Steam library. It may ask to close Steam for a moment; the app then shows up in Gaming Mode. To skip the download, open Konsole and paste this instead:
+   - **Desktop Mode, on the headset**: open this page in the headset's browser, press **Desktop Mode** to download the installer, then open `Install-FramePlayerX.desktop` from your Downloads folder and confirm that you trust it. Or open Konsole and paste this instead:
 
      ```bash
      curl -fsSL https://frameplayerx.org.uk/install.sh | bash
      ```
 
-   - **Frame Control from a PC**: turn on Developer Mode (Steam Settings › System › Developer Mode) and pair the headset once with [Frame Control](https://github.com/saphid/frame-control). Then press its button in your PC's browser and it installs the latest release on the headset.
+   - **Frame Control, from a PC**: turn on Developer Mode (Steam Settings › System › Developer Mode), pair the headset once with [Frame Control](https://github.com/saphid/frame-control), then press its button in your PC's browser.
 
-   - **`frameplayerx-install`, from a PC's terminal**: turn on Developer Mode, download `frameplayerx-install` for your PC from the [release page](https://github.com/remotesojourner/frameplayerx/releases/latest), then:
+   - **`frameplayerx-install`, from a PC's terminal**: turn on Developer Mode, and download `frameplayerx-install` for your PC from the [latest release](https://github.com/remotesojourner/frameplayerx/releases/latest). Open Steam Settings › Developer › Pair new host on the headset, keep it showing, and run:
 
      ```bash
      frameplayerx-install pair 192.168.0.68    # once, with the headset's IP address
      frameplayerx-install                      # installs the latest release
      ```
 
-     For `pair`, open Steam Settings › Developer › Pair new host on the headset and keep it showing.
+2. **Start it** from the Steam library on the headset. Your headset's own videos are under **On this device**; add a folder, a network share or a media server under **Sources › Add source**.
 
-2. **Start it** from the Steam library on the headset. Browse the headset and its cards under **On this device**, and add a library of a folder, or a media server, under **Sources › Add source**.
-
-To update later, open **Settings › Updates** and press **Download and install** when a new version is listed, then **Restart now**. To remove it again, see [Uninstall](docs/USER-GUIDE.md#uninstall) in the user guide.
+To update later, open **Settings › Updates**. To remove it again, see [Uninstall](docs/USER-GUIDE.md#uninstall) in the user guide.
 
 ---
 
@@ -88,9 +86,9 @@ To update later, open **Settings › Updates** and press **Download and install*
 
 | Guide | What's in it |
 |---|---|
-| [User guide](docs/USER-GUIDE.md), also [on the website](https://frameplayerx.org.uk/guide) | Installing, updating and uninstalling, sources, browsing and playlists, video formats and adjustments, subtitles, hardware decoding, display settings, controls, passthrough, haptics, remote control and troubleshooting |
-| [Development](docs/DEVELOPMENT.md) | Building and testing, how the code is organised, running without a headset (Monado and the preview harness), and releasing |
-| [Contributing](CONTRIBUTING.md) | What to do before opening a pull request, what it has to say and how to test it |
+| [User guide](docs/USER-GUIDE.md) ([on the website](https://frameplayerx.org.uk/guide)) | Installing, adding your videos, watching and adjusting them, and what to do when something goes wrong |
+| [Developer guide](docs/DEVELOPMENT.md) ([on the website](https://frameplayerx.org.uk/developers)) | Building and testing, running without a headset, how the code fits together, and releasing |
+| [Contributing](CONTRIBUTING.md) | What to do before opening a pull request |
 
 ---
 
@@ -98,9 +96,9 @@ To update later, open **Settings › Updates** and press **Download and install*
 
 FramePlayerX comes in English, German, Spanish, French, Polish, Japanese, and Simplified and Traditional Chinese. All but English started as machine drafts, so some wording is likely to be wrong or awkward, and corrections are welcome.
 
-- **Correct or translate** on [Codeberg Translate](https://translate.codeberg.org/projects/frameplayerx/), Codeberg's Weblate. No Git needed: sign in with a Codeberg account, pick a language and edit its messages. A note beside each message says where it shows; "Short" marks a button, chip or tab, which should stay about as long as the English. Changes come back to this repository as pull requests.
-- **Report a mistake** without translating: open a [Translation problem](https://github.com/remotesojourner/frameplayerx/issues/new?template=translation.yml) issue with the language, where it shows and the wording you'd expect.
-- **Add a language**: start it on Codeberg Translate, or ask in an issue. Right-to-left languages (Arabic, Hebrew) and scripts that need shaping (Thai, Hindi and other Indic scripts) can't be shown in the interface yet.
+- **Correct or translate** on [Codeberg Translate](https://translate.codeberg.org/projects/frameplayerx/), with no Git needed: sign in with a Codeberg account, pick a language and edit its messages. A note beside each message says where it shows; "Short" marks a button, chip or tab, which should stay about as long as the English.
+- **Report a mistake** without translating: open a [Translation problem](https://github.com/remotesojourner/frameplayerx/issues/new?template=translation.yml) issue.
+- **Add a language**: start it on Codeberg Translate, or ask in an issue. The interface can't show right-to-left languages (Arabic, Hebrew) or scripts that need shaping (Thai, Hindi and other Indic scripts) yet.
 
 ---
 
@@ -109,11 +107,12 @@ FramePlayerX comes in English, German, Spanish, French, Polish, Japanese, and Si
 | Component | Technology |
 |---|---|
 | Language | Rust |
-| VR | OpenXR, talking to the runtime directly (no Khronos loader) |
-| Graphics | Vulkan through [ash](https://github.com/ash-rs/ash); the projections are drawn per pixel in a shader, straight from the decoder's buffers, foveated through variable-rate shading guided by eye tracking, and not drawn again while nothing in them changes |
-| Interface | [egui](https://github.com/emilk/egui) panels in VR, with the [Inter](https://rsms.me/inter/) font and [Phosphor](https://phosphoricons.com/) icons; subtitle text set by [cosmic-text](https://github.com/pop-os/cosmic-text), ASS subtitles drawn by [libass](https://github.com/libass/libass), and Chinese and Japanese typed through the input methods SteamOS comes with (IBus) |
-| Video | [FFmpeg](https://ffmpeg.org/) 7.1 for demuxing and software decoding, the Frame's V4L2 hardware decoder (H.264, 8- and 10-bit HEVC, and 8- and 10-bit AV1 on SteamOS 0.5.10+), [dav1d](https://code.videolan.org/videolan/dav1d) for software AV1 fallback |
-| Audio | ALSA, or PulseAudio's client library for an output you pick, both into PipeWire |
+| VR | OpenXR, talking to the runtime directly |
+| Graphics | Vulkan through [ash](https://github.com/ash-rs/ash), drawing videos straight from the decoder's buffers, with foveated rendering guided by eye tracking |
+| Interface | [egui](https://github.com/emilk/egui), with the [Inter](https://rsms.me/inter/) font and [Phosphor](https://phosphoricons.com/) icons |
+| Subtitles | [cosmic-text](https://github.com/pop-os/cosmic-text), and [libass](https://github.com/libass/libass) for ASS |
+| Video | [FFmpeg](https://ffmpeg.org/) 7.1, the Frame's V4L2 hardware decoder, and [dav1d](https://code.videolan.org/videolan/dav1d) for AV1 in software |
+| Audio | ALSA or PulseAudio's client library, into PipeWire |
 | Storage | SQLite (videos, watch history, adjustments), JSON settings |
 | Builds | `cargo zigbuild` for Linux ARM64 against glibc 2.28 |
 
@@ -135,61 +134,16 @@ FramePlayerX began as a fork of [FramePlayer](https://github.com/yellkell/framep
 
 ### Acknowledgements
 
-- Reading hardware-decoded frames straight from the decoder's buffers, without copying them, follows [VideoFrameVR](https://github.com/seaweeduk/VideoFrameVR)'s approach ([#122](https://github.com/remotesojourner/frameplayerx/pull/122)), and it documented how passthrough masks with two layers are stored
+- [FFmpeg](https://ffmpeg.org) and [dav1d](https://code.videolan.org/videolan/dav1d) decode the video, and the libraries and fonts in [Technology Stack](#technology-stack) do much of the rest. FramePlayerX uses code of FFmpeg licensed under the LGPL 2.1 or later; where to download its source, and every bundled component with its licence, is in [packaging/licenses](packaging/licenses/THIRD-PARTY.txt)
 - How virtual surround reaches each ear comes from the [SADIE II database](https://www.york.ac.uk/sadie-project/database.html) (University of York, Apache 2.0)
 - HDR tone mapping is modelled on [mpv](https://mpv.io)'s: the BT.2390 curve, fitted to each scene's measured peak
 - [Frame Control](https://github.com/saphid/frame-control) by saphid installs FramePlayerX from a PC, and FramePlayerX's install links follow its format
-- The DeoVR remote API, the DeoVR feed and the HereSphere API come from those players; FramePlayerX implements them so the servers and phone apps made for them work with it
-- [FFmpeg](https://ffmpeg.org) and [dav1d](https://code.videolan.org/videolan/dav1d) decode the video, and the libraries and fonts in [Technology Stack](#technology-stack) do much of the rest. FramePlayerX uses code of FFmpeg licensed under the LGPL 2.1 or later; where to download its source, and every bundled component with its licence, is in [packaging/licenses](packaging/licenses/THIRD-PARTY.txt)
 - The den's sofa is [Couch Sofa](https://sketchfab.com/3d-models/couch-sofa-4c21287f43c24e91a79f983dab90f771) by [Pixion](https://sketchfab.com/pixion), its coat is [Wool Coat](https://sketchfab.com/3d-models/wool-coat-216b5f7332b5475099c930c29acf9f37) by [3DECraft](https://sketchfab.com/3DECraft) and its hat and scarf are from [Hanger with hat and scarf](https://sketchfab.com/3d-models/hanger-with-hat-and-scarf-fed658f0bdca4f6c9aca90d42522fa11) by [Farkhad](https://sketchfab.com/farik2311), all licensed under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/); the city through its window is [Carol M. Highsmith](https://www.loc.gov/pictures/item/2011636102/)'s photograph of Midtown Manhattan at night (Library of Congress, public domain); the photographs on its wall are Alfred Stieglitz's *The Flatiron* and *The Street, Fifth Avenue* ([Art Institute of Chicago](https://www.artic.edu/), CC0); and the rest of its furniture, its plants and the dawn in its print are from [Poly Haven](https://polyhaven.com/) and its floor, walls, rug and marble from [ambientCG](https://ambientcg.com/), all CC0
 - The park's picnic things and the photograph its far trees are cut out of are from [Poly Haven](https://polyhaven.com/) and its grass from [ambientCG](https://ambientcg.com/), all CC0; its food van is lettered in [Limelight](https://fonts.google.com/specimen/Limelight) and [Amatic SC](https://fonts.google.com/specimen/Amatic+SC) (OFL)
+- Reading hardware-decoded frames straight from the decoder's buffers, without copying them, follows [VideoFrameVR](https://github.com/seaweeduk/VideoFrameVR)'s approach ([#122](https://github.com/remotesojourner/frameplayerx/pull/122))
 - The Luxe cinema's recliners are [Recliner Brown_Leather](https://sketchfab.com/3d-models/recliner-brown-leather-4e3e06cf74fe48c8b7472a3549f6b5d2) by [Puneet Sharma](https://sketchfab.com/Eshi_Nito), licensed under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 - The videos in the screenshots are [a ride through the Alps](https://www.youtube.com/watch?v=57bicze2rFU) by ImRidingNow ([CC BY](https://creativecommons.org/licenses/by/3.0/), cut and turned); [Sintel](https://durian.blender.org/), [Big Buck Bunny](https://peach.blender.org/) and [Tears of Steel](https://mango.blender.org/) (CC BY 3.0), [Spring](https://studio.blender.org/films/spring/) and [Cosmos Laundromat](https://studio.blender.org/films/cosmos-laundromat/) (CC BY 4.0), © Blender Foundation; and panoramas from [Poly Haven](https://polyhaven.com/) (CC0)
-
-### Players that inspired FramePlayerX
-
-Thanks to the developers of these players for showing what the Steam Frame can do. FramePlayerX is written independently, but their work spurred us on, and they're well worth a try:
-
-- [MatineeVR](https://embedding-shapes.itch.io/matineevr) by embedding-shapes
-- [VideoFrameVR](https://github.com/seaweeduk/VideoFrameVR) by seaweeduk
-
----
-
-## FAQ
-
-### Does it run on other headsets?
-
-No. FramePlayerX is built only for the Steam Frame, so it can use the Frame's decoder, controllers and runtime directly instead of carrying everything a cross-platform player needs.
-
----
-
-### Which videos play best?
-
-HEVC (H.265, MV-HEVC 3D included), H.264, and AV1 (on SteamOS 0.5.10 and later): the Frame's hardware decoder plays them smoothly up to 8K. The Frame has no hardware decoder for 4:2:2 video (or AV1 on earlier SteamOS versions), so those play on the CPU, which can fall behind at VR sizes; a pill on the control bar shows when a video plays this way. Converted once to HEVC on a PC, they play as smoothly as the rest; the [user guide](docs/USER-GUIDE.md#hardware-decoding) has the commands.
-
----
-
-### Does it work with my media server or NAS?
-
-Yes, if it offers one of these: Jellyfin (sign in with Quick Connect or a password), Emby (a password), Plex (sign in with a linking code or an access token), a DeoVR feed or HereSphere API, SMB, SFTP, NFS, WebDAV or DLNA. Add it under Sources › Add source.
-
----
-
-### Will it be released on Steam?
-
-Not for now. I develop FramePlayerX for myself in my free time, and I don't see the point in paying Steam's $100 fee to publish it. If donations through [GitHub Sponsors](https://github.com/sponsors/remotesojourner) ever reach that amount, I'll spend them on releasing it on Steam. I don't expect any, though: it's an app built with the help of AI to solve an immediate need of my own. Meanwhile, the installers in [Quick Start](#quick-start) add it to your Steam library like a game.
-
----
-
-### Why a fork instead of contributing to FramePlayer?
-
-FramePlayer reached Jellyfin, where most of the films I wanted to watch are, only through DLNA, and I wanted to use it directly. It also didn't support half side-by-side videos. I also had a different idea for browsing sources than its library screen, and while FramePlayer focuses on adult videos, I wanted a player for every kind of media. Together that made a different app rather than a few changes to the original.
-
----
-
-### Do you plan to add new features?
-
-If I come across a new idea or receive a suggestion that fits a VR video player for the Frame, I will consider adding it, but there are no promises: this project exists to solve my own needs first.
+- The passthrough mask format, the DeoVR remote API, the DeoVR feed and the HereSphere API come from those players; FramePlayerX implements them so the videos, servers and phone apps made for them work with it
 
 ---
 
