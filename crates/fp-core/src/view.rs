@@ -163,12 +163,14 @@ pub struct ViewSettings {
     /// so that it can be hidden. Most masks have none.
     pub mask_second: bool,
     /// How the video sounds: its voices brought out, its loud scenes turned
-    /// down, its surround from virtual speakers, and those standing where a
-    /// cinema has them; `None` follows Settings › Sound and subtitles.
+    /// down, its surround from virtual speakers, those standing where a
+    /// cinema has them, and the level of its bass channel; `None` follows
+    /// Settings › Sound and subtitles.
     pub clearer_dialogue: Option<Dialogue>,
     pub softer_loud_scenes: Option<bool>,
     pub virtual_surround: Option<bool>,
     pub cinema_speakers: Option<bool>,
+    pub bass: Option<f32>,
 }
 
 impl Default for ViewSettings {
@@ -227,6 +229,7 @@ impl Default for ViewSettings {
             softer_loud_scenes: None,
             virtual_surround: None,
             cinema_speakers: None,
+            bass: None,
         }
     }
 }
@@ -371,6 +374,7 @@ impl ViewSettings {
             } else {
                 other.cinema_speakers
             },
+            bass: blend(self.bass, other.bass),
         }
     }
 

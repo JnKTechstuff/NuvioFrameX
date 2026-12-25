@@ -4,7 +4,7 @@ use super::theme::Weight;
 use super::widgets::{Kind, ListArea, Tip};
 use super::{Action, PartMark, View, depth, fmt_time, icons, premium, theme, widgets};
 use crate::playback::{MAX_DELAY_MS, Quality, Timing, TrackKind};
-use crate::settings::{SCREEN_HEIGHT_MAX, SoundSettings};
+use crate::settings::{BASS_MAX, SCREEN_HEIGHT_MAX, SoundSettings};
 use crate::subtitles::Pick;
 use egui::{Align, Color32, Layout, RichText, Sense, Vec2};
 use fp_core::format::{Projection, StereoLayout, VideoFormat};
@@ -2288,7 +2288,7 @@ fn plays_surround(pb: &crate::playback::Playback) -> bool {
 fn sound_tab(ui: &mut egui::Ui, view: &mut ViewSettings, global: &SoundSettings, surround: bool) {
     let before = global.of(view);
     let mut s = before;
-    widgets::rows(ui, |r| sound_rows(r, &mut s, surround));
+    widgets::rows(ui, |r| sound_rows(r, &mut s, global.bass, surround));
     if s.clearer_dialogue != before.clearer_dialogue {
         view.clearer_dialogue = Some(s.clearer_dialogue);
     }
@@ -2301,11 +2301,19 @@ fn sound_tab(ui: &mut egui::Ui, view: &mut ViewSettings, global: &SoundSettings,
     if s.cinema_speakers != before.cinema_speakers {
         view.cinema_speakers = Some(s.cinema_speakers);
     }
+    if s.bass != before.bass {
+        view.bass = Some(s.bass);
+    }
 }
 
-/// The rows on how a video sounds. Without `surround`, those that change
-/// only that say so, greyed out.
-pub(super) fn sound_rows(r: &mut widgets::Rows, s: &mut SoundSettings, surround: bool) {
+/// The rows on how a video sounds, Bass going back to `bass_default`.
+/// Without `surround`, those that change only that say so, greyed out.
+pub(super) fn sound_rows(
+    r: &mut widgets::Rows,
+    s: &mut SoundSettings,
+    bass_default: f32,
+    surround: bool,
+) {
     r.row(
         tr!("settings-clearer-dialogue"),
         Some(tr!("settings-clearer-dialogue-desc")),
@@ -2348,6 +2356,15 @@ pub(super) fn sound_rows(r: &mut widgets::Rows, s: &mut SoundSettings, surround:
         |ui| {
             ui.add_enabled_ui(surround && s.virtual_surround, |ui| {
                 widgets::switch(ui, &mut s.cinema_speakers)
+            });
+        },
+    );
+    r.row(
+        tr!("settings-bass"),
+        desc(tr!("settings-bass-desc")),
+        |ui| {
+            ui.add_enabled_ui(surround, |ui| {
+                widgets::slider_control(ui, &mut s.bass, 0.0..=BASS_MAX, bass_default, "", 2)
             });
         },
     );

@@ -1155,8 +1155,9 @@ sounds, and Settings › **Sound and subtitles** where every video starts:
   you, the back row hears the surround louder and all round. Turned off,
   they stand around you as they do outside a cinema, and every row sounds
   the same.
+- **Bass** is how loud the bass channel of 5.1 and 7.1 sound plays.
 
-The last two are greyed while the sound is stereo, as it also is when a
+The last three are greyed while the sound is stereo, as it also is when a
 server sends stereo in place of a 5.1 track. A video without sound has no
 Sound tab.
 
@@ -1308,8 +1309,8 @@ and **Timing** names how far the playing one is moved. It is greyed while
 no subtitles show, and while a Plex server draws its subtitles into the
 picture.
 
-To bring voices forward, soften loud scenes or change surround sound, see
-[Sound](#sound).
+To bring voices forward, soften loud scenes, or change surround sound and
+bass, see [Sound](#sound).
 
 To change how the subtitles look while you watch, press **Style** over
 their list. In the list's place it shows **Subtitle size**, **Subtitle

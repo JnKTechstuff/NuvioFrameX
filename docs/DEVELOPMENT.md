@@ -425,7 +425,8 @@ sent out, in pieces of 5 ms so that sound in place follows the head. Surround
 is always decoded as 7.1. `surround.rs` knows where the speakers stand, and
 `ears.rs` how sound from any direction reaches each ear, from measurements of
 a dummy head that `tools/sound/make_ears.py` packs into `ears.bin`. With
-Virtual surround off, the same 7.1 is mixed down as FFmpeg does it. Clearer
+Virtual surround off, the same 7.1 is mixed down as FFmpeg does it. The bass
+channel, which FFmpeg leaves out, is added to both ears either way. Clearer
 dialogue raises the centre channel, or the middle of a stereo mix around
 2.5 kHz. Softer loud scenes is a compressor whose make-up gain keeps speech
 (about -28 dB RMS in films) where it was. A limiter comes last, after the

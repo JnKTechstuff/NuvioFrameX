@@ -14,8 +14,9 @@ use super::ears::{Ears, Placement};
 /// The channels the resampler gives, in FFmpeg's 7.1 order:
 /// FL, FR, FC, LFE, BL, BR, SL, SR.
 pub const CHANNELS: usize = 8;
-/// The channel voices are on.
+/// The channel voices are on, and the bass effects' (LFE).
 pub const CENTRE: usize = 2;
+pub const BASS: usize = 3;
 /// FFmpeg's channel mask for that layout (`AV_CH_LAYOUT_7POINT1`).
 pub const LAYOUT_MASK: u64 = FL | FR | FC | LFE | BL | BR | SL | SR;
 
@@ -32,7 +33,7 @@ const SR: u64 = 1 << 10;
 const BITS: [u64; CHANNELS] = [FL, FR, FC, LFE, BL, BR, SL, SR];
 
 /// Each channel's level in FFmpeg's down-mix to stereo. The bass channel is
-/// left out.
+/// left out: [`super::mix`] adds it.
 const DOWNMIX: [f32; CHANNELS] = {
     const K: f32 = std::f32::consts::FRAC_1_SQRT_2;
     [1.0, 1.0, K, 0.0, K, K, K, K]

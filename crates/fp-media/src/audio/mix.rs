@@ -20,6 +20,8 @@ pub struct Sound {
     pub dialogue: Dialogue,
     /// Loud scenes are brought down towards the level people talk at.
     pub even: bool,
+    /// The level of a surround track's bass channel.
+    pub bass: f32,
 }
 
 impl Default for Sound {
@@ -28,6 +30,7 @@ impl Default for Sound {
             surround: true,
             dialogue: Dialogue::Off,
             even: false,
+            bass: 1.0,
         }
     }
 }
@@ -69,6 +72,8 @@ pub struct Mixer {
     /// Whether the last surround sound went through the speakers, and its
     /// channels' levels.
     last: Option<(bool, [f32; CHANNELS])>,
+    /// The bass level the last piece ended with.
+    bass: Option<f32>,
     voices: Voices,
     evener: Evener,
     limiter: Limiter,
@@ -126,7 +131,7 @@ impl Mixer {
         self.last = Some((sound.surround, gains));
         let mut speakers = || self.speakers.render(samples, source, listener, &gains);
         let down = |levels| surround::downmix(samples, levels);
-        match (placed, sound.surround) {
+        let mut out = match (placed, sound.surround) {
             (true, true) => speakers(),
             (true, false) => {
                 let out = blend(&speakers(), down(&gains));
@@ -136,7 +141,18 @@ impl Mixer {
             (false, true) => blend(&down(&levels), speakers()),
             (false, false) if levels == gains => down(&gains),
             (false, false) => blend(&down(&levels), down(&gains)),
+        };
+        // Bass this deep has no direction to hear, so both ears get it as
+        // it is.
+        let to = sound.bass * ratio(others);
+        let from = self.bass.replace(to).unwrap_or(to);
+        let frames = samples.as_chunks::<CHANNELS>().0;
+        let step = (to - from) / frames.len().max(1) as f32;
+        for (i, (o, f)) in (out.as_chunks_mut::<2>().0.iter_mut().zip(frames)).enumerate() {
+            let bass = f[surround::BASS] * (from + step * (i + 1) as f32);
+            *o = [o[0] + bass, o[1] + bass];
         }
+        out
     }
 }
 
@@ -419,6 +435,21 @@ mod tests {
             let out = Mixer::default().mix(&input, layout, 0, &Sound::default(), 1.5, &HEAD);
             let peak = out.iter().fold(0f32, |m, s| m.max(s.abs()));
             assert!((CEILING * 0.95..=CEILING + 1e-4).contains(&peak), "{peak}");
+        }
+    }
+
+    #[test]
+    fn bass_plays_at_its_level_with_and_without_the_speakers() {
+        let input = tone(50.0, 0.2, &channel(surround::BASS));
+        for surround in [true, false] {
+            let mut sound = sound(surround, Dialogue::Off);
+            let whole = level(&input, Layout::Surround, &sound);
+            assert!((whole - 20.0 * 0.2f32.log10()).abs() < 0.1, "{whole}");
+            sound.bass = 0.5;
+            let half = level(&input, Layout::Surround, &sound);
+            assert!((whole - half - 6.0).abs() < 0.1, "{whole} {half}");
+            sound.bass = 0.0;
+            assert!(level(&input, Layout::Surround, &sound) < -100.0);
         }
     }
 

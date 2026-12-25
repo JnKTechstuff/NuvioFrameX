@@ -61,6 +61,8 @@ pub struct SoundSettings {
     /// In a cinema those speakers stand behind its screen and along its
     /// walls, else around every seat alike.
     pub cinema_speakers: bool,
+    /// The level of a surround track's bass channel.
+    pub bass: f32,
 }
 
 impl Default for SoundSettings {
@@ -70,6 +72,7 @@ impl Default for SoundSettings {
             softer_loud_scenes: false,
             virtual_surround: true,
             cinema_speakers: true,
+            bass: 1.0,
         }
     }
 }
@@ -83,6 +86,7 @@ impl SoundSettings {
             softer_loud_scenes: view.softer_loud_scenes.unwrap_or(self.softer_loud_scenes),
             virtual_surround: view.virtual_surround.unwrap_or(self.virtual_surround),
             cinema_speakers: view.cinema_speakers.unwrap_or(self.cinema_speakers),
+            bass: view.bass.unwrap_or(self.bass),
         }
     }
 }
@@ -97,9 +101,13 @@ impl From<SoundSettings> for mix::Sound {
                 Dialogue::High => mix::Dialogue::High,
             },
             even: s.softer_loud_scenes,
+            bass: s.bass.clamp(0.0, BASS_MAX),
         }
     }
 }
+
+/// The bass channel's highest level.
+pub const BASS_MAX: f32 = 2.0;
 
 /// Settings › Interface size: the sizes offered.
 pub const UI_SCALES: std::ops::RangeInclusive<f32> = 0.8..=1.5;
@@ -657,6 +665,7 @@ impl Settings {
             softer_loud_scenes: None,
             virtual_surround: None,
             cinema_speakers: None,
+            bass: None,
             ..self.default_view
         }
     }
@@ -832,10 +841,11 @@ mod tests {
     fn sound_settings_reach_the_player() {
         let plain = mix::Sound::from(SoundSettings::default());
         assert_eq!(plain, mix::Sound::default());
-        let saved = r#"{"sound": {"clearer_dialogue": "high"}}"#;
+        let saved = r#"{"sound": {"clearer_dialogue": "high", "bass": 9.0}}"#;
         let s: Settings = serde_json::from_str(saved).unwrap();
         let heard = mix::Sound {
             dialogue: mix::Dialogue::High,
+            bass: BASS_MAX,
             ..plain
         };
         assert_eq!(mix::Sound::from(s.sound), heard);
@@ -850,10 +860,11 @@ mod tests {
         };
         assert_eq!(global.of(&Settings::default().new_video_view()), global);
         // Saved with a video, and with one before it had any sound.
-        let own = r#"{"clearer_dialogue": "off"}"#;
+        let own = r#"{"clearer_dialogue": "off", "bass": 1.5}"#;
         let own: ViewSettings = serde_json::from_str(own).unwrap();
         let heard = SoundSettings {
             clearer_dialogue: Dialogue::Off,
+            bass: 1.5,
             ..global
         };
         assert_eq!(global.of(&own), heard);
