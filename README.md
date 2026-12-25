@@ -31,7 +31,7 @@ A VR video player for the Valve Steam Frame. It plays flat, 180°, 360° and fis
 - **Cinema**: a full-size cinema for flat videos, with house lights that dim as the film starts, a cosy den high over Manhattan at night or a picnic blanket at an open-air screening under the stars
 - **Your videos**: on the headset, a microSD card or a USB drive, network shares, Jellyfin, Emby, Plex and any server with a DeoVR feed or HereSphere API, browsed as pictures, lists or folders, with a film's trailers and extras beside it and downloads to watch offline
 - **Watch history, Up next and playlists**: carry on where you left off, even after a file is renamed or moved or your server gets a better copy, skip intros, recaps and credits and go on to a series' next episode from Jellyfin, Emby or Plex, queue videos, keep playlists from any source and play the ones on Jellyfin, Emby or Plex
-- **Audio and subtitles**: every audio, subtitle and video track a file has, side by side in the player, starting in the audio language you choose; subtitles from a file (Blu-ray SUP pictures too) or found on OpenSubtitles, ASS subtitles in their own fonts, colours and places on the picture, and sound or subtitles moved earlier or later to match the picture
+- **Audio and subtitles**: every audio, subtitle and video track a file has, side by side in the player, starting in the audio language you choose, with 5.1 and 7.1 sound from speakers that stay in place around you, voices brought forward and loud scenes softened if you like; subtitles from a file (Blu-ray SUP pictures too) or found on OpenSubtitles, ASS subtitles in their own fonts, colours and places on the picture, and sound or subtitles moved earlier or later to match the picture
 - **Adjustments**: position, depth, exposure and colours, and comfort focus for each video, 3D videos shown in 2D if you prefer, and a screen that follows you lying down
 - **Passthrough**: your room around a flat screen, dimmed as much as you like, around the people in passthrough videos, and behind green or blue screens
 - **Controls**: use the controllers, a Bluetooth or USB keyboard, mouse or media remote, your phone, or go hands-free, and choose what each button and key does
@@ -136,6 +136,7 @@ FramePlayerX began as a fork of [FramePlayer](https://github.com/yellkell/framep
 ### Acknowledgements
 
 - Reading hardware-decoded frames straight from the decoder's buffers, without copying them, follows [VideoFrameVR](https://github.com/seaweeduk/VideoFrameVR)'s approach ([#122](https://github.com/remotesojourner/frameplayerx/pull/122)), and it documented how passthrough masks with two layers are stored
+- How virtual surround reaches each ear comes from the [SADIE II database](https://www.york.ac.uk/sadie-project/database.html) (University of York, Apache 2.0)
 - HDR tone mapping is modelled on [mpv](https://mpv.io)'s: the BT.2390 curve, fitted to each scene's measured peak
 - [Frame Control](https://github.com/saphid/frame-control) by saphid installs FramePlayerX from a PC, and FramePlayerX's install links follow its format
 - The DeoVR remote API, the DeoVR feed and the HereSphere API come from those players; FramePlayerX implements them so the servers and phone apps made for them work with it

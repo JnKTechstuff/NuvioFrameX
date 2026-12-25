@@ -470,7 +470,7 @@ frames 4
 shot player
 look 0 0
 # The Passthrough tab, with chroma key on (unlocked above).
-adjust 4
+adjust 5
 chroma
 mask
 frames 8
@@ -505,7 +505,7 @@ stick 0 -1 30
 frames 8
 panel main settings-subtitles
 # The video with subtitle files, set to start in Arabic: the subtitles, the
-# audio and subtitles picker over the bar, and the Chapters tab.
+# audio and subtitles picker over the bar, and the Sound and Chapters tabs.
 subtitles always ar
 open-in device-home $home/Subtitled/Lantern.mp4
 wait-playing
@@ -524,7 +524,10 @@ panel tracks tracks-subtitle-style
 point tracks 0.5 0.02
 click
 frames 4
-adjust 5
+adjust 4
+frames 8
+panel adjust adjust-sound
+adjust 6
 frames 8
 panel adjust adjust-chapters
 # The library queued behind it: Next on the bar, and Up next from it.

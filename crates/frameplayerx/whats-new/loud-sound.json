@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "Loud scenes no longer distort when the volume is turned up past 1.00.",
+  "de": "Laute Szenen verzerren nicht mehr, wenn die Lautstärke über 1.00 steht.",
+  "es": "Las escenas fuertes ya no se distorsionan al subir el volumen por encima de 1.00.",
+  "fr": "Les scènes fortes ne saturent plus quand le volume dépasse 1.00.",
+  "pl": "Głośne sceny nie są już zniekształcone, gdy głośność przekracza 1.00.",
+  "ja": "音量を1.00より上げても、大きな音の場面で音が割れなくなりました。",
+  "zh-CN": "将音量调到 1.00 以上时，响亮的场景不再失真。",
+  "zh-TW": "將音量調到 1.00 以上時，響亮的場景不再失真。"
+}

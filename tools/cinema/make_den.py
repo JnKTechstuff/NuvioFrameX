@@ -1732,6 +1732,11 @@ def export(out, samples, check_dir=None):
         # Nothing comes nearer your eyes, even slouched on the sofa. Any less,
         # and the clock's back, 2 mm behind its face, shows through it.
         "near": 0.2,
+        # Where the walls are, for placing the sound's speakers: the side
+        # walls at ±side_wall_x, the back wall and the ceiling.
+        "side_wall_x": HALF_W,
+        "back_wall_z": round(mc.to_player(Vector((0.0, BACK_Y, 0.0)))[2], 3),
+        "ceiling_y": round(mc.to_player(Vector((0.0, 0.0, CEILING)))[1], 3),
     }
     (out / "params.json").write_text(json.dumps(params, indent=2) + "\n")
     print("Exported to", out, flush=True)

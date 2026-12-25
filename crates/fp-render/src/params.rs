@@ -282,6 +282,15 @@ pub enum CinemaRoom {
     Park,
 }
 
+/// Where a room's walls are, in its metres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Walls {
+    /// The side walls are at ±`side_x`.
+    pub side_x: f32,
+    pub back_z: f32,
+    pub ceiling_y: f32,
+}
+
 impl CinemaRoom {
     pub const ALL: [CinemaRoom; 4] = [
         CinemaRoom::Classic,
@@ -389,6 +398,16 @@ impl CinemaRoom {
     /// either end, or where the room has it.
     pub fn distance(self, metres: Option<f32>) -> f32 {
         self.seat_away(metres).z - self.asset().screen_center[2]
+    }
+
+    /// The screen's width at `size`, metres.
+    pub fn screen_width(self, size: u8) -> f32 {
+        self.screen_size(size).x
+    }
+
+    /// Where its walls are; none for one in the open.
+    pub fn walls(self) -> Option<Walls> {
+        self.asset().walls
     }
 
     /// Room metres to world space: `seat`'s eyes at `viewer`'s origin,
@@ -825,6 +844,13 @@ mod tests {
             (picture.y - 4.0).abs() < 1e-5 && picture.x < 9.0,
             "{picture}"
         );
+    }
+
+    #[test]
+    fn only_the_park_has_no_walls_for_speakers() {
+        for room in CinemaRoom::ALL.into_iter().filter(|r| r.is_available()) {
+            assert_eq!(room.walls().is_none(), room == CinemaRoom::Park, "{room:?}");
+        }
     }
 
     #[test]

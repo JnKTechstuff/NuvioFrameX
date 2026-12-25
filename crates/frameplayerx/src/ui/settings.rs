@@ -8,7 +8,7 @@ use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
 use super::{Action, SettingsTab, UiState, View, icons};
 use crate::audio_outputs::AudioOutput;
-use crate::settings::{AUTOMATIC, HapticDeviceConfig, SCREEN_HEIGHT_MAX};
+use crate::settings::{AUTOMATIC, HapticDeviceConfig, SCREEN_HEIGHT_MAX, SoundSettings};
 use egui::{Align2, Color32, RichText, Sense, Vec2};
 
 fn tabs() -> [(SettingsTab, &'static str, &'static str); 12] {
@@ -869,6 +869,7 @@ fn sound(ui: &mut egui::Ui, v: &mut View) {
             "",
             2,
         );
+        super::player::sound_rows(r, &mut s.sound, SoundSettings::default().bass, true);
         audio_language(r, s, &mut v.state.audio_languages_open);
         audio_device(r, s, v.state, v.actions);
         let mut delay = s.audio_delay_ms as f32;

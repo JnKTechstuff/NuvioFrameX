@@ -197,6 +197,22 @@ background-grey = Grey
 background-navy = Navy
 settings-sound-heading = Sound
 settings-volume = Volume
+settings-clearer-dialogue = Clearer dialogue
+settings-clearer-dialogue-desc = Voices stand out more. High changes the mix more.
+# Short: one of Clearer dialogue's three keys.
+dialogue-off = Off
+# Short: one of Clearer dialogue's three keys.
+dialogue-low = Low
+# Short: one of Clearer dialogue's three keys.
+dialogue-high = High
+settings-softer-loud = Softer loud scenes
+settings-softer-loud-desc = Loud scenes play quieter while voices stay as loud.
+settings-virtual-surround = Virtual surround
+settings-virtual-surround-desc = 5.1 and 7.1 sound comes from speakers that stay in place as you turn your head.
+settings-cinema-speakers = Cinema speakers
+settings-cinema-speakers-desc = In a cinema, they stand behind the screen and along the walls, so each row sounds different.
+settings-bass = Bass
+settings-bass-desc = How loud the bass channel of 5.1 and 7.1 sound plays.
 settings-audio-language = Audio language
 # Short: a chip, the audio track the video starts with by itself.
 settings-audio-language-own = Video's default
@@ -693,6 +709,10 @@ adjust-position = Position
 adjust-vr = VR
 # Short: a tab.
 adjust-picture = Picture
+# Short: a tab, how the video sounds.
+adjust-sound = Sound
+# In place of what Virtual surround and Bass do, while they can't be used.
+adjust-sound-surround-only = Only when surround sound, such as 5.1 or 7.1, is playing
 # Short: a tab.
 adjust-chapters = Chapters
 # $format is a video format (180° SBS), $evidence what it was told by.

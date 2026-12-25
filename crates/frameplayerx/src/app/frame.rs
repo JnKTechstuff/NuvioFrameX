@@ -5,8 +5,9 @@ use super::*;
 use crate::skips::Offer;
 use crate::styled_subtitles::StyledSubtitles;
 use fp_media::ass::Drawn;
-use fp_render::CinemaParams;
+use fp_media::audio::surround;
 use fp_render::SubtitleOverlay;
+use fp_render::{CinemaParams, CinemaRoom};
 
 /// The cinema round a flat video: whether it showed last frame, and its
 /// house lights.
@@ -1416,6 +1417,9 @@ impl App {
             if let Some(room) = p.room_to_load(&self.settings, input.passthrough_available) {
                 renderer.load_cinema(room);
             }
+            // The cinema the sound is heard in, its room-to-world pose and its
+            // screen's size.
+            let mut sound_room = None;
             if let Some(v) = p.player.info().video_stream() {
                 video.rotation = v.rotation;
                 video.pixel_aspect = v.pixel_aspect as f32;
@@ -1436,6 +1440,7 @@ impl App {
                     );
                     let curvature = room.curvature(p.cinema_curvature(&self.settings));
                     let size = p.screen_size(&self.settings);
+                    sound_room = Some((room, pose, size));
                     video.cinema = Some(CinemaParams {
                         room,
                         pose,
@@ -1455,9 +1460,14 @@ impl App {
                 }
             }
             video.settings = s;
-            if let Some((_, rot)) = input.head {
+            let sound = self.settings.sound.of(&s);
+            p.player.set_sound(sound.into());
+            if let Some((at, rot)) = input.head {
                 let rel = anchor_rot.inverse() * rot;
                 p.player.set_head_orientation(rel.to_array());
+                let on_walls = sound.cinema_speakers;
+                p.player
+                    .set_listener(listener(sound_room, on_walls, player, at, rot));
             }
             self.subtitles(renderer, input.time, subtitles, &s);
         } else {
@@ -2074,9 +2084,88 @@ fn perf_video(
     })
 }
 
+/// Where the head at `at`, turned `rot`, is among surround sound's
+/// speakers: in a cinema's seats, given with its pose and its screen's size,
+/// when they stand `on_walls`, or else, as in a cinema without walls, with
+/// the speakers around it and the front ones towards the picture, `picture`
+/// being its anchor (turned as the picture is).
+fn listener(
+    cinema: Option<(CinemaRoom, Mat4, u8)>,
+    on_walls: bool,
+    picture: Mat4,
+    at: Vec3,
+    rot: Quat,
+) -> surround::Listener {
+    let turned = |to: Mat4| (to.to_scale_rotation_translation().1.inverse() * rot).to_array();
+    if let Some((room, pose, size)) = cinema
+        && let Some(walls) = room.walls().filter(|_| on_walls)
+    {
+        return surround::Listener {
+            position: pose.inverse().transform_point3(at).to_array(),
+            rotation: turned(pose),
+            stage: surround::Stage::Cinema(surround::Cinema {
+                screen_centre: room.screen_centre(size).to_array(),
+                screen_width: room.screen_width(size),
+                side_wall_x: walls.side_x,
+                back_wall_z: walls.back_z,
+                ceiling_y: walls.ceiling_y,
+                front_seat: room.seat(1).to_array(),
+                back_seat: room.seat(room.rows()).to_array(),
+            }),
+        };
+    }
+    surround::Listener {
+        position: [0.0; 3],
+        rotation: turned(cinema.map_or(picture, |(_, pose, _)| pose)),
+        stage: surround::Stage::Around,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sound_hears_from_the_seat_in_the_cinema() {
+        let room = CinemaRoom::Classic;
+        if !room.is_available() {
+            return;
+        }
+        let seat = room.seat(3);
+        let viewer = Mat4::from_translation(Vec3::new(1.0, 1.6, 2.0));
+        let pose = room.pose(viewer, seat);
+        // The head where the viewer is, looking at the screen: in the
+        // room, at the seat's eyes and turned to face -Z.
+        let towards = (pose.transform_point3(room.screen_centre(1)) - Vec3::new(1.0, 1.6, 2.0))
+            .with_y(0.0)
+            .normalize();
+        let rot = Quat::from_rotation_arc(Vec3::NEG_Z, towards);
+        let hears = |on_walls| {
+            let at = Vec3::new(1.0, 1.6, 2.0);
+            listener(Some((room, pose, 1)), on_walls, viewer, at, rot)
+        };
+        let l = hears(true);
+        assert!(Vec3::from_array(l.position).distance(seat) < 1e-3, "{l:?}");
+        let ahead = Quat::from_array(l.rotation) * Vec3::NEG_Z;
+        let to_screen = (room.screen_centre(1) - seat).with_y(0.0).normalize();
+        assert!(ahead.dot(to_screen) > 0.999, "{ahead} {to_screen}");
+        // Off the walls, every seat hears the same, still towards the screen.
+        let same = hears(false);
+        assert_eq!(
+            (same.stage, same.position),
+            (surround::Stage::Around, [0.0; 3])
+        );
+        assert_eq!(same.rotation, l.rotation);
+    }
+
+    #[test]
+    fn the_sound_turns_with_the_picture_outside_the_cinema() {
+        // A picture turned 40° left, the head turned 40° left: facing it.
+        let turn = Quat::from_rotation_y(40f32.to_radians());
+        let l = listener(None, true, Mat4::from_quat(turn), Vec3::ZERO, turn);
+        let ahead = Quat::from_array(l.rotation) * Vec3::NEG_Z;
+        assert!(ahead.dot(Vec3::NEG_Z) > 0.999, "{ahead}");
+    }
 
     #[test]
     fn layers_go_furthest_first() {
