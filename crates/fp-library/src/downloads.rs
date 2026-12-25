@@ -434,7 +434,7 @@ impl Library {
     /// Every download's folder, those of an earlier version's library too,
     /// for clearing away folders nothing owns.
     pub fn download_folders(&self) -> Result<HashSet<String>> {
-        self.in_use("SELECT folder FROM downloads")
+        self.in_use("downloads", "folder")
     }
 }
 

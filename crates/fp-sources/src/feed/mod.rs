@@ -416,11 +416,7 @@ impl FeedSource {
         self.with_token(
             url,
             |token| self.json("POST", url, Some("application/json"), Some(body), token),
-            |answer| {
-                answer
-                    .as_ref()
-                    .is_some_and(|v| num(v, "access").is_some_and(|a| a < 0.0))
-            },
+            |answer| answer.as_ref().is_some_and(no_access),
         )
     }
 
@@ -496,10 +492,7 @@ impl FeedSource {
                 None
             }
         };
-        if answer
-            .as_ref()
-            .is_some_and(|v| num(v, "access").is_some_and(|a| a < 0.0))
-        {
+        if answer.as_ref().is_some_and(no_access) {
             *held = Token::Refused;
             return Err(Error::Auth(redact(&self.url)));
         }
@@ -847,7 +840,7 @@ impl FeedSource {
                     .request_no_status_retry("POST", scene_url, &headers, Some(&bytes), JSON_LIMIT)?
                     .error_for_status(scene_url)
             },
-            |_| false,
+            reply_refuses_token,
         )?;
         match self.scene(url, true) {
             Ok(info) if !info.sources.is_empty() => {
@@ -1168,7 +1161,7 @@ impl Source for FeedSource {
                         .request("POST", endpoint, &headers, Some(&body), JSON_LIMIT)?
                         .error_for_status(endpoint)
                 },
-                |_| false,
+                reply_refuses_token,
             )?;
         }
         Ok(())
@@ -1185,6 +1178,17 @@ impl Source for FeedSource {
     fn delete(&self, location: &str) -> Result<()> {
         self.delete_scene(location)
     }
+}
+
+/// Whether a HereSphere server refuses the login or token, which it says in
+/// an answer with HTTP status 200.
+fn no_access(answer: &Value) -> bool {
+    num(answer, "access").is_some_and(|a| a < 0.0)
+}
+
+/// [`no_access`] for a reply that needn't be JSON.
+fn reply_refuses_token(reply: &HttpReply) -> bool {
+    serde_json::from_slice(&reply.body).is_ok_and(|v| no_access(&v))
 }
 
 fn find_group(groups: Vec<SceneGroup>, name: &str, location: &str) -> Result<Vec<Entry>> {
@@ -1856,6 +1860,67 @@ mod tests {
         assert_eq!(lock(&log).len(), before, "a refused login isn't sent again");
         assert!(matches!(wrong.list(None), Err(Error::Auth(_))));
         assert_eq!(lock(&log).len(), before + 1, "until the source is opened");
+    }
+
+    #[test]
+    fn heresphere_deletes_and_hears_of_plays_after_its_token_expired() {
+        let tokens = Arc::new(Mutex::new(0));
+        let events = Arc::new(Mutex::new(Vec::<u64>::new()));
+        let (given, heard) = (tokens.clone(), events.clone());
+        let deleted = Mutex::new(false);
+        let server = test_server::TestServer::start(move |r| {
+            let json = |v: Value| {
+                test_server::resp(
+                    200,
+                    v.to_string().into_bytes(),
+                    &[("Content-Type", "application/json")],
+                )
+            };
+            let mut newest = lock(&given);
+            if r.path() == "/heresphere/auth" {
+                *newest += 1;
+                return json(json!({"auth-token": format!("t{newest}"), "access": 1}));
+            }
+            if r.header("auth-token") != Some(format!("t{newest}").as_str()) {
+                return json(json!({"access": -1}));
+            }
+            let body: Value = serde_json::from_str(&r.body).unwrap_or_default();
+            if r.path() == "/events" {
+                lock(&heard).push(body["event"].as_u64().unwrap());
+                // Answered with nothing.
+                return test_server::resp(200, Vec::new(), &[]);
+            }
+            let mut deleted = lock(&deleted);
+            if body["deleteFile"] == Value::Bool(true) {
+                *deleted = true;
+            } else if *deleted {
+                return test_server::resp(404, Vec::new(), &[]);
+            }
+            json(
+                json!({"access": 1, "title": "Clip", "library": [], "media": [
+                    {"name": "h264", "sources": [{"resolution": 1080, "url": "/clip.mp4"}]}
+                ]}),
+            )
+        });
+        let login = std::process::id().to_string();
+        let hs = FeedSource::heresphere(&hs_config(server.url("/heresphere"), login)).unwrap();
+        hs.list(None).unwrap();
+
+        *lock(&tokens) += 1;
+        let scene = server.url("/heresphere/1");
+        let session = WatchSession::new(scene.clone(), "Clip".into(), Some(server.url("/events")));
+        let start = WatchEvent {
+            kind: WatchKind::Start,
+            position: 0.0,
+            paused: false,
+            speed: 1.0,
+        };
+        hs.report_watch(&session, start).unwrap();
+        assert_eq!(*lock(&events), [0, 1], "opened and played, each once");
+
+        *lock(&tokens) += 1;
+        hs.delete(&scene).unwrap();
+        assert_eq!(*lock(&tokens), 5, "signed in again after each");
     }
 
     /// A server without the sign-in address keeps the login in each body.

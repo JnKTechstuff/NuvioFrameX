@@ -210,7 +210,7 @@ impl Opener {
         if location.starts_with(volume::SCHEME) {
             let path = volume::resolve(location).ok_or(not_inserted())?;
             return self.open_video(None, &path).map_err(|e| OpenError {
-                gone: volume::gone(location),
+                gone: volume::gone(location, None),
                 ..e
             });
         }
@@ -223,7 +223,7 @@ impl Opener {
                 .map(|f| Arc::new(f) as Arc<dyn ByteSource>)
                 .map_err(|e| OpenError {
                     message: format!("{location}: {e}"),
-                    gone: volume::gone(location),
+                    gone: volume::gone(location, None),
                 });
         }
         if let Some(path) = location.strip_prefix("file://") {

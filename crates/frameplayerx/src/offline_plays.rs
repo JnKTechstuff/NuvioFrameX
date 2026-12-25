@@ -3,9 +3,9 @@
 
 use crate::services::Opener;
 use fp_core::source::{Entry, EntryKind};
-use fp_library::{Library, OfflinePlay};
+use fp_library::{Library, MediaId, OfflinePlay};
 use fp_sources::{Error, Source, SourceKind, WatchEvent, WatchKind};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,8 +17,9 @@ pub fn start(library: Library, opener: Arc<Opener>) {
     let spawned = std::thread::Builder::new()
         .name("fp-offline-plays".into())
         .spawn(move || {
+            let mut failed = HashMap::new();
             loop {
-                tell(&library, &opener);
+                tell(&library, &opener, &mut failed);
                 std::thread::sleep(EVERY);
             }
         });
@@ -27,11 +28,15 @@ pub fn start(library: Library, opener: Arc<Opener>) {
     }
 }
 
-fn tell(library: &Library, opener: &Opener) {
-    let plays = library.offline_plays().unwrap_or_else(|e| {
+/// Tells each server what it has to hear, until it fails to take one. Those
+/// that `failed` most often come last, so that one a server never takes
+/// doesn't keep the others from it.
+fn tell(library: &Library, opener: &Opener, failed: &mut HashMap<MediaId, u32>) {
+    let mut plays = library.offline_plays().unwrap_or_else(|e| {
         log::warn!("offline plays: {e}");
         Vec::new()
     });
+    plays.sort_by_key(|p| failed.get(&p.media_id).copied());
     let mut away = HashSet::new();
     for play in plays {
         let Some(source) = opener.source(&play.source_id) else {
@@ -46,7 +51,8 @@ fn tell(library: &Library, opener: &Opener) {
                 log::warn!("{} doesn't take an offline play: {e}", source.name());
             }
             Err(e) => {
-                log::debug!("{} can't hear of offline plays yet: {e}", source.name());
+                log::debug!("{} can't hear of an offline play yet: {e}", source.name());
+                *failed.entry(play.media_id).or_default() += 1;
                 away.insert(play.source_id);
                 continue;
             }
@@ -114,6 +120,8 @@ mod tests {
         reachable: Mutex<bool>,
         last_played: Option<i64>,
         gone: bool,
+        /// A video it lets nobody have.
+        denied: &'static str,
         told: Mutex<Vec<(String, WatchKind, f64)>>,
     }
 
@@ -142,6 +150,9 @@ mod tests {
             }
             if self.gone {
                 return Err(Error::NotFound(entry.location.clone()));
+            }
+            if entry.location == self.denied {
+                return Err(Error::Auth(entry.location.clone()));
             }
             Ok(Entry {
                 last_played: self.last_played,
@@ -177,11 +188,12 @@ mod tests {
         let server = Arc::new(server);
         let opener = Opener::new();
         opener.insert_source(server.clone());
-        tell(&library, &opener);
+        let mut failed = HashMap::new();
+        tell(&library, &opener, &mut failed);
         assert!(library.played_offline(id).unwrap(), "out of reach");
         *lock(&server.reachable) = true;
-        tell(&library, &opener);
-        tell(&library, &opener);
+        tell(&library, &opener, &mut failed);
+        tell(&library, &opener, &mut failed);
         (
             lock(&server.told).clone(),
             library.played_offline(id).unwrap(),
@@ -198,6 +210,40 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(told(earlier), (want.to_vec(), false));
+    }
+
+    #[test]
+    fn a_video_the_server_denies_does_not_keep_it_from_hearing_of_the_others() {
+        let library = Library::open_in_memory().unwrap();
+        let ids = ["mb:a", "mb:b", "mb:c"].map(|location| {
+            let id = library.upsert(&MediaUpsert::new(location, "s")).unwrap().id;
+            let session = library.start_playback(id).unwrap();
+            library.update_playback(session, 40.0, false).unwrap();
+            library.set_played_offline(id, true).unwrap();
+            id
+        });
+        let opener = Opener::new();
+        for denied in 0..3 {
+            for id in ids {
+                library.set_played_offline(id, true).unwrap();
+            }
+            let server = Arc::new(Server {
+                denied: ["mb:a", "mb:b", "mb:c"][denied],
+                ..Default::default()
+            });
+            opener.insert_source(server.clone());
+            // Out of reach for a while first, when each fails in turn.
+            let mut failed = HashMap::new();
+            for _ in 0..7 {
+                tell(&library, &opener, &mut failed);
+            }
+            *lock(&server.reachable) = true;
+            for _ in 0..3 {
+                tell(&library, &opener, &mut failed);
+            }
+            let left = ids.map(|id| library.played_offline(id).unwrap());
+            assert_eq!(left, [0, 1, 2].map(|i| i == denied));
+        }
     }
 
     #[test]
