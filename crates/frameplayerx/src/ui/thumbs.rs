@@ -186,13 +186,6 @@ impl Thumbs {
         self.order.retain(|k| !remote(k));
     }
 
-    /// Forgets every texture after the library is cleared and IDs are reused.
-    pub fn clear(&mut self) {
-        self.textures.clear();
-        self.order.clear();
-        self.failed.clear();
-        self.stale.extend(self.pending.drain());
-    }
 }
 
 /// Paints `tex` filling `rect` (cropped to its aspect) with rounded corners.
