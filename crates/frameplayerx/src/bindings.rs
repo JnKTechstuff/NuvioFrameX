@@ -362,28 +362,30 @@ impl HandBindings {
 /// grip makes X/Y chapters, A a bookmark, the thumbstick press subtitles and
 /// its left / right single frames, and the left grip makes D-pad left (the
 /// adjust panel) the next preset.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bindings {
     pub left: HandBindings,
-    #[serde(serialize_with = "save_right")]
     pub right: HandBindings,
-    /// Saved since the right grip's left / right steps frames: Nothing there
-    /// was chosen, not the default.
-    steps_frames: bool,
 }
 
-/// Leaves out what a version from before frames could be stepped can't read,
-/// for which it would drop every setting. It is the default, so it reads
-/// back.
-fn save_right<S: serde::Serializer>(right: &HandBindings, s: S) -> Result<S::Ok, S::Error> {
-    use serde::ser::Error;
-    let mut v = serde_json::to_value(right).map_err(S::Error::custom)?;
-    if right.grip_x == AxisAction::Frames
-        && let Some(v) = v.as_object_mut()
-    {
-        v.remove("grip_x");
+impl Serialize for Bindings {
+    /// A version from before frames could be stepped drops every setting
+    /// over an action it can't read, so the default that steps them is saved
+    /// as the Nothing it replaced. `steps_frames` tells it from a Nothing
+    /// that was chosen.
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut right = self.right.clone();
+        let steps_frames = right.grip_x == AxisAction::Frames;
+        if steps_frames {
+            right.grip_x = AxisAction::Nothing;
+        }
+        let mut b = s.serialize_struct("Bindings", 3)?;
+        b.serialize_field("left", &self.left)?;
+        b.serialize_field("right", &right)?;
+        b.serialize_field("steps_frames", &steps_frames)?;
+        b.end()
     }
-    v.serialize(s)
 }
 
 impl<'de> Deserialize<'de> for Bindings {
@@ -404,9 +406,10 @@ impl<'de> Deserialize<'de> for Bindings {
         let mut b = Bindings {
             left: hand("left", &defaults.left)?,
             right: hand("right", &defaults.right)?,
-            steps_frames: true,
         };
-        if saved.get("steps_frames").is_none() && b.right.grip_x == AxisAction::Nothing {
+        // Not there in a file from before frames could be stepped.
+        let chosen = saved.get("steps_frames") == Some(&serde_json::Value::Bool(false));
+        if b.right.grip_x == AxisAction::Nothing && !chosen {
             b.right.grip_x = AxisAction::Frames;
         }
         Ok(b)
@@ -472,7 +475,6 @@ impl Default for Bindings {
                     ..GripButtons::default()
                 },
             },
-            steps_frames: true,
         }
     }
 }

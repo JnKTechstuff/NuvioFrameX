@@ -942,6 +942,43 @@ mod tests {
     }
 
     #[test]
+    fn stepping_frames_and_a_chosen_nothing_survive_every_start() {
+        use crate::bindings::AxisAction;
+
+        let dir = std::env::temp_dir().join(format!("fp-frames-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        for (saved, on_the_grip) in [
+            // Before frames could be stepped.
+            (r#"{"grip_x": "nothing"}}"#, AxisAction::Frames),
+            // 0.25.0-beta.4, which put the old default back as it saved.
+            (
+                r#"{"grip_x": "nothing"}, "steps_frames": true}"#,
+                AxisAction::Frames,
+            ),
+            (
+                r#"{"grip_x": "nothing"}, "steps_frames": false}"#,
+                AxisAction::Nothing,
+            ),
+            (r#"{"grip_x": "zoom"}}"#, AxisAction::Zoom),
+        ] {
+            let saved = format!(r#"{{"controls": {{"right": {saved}}}"#);
+            std::fs::write(&path, &saved).unwrap();
+            for start in 1..=3 {
+                let s = Settings::load(&path);
+                assert_eq!(
+                    s.controls.right.grip_x, on_the_grip,
+                    "start {start}: {saved}"
+                );
+                s.save(&path).unwrap();
+                let json = std::fs::read_to_string(&path).unwrap();
+                assert!(!json.contains("\"frames\""), "{json}");
+            }
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn presets_get_free_names_and_next_goes_round() {
         let mut s = Settings::default();
         let view = |zoom| ViewSettings {
