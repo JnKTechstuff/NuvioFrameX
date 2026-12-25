@@ -185,7 +185,6 @@ impl Thumbs {
         self.failed.retain(|k| !remote(k));
         self.order.retain(|k| !remote(k));
     }
-
 }
 
 /// Paints `tex` filling `rect` (cropped to its aspect) with rounded corners.
