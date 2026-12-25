@@ -24,18 +24,20 @@ A VR video player for the Valve Steam Frame. It plays flat, 180°, 360° and fis
 
 ## Features
 
-- **Video formats**: flat, 180°, 360° and fisheye videos in 2D or 3D, 3D Blu-rays and MV-HEVC 3D films, detected automatically in MP4, MKV and most other files
-- **Smooth 8K**: HEVC and H.264 up to 8K on the Frame's own video decoder, and AV1 on SteamOS 0.5.10 and later, with the display at 120 Hz and full detail where you look
-- **HDR**: HDR10, HLG and Dolby Vision videos fitted to the Frame's screen
-- **Cinema**: two halls with rows of seats, a den high over Manhattan and an open-air screening under the stars, with lights that dim as the film starts
-- **Your videos**: from the headset, a microSD card, a USB drive, a network share, Jellyfin, Emby, Plex, or any server with a DeoVR feed or HereSphere API, with downloads to watch offline
-- **Watch history, Up next and playlists**: carry on where you left off, skip intros and credits, go on to a series' next episode, and queue videos from any source
-- **Sound**: 5.1 and 7.1 sound from speakers that stay in place around you, clearer voices and softer loud scenes
-- **Subtitles**: from the video, a file beside it or OpenSubtitles, starting in your language, with a size, place and timing you can change
-- **Adjustments**: position, depth, exposure and colours for each video, and a screen that follows you lying down
-- **Passthrough**: your room around a flat screen, around the people in passthrough videos, and behind green or blue screens
-- **Controls**: the controllers, a keyboard, mouse or media remote, your phone, or hands-free, with every button and key yours to change
-- **Languages**: the interface, the on-screen keyboard and the phone remote in eight languages
+- **Video formats**: flat, 180°, 360° and fisheye videos in 2D or 3D, 3D Blu-rays and MV-HEVC 3D films, in MP4, MKV and most other files, with the format detected automatically
+- **Hardware decoding**: HEVC, H.264 and AV1 up to 8K on the Frame's own video decoder
+- **Performance**: 8K 60 fps video, including 10-bit, at full frame rate with the display at 120 Hz, eye-tracked foveated rendering and the CPU almost idle
+- **HDR**: HDR10, HLG and Dolby Vision, tone mapped for the Frame's display
+- **Virtual cinemas**: a classic cinema, a luxury one with recliners, a den high over Manhattan and an open-air cinema under the stars, with lights that dim when the film starts
+- **Your videos**: play from the headset, a microSD card, a USB drive, a network share, Jellyfin, Emby, Plex, or any server with a DeoVR feed or HereSphere API, or download videos to watch offline
+- **Watch history, Up next and playlists**: resume where you left off, skip intros and credits, continue to a series' next episode, and queue videos from any source
+- **Sound**: virtual surround sound for 5.1 and 7.1 videos, clearer dialogue and quieter loud scenes
+- **Subtitles**: SRT, ASS, WebVTT, Blu-ray, DVD and more, built into the video, from a separate file or from OpenSubtitles, with a size, position and timing you can change
+- **Adjustments**: change the position, depth, exposure and colours of each video, and watch lying down with the screen following your head
+- **Passthrough**: see your room around a flat screen, around the people in passthrough videos, or in place of a green or blue screen
+- **Controls**: use the controllers, a keyboard, a mouse, a media remote or your phone, and choose what the buttons and keys do
+- **Hands-free**: point with your head, or use your hands with a third-party hand tracking app
+- **Languages**: the app, on-screen keyboard and phone remote in eight languages
 - **No FramePlayerX account or tracking**: it connects only to the servers and services you set up or use, and to check for updates
 
 Every feature, in more detail, is on the website's [Features page](https://frameplayerx.org.uk/features).

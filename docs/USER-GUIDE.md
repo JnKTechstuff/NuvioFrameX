@@ -1014,8 +1014,12 @@ You can also type on [your phone](#remote-control).
 
 ### Hands-free navigation
 
-To use FramePlayerX without a controller, press the hands-free key (a person in
-a frame) in the library's top bar and put the controllers down.
+There are two ways to use FramePlayerX without a controller: point with your
+head, which is built in, or use your hands with a third-party hand tracking app
+for the Frame.
+
+**With your head:** press the hands-free key (a person in a frame) in the
+library's top bar and put the controllers down.
 
 - **To press something**, point your head at it and hold still until the ring
   round the dot fills. **Hold time** in Settings › Controller sets how long
@@ -1028,6 +1032,10 @@ a frame) in the library's top bar and put the controllers down.
 
 **Recenter** takes the place of **Screen follows you** on the control bar, as
 menus that follow your head couldn't be pointed at.
+
+**With your hands:** leave the hands-free key off. Point with your hand and
+pinch to press. [Moving the screen and panels](#moving-the-screen-and-panels)
+still needs a controller or a mouse.
 
 ## Video formats
 
@@ -1134,7 +1142,7 @@ video starts with.
 | Video | H.264, HEVC (8- and 10-bit, and MV-HEVC 3D), AV1, VP9, VP8, VC-1, WMV, MPEG-4, MPEG-2, MPEG-1 and ProRes |
 | HDR | HDR10, HLG and Dolby Vision |
 | Audio | AAC, AC-3 and E-AC-3, Opus, Vorbis, FLAC, MP3, DTS, TrueHD, WMA, PCM, and spatial (ambisonic) audio that follows your head |
-| Subtitles | SRT, ASS and SSA (with their styles), WebVTT, Blu-ray SUP, and text or picture subtitles inside the video |
+| Subtitles | SRT, ASS and SSA (with their styles), WebVTT, Blu-ray SUP, and text or picture subtitles (Blu-ray, DVD, DVB) inside the video |
 
 Which of these the Frame decodes in hardware is under
 [Hardware decoding](#hardware-decoding).
