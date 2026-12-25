@@ -2,7 +2,7 @@
 // guide's sections, and each "## " section becomes /guide/<its anchor>; the
 // same for the developer guide under /developers. Anchors are the ones GitHub
 // makes, so links written for GitHub still land; links to other files in the
-// repository go to GitHub.
+// repository go to GitHub. The README's credits become /credits.
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, posix } from "node:path";
 import { Lexer, Marked } from "marked";
@@ -34,6 +34,37 @@ export async function buildGuides(root, output) {
       .replace(`href="/${guide.path}"`, `href="/${guide.path}" aria-current="page"`);
     await writeGuide(guide, guides, { root, output, nav, footer });
   }
+  await writeCredits({ root, output, nav: header.replace('href="/" aria-current="page"', 'href="/"'), footer });
+}
+
+// The README's "## Credits" section as a page of its own.
+async function writeCredits({ root, output, nav, footer }) {
+  const source = (await readFile(join(root, "README.md"), "utf8")).replaceAll("\r\n", "\n");
+  const { tokens, sections } = outline(source);
+  const section = sections.find((one) => one.slug === "credits");
+  if (!section) throw new Error("README.md has no Credits section");
+  const marked = new Marked({
+    renderer: {
+      heading({ tokens: inline, depth, slug: id }) {
+        return `<h${depth - 1} id="${id}">${this.parser.parseInline(inline)}</h${depth - 1}>\n`;
+      },
+      link({ href, tokens: inline }) {
+        const text = this.parser.parseInline(inline);
+        const outside = /^[a-z][a-z0-9+.-]*:/i.test(href);
+        const target = outside ? href : href.startsWith("#") ? `${REPO}${href}` : `${REPO}/blob/main/${href}`;
+        return `<a href="${escape(target)}">${text}</a>`;
+      },
+    },
+  });
+  const shown = section.tokens.filter((token) => token.type !== "hr");
+  const html = marked.Parser.parse(Object.assign(shown, { links: tokens.links }), marked.defaults);
+  const main = `    <div class="wrap credits">
+      <article class="prose">
+${html}      </article>
+    </div>
+`;
+  const description = summary(section.tokens);
+  await writeFile(join(output, "credits.html"), page({ title: "Credits · FramePlayerX", description, path: "credits", nav, footer, main }));
 }
 
 // A guide's sections, and which section's page each heading is on.

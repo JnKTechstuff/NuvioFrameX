@@ -229,8 +229,8 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
   a [cinema room](#cinema-rooms) from that row.
 - `tools/marketing-preview.sh OUT_DIR` renders the README's and the website's
   pictures, from films and panoramas that may be shown freely. Its header lists
-  the credits they need. The pictures with the Alps ride were made apart, and
-  the control bar over it was recorded on the headset.
+  the credits they need, which go in the README. The pictures with the Alps
+  ride were made apart, and the control bar over it was recorded on the headset.
 
 ### Other modes
 
@@ -883,7 +883,8 @@ The `workers.dev` address stays active for copies of the app that use it.
 `site/` holds the pages. The user guide (`/guide`) and this guide
 (`/developers`) are made from `docs/USER-GUIDE.md` and `docs/DEVELOPMENT.md`
 when the site is built, with a page for each `## ` section, so edit the
-Markdown. Links to other files in the repository go to GitHub.
+Markdown. Links to other files in the repository go to GitHub. The credits page
+(`/credits`) is the README's Credits section.
 
 To see it on your computer, with Node.js 24, run this from the repository's
 root:
@@ -897,7 +898,7 @@ npx --yes wrangler@4.161.0 dev --config tools/crash-relay/wrangler.toml
 - The build script writes `dist/website/`: the pages, the logo, the app's font,
   `install.sh` and `sitemap.xml`.
 - The pages in `site/` repeat the same header and footer, so change them in
-  every page. The guides take theirs from `site/index.html`.
+  every page. The guides and the credits take theirs from `site/index.html`.
 - `site/_redirects` sends old addresses to where their content went.
 
 `.github/workflows/cloudflare.yml` deploys changes on `main`. It needs the

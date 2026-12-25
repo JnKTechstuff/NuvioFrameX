@@ -1,7 +1,7 @@
 {
   "name": "frameplayerx-website",
   "private": true,
-  "description": "Builds the website: site/ plus the guides rendered from docs/",
+  "description": "Builds the website: site/ plus the guides and the credits rendered from Markdown",
   "devDependencies": {
     "marked": "18.1.2"
   }

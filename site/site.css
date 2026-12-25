@@ -1161,35 +1161,32 @@ h3 {
   background: rgb(255 94 91 / 0.14);
 }
 
+/* The credits page: the README's section on its own. */
+
+.credits {
+  padding-block: 3rem 4rem;
+}
+
 /* Footer */
 
 .site-footer {
-  padding-block: 3rem;
+  padding-block: 3rem 2rem;
   border-top: 1px solid var(--line);
   color: var(--text-3);
-  font-size: 0.9375rem;
+  font-size: 0.875rem;
 }
 
-.footer-grid {
+.footer-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 2rem;
-}
-
-.footer-grid .brand {
-  font-size: 1rem;
-}
-
-.footer-grid p {
-  max-width: 34rem;
-  margin-top: 0.85rem;
+  grid-template-columns: minmax(0, 34rem) auto;
+  justify-content: space-between;
+  gap: 1.25rem 3rem;
 }
 
 .footer-links {
   display: flex;
   flex-wrap: wrap;
   align-content: start;
-  justify-content: flex-end;
   gap: 0.5rem 1.5rem;
   padding: 0;
   list-style: none;
@@ -1203,22 +1200,6 @@ h3 {
 .footer-links a:hover {
   color: var(--text);
   text-decoration: underline;
-}
-
-.site-footer .credits {
-  margin-top: 2rem;
-  font-size: 0.875rem;
-}
-
-.site-footer .fine {
-  margin-top: 2rem;
-  padding-top: 1.5rem;
-  border-top: 1px solid var(--line);
-  font-size: 0.875rem;
-}
-
-.fine a {
-  color: inherit;
 }
 
 /* Narrower screens */
@@ -1251,7 +1232,7 @@ h3 {
 }
 
 @media (max-width: 52rem) {
-  .hero-grid, .split, .split.reverse, .install-grid, .footer-grid {
+  .hero-grid, .split, .split.reverse, .install-grid, .footer-row {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -1265,10 +1246,6 @@ h3 {
 
   .specs {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .footer-links {
-    justify-content: flex-start;
   }
 
   /* A guide's sections above the page instead of beside it. */

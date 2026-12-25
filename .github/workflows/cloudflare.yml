@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'site/**'
+      - 'README.md'
       - 'docs/USER-GUIDE.md'
       - 'docs/DEVELOPMENT.md'
       - 'assets/*.svg'

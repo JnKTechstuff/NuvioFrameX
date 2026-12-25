@@ -1652,7 +1652,7 @@ awkward. You can help:
 
 Ask on [Discord](https://discord.gg/tDZRuZDY7d), or
 [report a problem on GitHub](https://github.com/remotesojourner/frameplayerx/issues/new?template=bug_report.md).
-**Settings › About** has links to both. The email address is on
+**Settings › About** has links to both. You can also email us from
 [the website](https://frameplayerx.org.uk/#help).
 
 **Send diagnostics first:** press **Send diagnostics** in **Settings › About**
