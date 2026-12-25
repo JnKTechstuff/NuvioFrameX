@@ -1411,7 +1411,7 @@ impl Library {
 
     /// Deletes every video with everything attached to it (history, tags,
     /// markers, playlist entries; playlists stay, emptied) and their
-    /// thumbnail and preview strip files. Videos hidden by the user are left
+    /// thumbnail files. Videos hidden by the user are left
     /// as they are. Videos come back when a scan finds them or when they are
     /// played again. Returns how many were removed.
     pub fn clear_library(&self) -> Result<usize> {
@@ -1424,9 +1424,7 @@ impl Library {
             )?
             .into_iter()
             .flat_map(|r| {
-                r.thumbnail
-                    .into_iter()
-                    .chain(r.preview_strip.map(|s| s.path))
+                r.thumbnail.into_iter()
             })
             .collect();
             let n = c.execute(
