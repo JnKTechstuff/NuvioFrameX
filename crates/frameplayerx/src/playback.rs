@@ -2148,6 +2148,11 @@ impl Playback {
     /// With `automatic`, goes past the intro the video got to; whether it
     /// did. Called without it too, to know how far the video has been.
     pub fn skip_intro(&mut self, automatic: bool) -> bool {
+        // Counted as got to, the end would make the intro one gone back to
+        // when the video is played again.
+        if self.player.state() == PlayerState::Ended {
+            return false;
+        }
         let (t, duration) = (self.player.position(), self.player.duration());
         let to = self
             .skips
@@ -3715,6 +3720,44 @@ mod tests {
                 changed |= pb.poll_format(&self.library);
             }
             changed
+        }
+    }
+
+    #[test]
+    fn an_intro_is_skipped_again_when_the_video_is_played_again() {
+        use fp_core::source::{Segment, SegmentKind};
+
+        let clip = Clip::new("camera_clip.mp4");
+        let mut pb = clip.play();
+        let mut entry = Entry::new("clip", &clip.location, EntryKind::Video);
+        entry.segments = vec![Segment {
+            kind: SegmentKind::Intro,
+            start: 0.0,
+            end: Some(1.5),
+        }];
+        pb.request.entry = Some(entry);
+        let mut skips = 0;
+        for played in 1..=3 {
+            let until = Instant::now() + Duration::from_secs(20);
+            while pb.player.state() != PlayerState::Ended {
+                assert!(
+                    Instant::now() < until,
+                    "never ended: {:?}",
+                    pb.player.error()
+                );
+                skips += usize::from(pb.skip_intro(true));
+                // It plays on only as its frames are shown.
+                pb.player.current_frame();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!(skips, played);
+            // As the app does in each frame while it waits at the end.
+            for _ in 0..3 {
+                pb.skips.ended();
+                assert!(!pb.skip_intro(true));
+            }
+            pb.player.seek(0.0, false);
+            pb.player.play();
         }
     }
 
