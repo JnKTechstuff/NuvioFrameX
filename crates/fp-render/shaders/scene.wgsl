@@ -593,6 +593,19 @@ fn shade(in: VsOut, comfort: bool, glow: bool) -> vec4<f32> {
     return mix(around, out, cover);
 }
 
+fn yuv_to_rgb(y: f32, c: vec2<f32>) -> vec3<f32> {
+    let yuv = vec3<f32>(y, c) * params.yuv_offset.w - params.yuv_offset.xyz;
+    return vec3<f32>(dot(params.yuv_r.xyz, yuv), dot(params.yuv_g.xyz, yuv), dot(params.yuv_b.xyz, yuv));
+}
+
+fn sample_yuv(uv: vec2<f32>) -> vec3<f32> {
+    return yuv_to_rgb(luma_read(uv), chroma_read(uv));
+}
+
+fn luma_at(uv: vec2<f32>) -> f32 {
+    return luma_read(uv) * params.yuv_offset.w;
+}
+
 // What is round a flat screen (and the menus) where nothing else is drawn:
 // the background colour, or the aurora (src/sky.rs) in a starry sky all
 // round. With a floor, you stand on a tiled platform at the play space's
