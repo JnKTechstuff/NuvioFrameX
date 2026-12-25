@@ -36,6 +36,8 @@ What the installer does:
      `frameplayerx-install` does over SSH. Steam has to close first (the
      installer asks), and the entry appears back in Gaming Mode.
    - **auto** (the default): live, else file.
+5. Deletes what it downloaded, earlier downloads too. An install that
+   failed keeps its download for the next try.
 
 The entry, app id, `VR` tag and artwork names match
 `crates/frameplayerx-install/src/shortcut.rs`, so the two installers update

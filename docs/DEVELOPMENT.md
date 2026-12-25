@@ -635,7 +635,7 @@ checked again; any other is checked once a day with `If-None-Match` /
 | `~/frameplayerx` | The app: binary, launcher, `lib/` (FFmpeg with dav1d, libass, FriBidi), artwork, `VERSION` |
 | `~/frameplayerx.old` | The previous version, kept for rollback |
 | `~/.config/frameplayerx` | `settings.json`, `sources.json` (passwords, readable only by the user) and the optional `env` file |
-| `~/.local/share/frameplayerx` | The database, `running.lock`, `frameplayerx.log` (and `.log.old`), and `Interactive/`, searched for scripts not next to their video |
+| `~/.local/share/frameplayerx` | The database, `running.lock`, `frameplayerx.log` (and `.log.old`), `updates/` (downloaded updates, deleted once that version or a later one runs), and `Interactive/`, searched for scripts not next to their video |
 | `~/.cache/frameplayerx` | `thumbnails/` (made thumbnails and the frames where videos were left off), `images/` (server pictures), and `feeds/`: each scene feed's last listing, shown at once the next time it's opened (readable only by the user: its URLs can carry the server's API key) |
 
 ## Running without a headset

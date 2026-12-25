@@ -384,7 +384,7 @@ impl App {
             total: u.artifact.size,
         };
         self.jobs.spawn("update-install", move || {
-            let dir = fp_core::dirs::data_dir().join("updates");
+            let dir = updates_dir();
             let cancel = AtomicBool::new(false);
             let mut last = Instant::now();
             let r = std::fs::create_dir_all(&dir)
@@ -415,6 +415,21 @@ impl App {
                 }),
                 Err(e) => Job::Update(UpdateStatus::Failed(e)),
             }
+        });
+    }
+
+    /// Deletes the downloaded updates that are installed by now.
+    pub(super) fn clear_old_updates(&self) {
+        let Ok(current) = fp_updater::Version::parse(env!("CARGO_PKG_VERSION")) else {
+            return;
+        };
+        self.jobs.spawn("update-cleanup", move || {
+            match fp_updater::clear_downloads(&updates_dir(), &current) {
+                Ok(0) => {}
+                Ok(freed) => log::info!("updates: {} MB of old downloads deleted", freed >> 20),
+                Err(e) => log::warn!("updates: old downloads stay: {e}"),
+            }
+            Job::Done
         });
     }
 
@@ -1397,6 +1412,11 @@ fn remove_from_browse(b: &mut Browse, keys: &[String], thumbs: &mut ui::thumbs::
             true
         }
     });
+}
+
+/// Where updates are downloaded to.
+fn updates_dir() -> std::path::PathBuf {
+    fp_core::dirs::data_dir().join("updates")
 }
 
 /// Why an update check couldn't be made: GitHub turned away this network,
