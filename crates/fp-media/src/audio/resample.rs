@@ -235,7 +235,10 @@ mod tests {
         for (mask, channels) in [(FIVE_ONE_SIDE, 6), (FIVE_ONE_BACK, 6), (SEVEN_ONE, 8)] {
             for ch in 0..channels {
                 let theirs = levels(Layout::Stereo, mask, ch);
-                let ours = surround::downmix(&levels(Layout::Surround, mask, ch));
+                let ours = surround::downmix(
+                    &levels(Layout::Surround, mask, ch),
+                    &[1.0; surround::CHANNELS],
+                );
                 for (a, b) in theirs.iter().zip(&ours) {
                     assert!((a - b).abs() < 1e-5, "{mask:x} {ch}: {theirs:?} {ours:?}");
                 }

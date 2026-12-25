@@ -4,11 +4,11 @@ use super::theme::Weight;
 use super::widgets::{Kind, ListArea, Tip};
 use super::{Action, PartMark, View, depth, fmt_time, icons, premium, theme, widgets};
 use crate::playback::{MAX_DELAY_MS, Quality, Timing, TrackKind};
-use crate::settings::SCREEN_HEIGHT_MAX;
+use crate::settings::{SCREEN_HEIGHT_MAX, SoundSettings};
 use crate::subtitles::Pick;
 use egui::{Align, Color32, Layout, RichText, Sense, Vec2};
 use fp_core::format::{Projection, StereoLayout, VideoFormat};
-use fp_core::view::{BackgroundEnvironment, SUBTITLE_COLOUR, TV_GAMMA, ViewSettings};
+use fp_core::view::{BackgroundEnvironment, Dialogue, SUBTITLE_COLOUR, TV_GAMMA, ViewSettings};
 use fp_media::PlayerState;
 use fp_render::CinemaRoom;
 
@@ -1503,12 +1503,13 @@ fn held_point(held: Option<f32>, x: f32) -> f32 {
     held.filter(|h| (h - x).abs() <= SEEK_HOLD).unwrap_or(x)
 }
 
-fn tabs() -> [(&'static str, &'static str); 7] {
+fn tabs() -> [(&'static str, &'static str); 8] {
     [
         (icons::FRAME_CORNERS, tr!("adjust-format")),
         (icons::ARROWS_OUT_CARDINAL, tr!("adjust-position")),
         (icons::CUBE, tr!("adjust-vr")),
         (icons::SUN, tr!("adjust-picture")),
+        (icons::SPEAKER_HIGH, tr!("adjust-sound")),
         (icons::EYEGLASSES, tr!("settings-passthrough")),
         (icons::LIST, tr!("adjust-chapters")),
         (icons::VIBRATE, tr!("settings-haptics")),
@@ -1517,18 +1518,23 @@ fn tabs() -> [(&'static str, &'static str); 7] {
 
 /// The VR tab in [`tabs`].
 const VR_TAB: usize = 2;
+/// The Sound tab in [`tabs`].
+const SOUND_TAB: usize = 4;
+/// The Chapters tab in [`tabs`], the first without adjustments to save.
+const CHAPTERS_TAB: usize = 6;
 /// The Haptics tab in [`tabs`].
-const HAPTICS_TAB: usize = 6;
+const HAPTICS_TAB: usize = 7;
 
 /// The tabs shown, by their place in [`tabs`]: VR only for a 3D 180°, 360°
 /// or fisheye video not shown in 2D, as its depth and eye alignment do
-/// nothing for a flat screen and would only pull one picture apart, and
-/// Haptics only while haptics are on.
-fn tabs_shown(format: VideoFormat, in_2d: bool, haptics: bool) -> Vec<usize> {
+/// nothing for a flat screen and would only pull one picture apart, Sound
+/// only for a video that has it, and Haptics only while haptics are on.
+fn tabs_shown(format: VideoFormat, in_2d: bool, sound: bool, haptics: bool) -> Vec<usize> {
     let vr = format.stereo.is_stereo() && !in_2d && format.projection != Projection::Flat;
     (0..tabs().len())
         .filter(|&i| match i {
             VR_TAB => vr,
+            SOUND_TAB => sound,
             HAPTICS_TAB => haptics,
             _ => true,
         })
@@ -1562,7 +1568,12 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
             v.actions,
         );
         let all = tabs();
-        let shown = tabs_shown(pb.format, pb.settings.in_2d, v.settings.haptics_enabled);
+        let shown = tabs_shown(
+            pb.format,
+            pb.settings.in_2d,
+            pb.player.info().audio_streams().next().is_some(),
+            v.settings.haptics_enabled,
+        );
         if !shown.contains(&v.state.adjust_tab) {
             v.state.adjust_tab = 0;
         }
@@ -1588,7 +1599,7 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
                 .cinema_room(v.settings, v.passthrough_available)
                 .is_some();
         // Save and reset stay at the bottom while the page scrolls.
-        let footer = !editing && v.state.adjust_tab <= 4;
+        let footer = !editing && v.state.adjust_tab < CHAPTERS_TAB;
         let footer_h = if footer { 64.0 } else { 0.0 };
         let page = ui.available_height() - footer_h;
         egui::ScrollArea::vertical()
@@ -1633,7 +1644,11 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
                             .is_some_and(|v| v.transfer == fp_media::info::Transfer::Sdr);
                         picture_tab(ui, &mut pb.settings, standard);
                     }
-                    4 => {
+                    SOUND_TAB => {
+                        let surround = plays_surround(pb);
+                        sound_tab(ui, &mut pb.settings, &v.settings.sound, surround);
+                    }
+                    5 => {
                         // Round a flat video only, and for every one, as the
                         // room is the same.
                         if pb.format.projection == Projection::Flat
@@ -1657,7 +1672,7 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
                             v.actions,
                         );
                     }
-                    5 => chapters_tab(ui, pb, v.actions),
+                    CHAPTERS_TAB => chapters_tab(ui, pb, v.actions),
                     _ => haptics_tab(ui, pb.script_count, v.settings, v.devices),
                 }
                 if pb.settings != before {
@@ -2259,6 +2274,85 @@ pub(super) fn picture_tab(ui: &mut egui::Ui, s: &mut ViewSettings, tv: bool) {
 }
 
 /// Save, reset and keyframes, below the page.
+/// Whether the sound playing has more channels than stereo, all of them
+/// speakers': what the player gets, as a server's conversion may have mixed
+/// it down.
+fn plays_surround(pb: &crate::playback::Playback) -> bool {
+    pb.player.audio_stream().is_some_and(|at| {
+        let mut streams = pb.player.info().audio_streams();
+        streams.any(|s| s.index == at && s.channels > 2 && !s.ambisonic)
+    })
+}
+
+/// How this video sounds: `global`'s settings until one is changed here.
+fn sound_tab(ui: &mut egui::Ui, view: &mut ViewSettings, global: &SoundSettings, surround: bool) {
+    let before = global.of(view);
+    let mut s = before;
+    widgets::rows(ui, |r| sound_rows(r, &mut s, surround));
+    if s.clearer_dialogue != before.clearer_dialogue {
+        view.clearer_dialogue = Some(s.clearer_dialogue);
+    }
+    if s.softer_loud_scenes != before.softer_loud_scenes {
+        view.softer_loud_scenes = Some(s.softer_loud_scenes);
+    }
+    if s.virtual_surround != before.virtual_surround {
+        view.virtual_surround = Some(s.virtual_surround);
+    }
+    if s.cinema_speakers != before.cinema_speakers {
+        view.cinema_speakers = Some(s.cinema_speakers);
+    }
+}
+
+/// The rows on how a video sounds. Without `surround`, those that change
+/// only that say so, greyed out.
+pub(super) fn sound_rows(r: &mut widgets::Rows, s: &mut SoundSettings, surround: bool) {
+    r.row(
+        tr!("settings-clearer-dialogue"),
+        Some(tr!("settings-clearer-dialogue-desc")),
+        |ui| {
+            // Laid out right to left.
+            for d in Dialogue::ALL.into_iter().rev() {
+                let label = match d {
+                    Dialogue::Off => tr!("dialogue-off"),
+                    Dialogue::Low => tr!("dialogue-low"),
+                    Dialogue::High => tr!("dialogue-high"),
+                };
+                if widgets::chip(ui, label, s.clearer_dialogue == d).clicked() {
+                    s.clearer_dialogue = d;
+                }
+            }
+        },
+    );
+    r.switch(
+        tr!("settings-softer-loud"),
+        Some(tr!("settings-softer-loud-desc")),
+        &mut s.softer_loud_scenes,
+    );
+    let desc = |text| {
+        Some(if surround {
+            text
+        } else {
+            tr!("adjust-sound-surround-only")
+        })
+    };
+    r.row(
+        tr!("settings-virtual-surround"),
+        desc(tr!("settings-virtual-surround-desc")),
+        |ui| {
+            ui.add_enabled_ui(surround, |ui| widgets::switch(ui, &mut s.virtual_surround));
+        },
+    );
+    r.row(
+        tr!("settings-cinema-speakers"),
+        desc(tr!("settings-cinema-speakers-desc")),
+        |ui| {
+            ui.add_enabled_ui(surround && s.virtual_surround, |ui| {
+                widgets::switch(ui, &mut s.cinema_speakers)
+            });
+        },
+    );
+}
+
 fn adjust_footer(ui: &mut egui::Ui, pb: &crate::playback::Playback, actions: &mut Vec<Action>) {
     ui.add_space(10.0);
     ui.horizontal(|ui| {
@@ -4367,14 +4461,17 @@ mod tests {
     #[test]
     fn the_vr_tab_shows_only_for_3d_vr_videos() {
         use fp_core::format::Projection as P;
-        let shown = |p, s| tabs_shown(VideoFormat::new(p, s), false, false).contains(&VR_TAB);
+        let shown = |p, s| tabs_shown(VideoFormat::new(p, s), false, true, false).contains(&VR_TAB);
         assert!(shown(P::EQUIRECT_180, StereoLayout::SideBySide));
         assert!(shown(P::EQUIRECT_360, StereoLayout::TopBottom));
         assert!(!shown(P::EQUIRECT_360, StereoLayout::Mono), "one picture");
         assert!(!shown(P::Flat, StereoLayout::SideBySide), "a flat screen");
         assert!(!shown(P::Flat, StereoLayout::Mono));
         let vr180 = VideoFormat::new(P::EQUIRECT_180, StereoLayout::SideBySide);
-        assert!(!tabs_shown(vr180, true, false).contains(&VR_TAB), "in 2D");
+        assert!(
+            !tabs_shown(vr180, true, true, false).contains(&VR_TAB),
+            "in 2D"
+        );
     }
 
     #[test]
@@ -4387,8 +4484,9 @@ mod tests {
     #[test]
     fn hidden_tabs_keep_the_others_places() {
         let flat = VideoFormat::new(Projection::Flat, StereoLayout::Mono);
-        assert_eq!(tabs_shown(flat, false, false), [0, 1, 3, 4, 5]);
-        assert_eq!(tabs_shown(flat, false, true), [0, 1, 3, 4, 5, HAPTICS_TAB]);
+        let shown = |sound, haptics| tabs_shown(flat, false, sound, haptics);
+        assert_eq!(shown(true, false), [0, 1, 3, SOUND_TAB, 5, CHAPTERS_TAB]);
+        assert_eq!(shown(false, true), [0, 1, 3, 5, CHAPTERS_TAB, HAPTICS_TAB]);
     }
 
     #[test]

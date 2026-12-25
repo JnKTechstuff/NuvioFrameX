@@ -61,6 +61,16 @@ Ubuntu Light, Hack, Noto Emoji and emoji-icon-font, which egui builds in as
   License 1.1 and MIT; texts in rust-crates-extra.txt.
   Source: https://github.com/emilk/egui (crates/epaint_default_fonts)
 
+Sound data embedded in the frameplayerx binary:
+
+SADIE II database, subject D1 (Neumann KU 100 dummy head): Copyright 2018
+  University of York, licensed under the Apache License 2.0
+  (http://www.apache.org/licenses/LICENSE-2.0). Changed: made symmetrical,
+  thinned out to 1040 directions, split into delays and shorter
+  minimum-phase filters and stored in 16 bits
+  (crates/fp-media/src/audio/ears.bin).
+  Source: https://doi.org/10.5281/zenodo.12092466
+
 Pictures embedded in the frameplayerx binary:
 
 Steam Frame controllers (Settings > Controller): renders of Valve's own

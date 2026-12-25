@@ -31,8 +31,23 @@ pub enum BackgroundEnvironment {
     Aurora,
 }
 
-/// Everything the viewer can adjust about how a video is shown. Defaults are
-/// neutral. Persisted per video by the library and applied by the renderer.
+/// How much voices are brought out of a video's sound.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Dialogue {
+    #[default]
+    Off,
+    Low,
+    High,
+}
+
+impl Dialogue {
+    pub const ALL: [Dialogue; 3] = [Dialogue::Off, Dialogue::Low, Dialogue::High];
+}
+
+/// Everything the viewer can adjust about how a video is shown and sounds.
+/// Defaults are neutral. Persisted per video by the library and applied by
+/// the renderer and the player.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ViewSettings {
@@ -147,6 +162,13 @@ pub struct ViewSettings {
     /// [`crate::VideoFormat::alpha_packed`]), a part of the body kept apart
     /// so that it can be hidden. Most masks have none.
     pub mask_second: bool,
+    /// How the video sounds: its voices brought out, its loud scenes turned
+    /// down, its surround from virtual speakers, and those standing where a
+    /// cinema has them; `None` follows Settings › Sound and subtitles.
+    pub clearer_dialogue: Option<Dialogue>,
+    pub softer_loud_scenes: Option<bool>,
+    pub virtual_surround: Option<bool>,
+    pub cinema_speakers: Option<bool>,
 }
 
 impl Default for ViewSettings {
@@ -201,6 +223,10 @@ impl Default for ViewSettings {
             key_trim: 0.0,
             key_own: Some(false),
             mask_second: true,
+            clearer_dialogue: None,
+            softer_loud_scenes: None,
+            virtual_surround: None,
+            cinema_speakers: None,
         }
     }
 }
@@ -324,6 +350,26 @@ impl ViewSettings {
                 self.mask_second
             } else {
                 other.mask_second
+            },
+            clearer_dialogue: if t < 0.5 {
+                self.clearer_dialogue
+            } else {
+                other.clearer_dialogue
+            },
+            softer_loud_scenes: if t < 0.5 {
+                self.softer_loud_scenes
+            } else {
+                other.softer_loud_scenes
+            },
+            virtual_surround: if t < 0.5 {
+                self.virtual_surround
+            } else {
+                other.virtual_surround
+            },
+            cinema_speakers: if t < 0.5 {
+                self.cinema_speakers
+            } else {
+                other.cinema_speakers
             },
         }
     }

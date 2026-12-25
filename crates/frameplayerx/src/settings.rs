@@ -3,9 +3,9 @@
 
 use crate::audio_outputs::AudioOutput;
 use fp_core::unread::{self, Unread};
-use fp_core::view::{BackgroundEnvironment, Preset, ViewSettings};
+use fp_core::view::{BackgroundEnvironment, Dialogue, Preset, ViewSettings};
 use fp_haptics::HapticsSettings;
-use fp_media::audio::output::Backend;
+use fp_media::audio::{mix, output::Backend};
 use fp_remote::config::RemoteConfig;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -46,6 +46,59 @@ pub enum SubtitleMode {
     Automatic,
     /// Subtitles in your language whenever the video has them.
     Always,
+}
+
+/// How videos sound, beyond their volume, until one is given its own on the
+/// adjust panel.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SoundSettings {
+    pub clearer_dialogue: Dialogue,
+    pub softer_loud_scenes: bool,
+    /// Surround comes from speakers that stay in place as the head turns,
+    /// else it is mixed down to stereo.
+    pub virtual_surround: bool,
+    /// In a cinema those speakers stand behind its screen and along its
+    /// walls, else around every seat alike.
+    pub cinema_speakers: bool,
+}
+
+impl Default for SoundSettings {
+    fn default() -> Self {
+        SoundSettings {
+            clearer_dialogue: Dialogue::Off,
+            softer_loud_scenes: false,
+            virtual_surround: true,
+            cinema_speakers: true,
+        }
+    }
+}
+
+impl SoundSettings {
+    /// How a video with `view`'s adjustments sounds: its own settings where
+    /// it has them, else these.
+    pub fn of(self, view: &ViewSettings) -> SoundSettings {
+        SoundSettings {
+            clearer_dialogue: view.clearer_dialogue.unwrap_or(self.clearer_dialogue),
+            softer_loud_scenes: view.softer_loud_scenes.unwrap_or(self.softer_loud_scenes),
+            virtual_surround: view.virtual_surround.unwrap_or(self.virtual_surround),
+            cinema_speakers: view.cinema_speakers.unwrap_or(self.cinema_speakers),
+        }
+    }
+}
+
+impl From<SoundSettings> for mix::Sound {
+    fn from(s: SoundSettings) -> Self {
+        mix::Sound {
+            surround: s.virtual_surround,
+            dialogue: match s.clearer_dialogue {
+                Dialogue::Off => mix::Dialogue::Off,
+                Dialogue::Low => mix::Dialogue::Low,
+                Dialogue::High => mix::Dialogue::High,
+            },
+            even: s.softer_loud_scenes,
+        }
+    }
 }
 
 /// Settings › Interface size: the sizes offered.
@@ -152,6 +205,7 @@ pub struct Settings {
     /// on top of its track's own timing.
     pub audio_delay_ms: i32,
     pub volume: f32,
+    pub sound: SoundSettings,
     /// The language videos start their audio in: ISO 639-1 or
     /// [`AUTOMATIC`]; none leaves it to each video.
     pub audio_language: Option<String>,
@@ -433,6 +487,7 @@ impl Default for Settings {
             audio_output: None,
             audio_delay_ms: 0,
             volume: 1.0,
+            sound: SoundSettings::default(),
             audio_language: None,
             subtitles: SubtitleMode::default(),
             subtitle_language: None,
@@ -586,7 +641,7 @@ impl Settings {
 
     /// Adjustments for a video that has none saved: the defaults, following
     /// the global chroma key, comfort focus, background, cinema seat, screen
-    /// glow and subtitle colour.
+    /// glow, subtitle colour and sound.
     pub fn new_video_view(&self) -> ViewSettings {
         ViewSettings {
             key_own: Some(false),
@@ -598,6 +653,10 @@ impl Settings {
             screen_glow: None,
             glow_brightness: None,
             glow_spread: None,
+            clearer_dialogue: None,
+            softer_loud_scenes: None,
+            virtual_surround: None,
+            cinema_speakers: None,
             ..self.default_view
         }
     }
@@ -654,7 +713,9 @@ impl Settings {
 
     /// Where the sound plays.
     pub fn audio_backend(&self) -> Backend {
-        let latency_ms = 80;
+        // Short, as sound that stays in place follows the head this much
+        // later. The headset adds about 37 ms of its own.
+        let latency_ms = 40;
         match &self.audio_output {
             Some(output) => Backend::Output {
                 name: output.name.clone(),
@@ -766,6 +827,39 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sound_settings_reach_the_player() {
+        let plain = mix::Sound::from(SoundSettings::default());
+        assert_eq!(plain, mix::Sound::default());
+        let saved = r#"{"sound": {"clearer_dialogue": "high"}}"#;
+        let s: Settings = serde_json::from_str(saved).unwrap();
+        let heard = mix::Sound {
+            dialogue: mix::Dialogue::High,
+            ..plain
+        };
+        assert_eq!(mix::Sound::from(s.sound), heard);
+    }
+
+    #[test]
+    fn a_video_keeps_its_own_sound_and_follows_the_rest() {
+        let global = SoundSettings {
+            clearer_dialogue: Dialogue::High,
+            softer_loud_scenes: true,
+            ..SoundSettings::default()
+        };
+        assert_eq!(global.of(&Settings::default().new_video_view()), global);
+        // Saved with a video, and with one before it had any sound.
+        let own = r#"{"clearer_dialogue": "off"}"#;
+        let own: ViewSettings = serde_json::from_str(own).unwrap();
+        let heard = SoundSettings {
+            clearer_dialogue: Dialogue::Off,
+            ..global
+        };
+        assert_eq!(global.of(&own), heard);
+        let old: ViewSettings = serde_json::from_str(r#"{"zoom": 1.2}"#).unwrap();
+        assert_eq!(global.of(&old), global);
+    }
 
     #[test]
     fn subtitles_and_audio_follow_the_apps_language_until_one_is_picked() {
@@ -1006,7 +1100,7 @@ mod tests {
     fn sound_plays_through_the_output_picked_or_the_device_typed_before() {
         let alsa = |device: &str| Backend::Alsa {
             device: device.into(),
-            latency_ms: 80,
+            latency_ms: 40,
         };
         assert_eq!(Settings::default().audio_backend(), alsa("default"));
         // From when the device was typed.
@@ -1019,7 +1113,7 @@ mod tests {
         let s: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         let usb = Backend::Output {
             name: "usb".into(),
-            latency_ms: 80,
+            latency_ms: 40,
         };
         assert_eq!(s.audio_backend(), usb);
     }

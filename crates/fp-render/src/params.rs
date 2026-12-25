@@ -847,6 +847,13 @@ mod tests {
     }
 
     #[test]
+    fn only_the_park_has_no_walls_for_speakers() {
+        for room in CinemaRoom::ALL.into_iter().filter(|r| r.is_available()) {
+            assert_eq!(room.walls().is_none(), room == CinemaRoom::Park, "{room:?}");
+        }
+    }
+
+    #[test]
     fn rows_count_from_the_front() {
         let z = |row| row_seat(&SEATS, row).z;
         assert_eq!(z(1), -2.5);

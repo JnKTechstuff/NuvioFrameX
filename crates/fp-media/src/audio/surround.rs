@@ -6,14 +6,16 @@
 //! their usual angles; in a cinema they stand where a cinema has them,
 //! behind the screen and along the walls, so a seat near the screen hears
 //! the screen's speakers wider apart and louder than one at the back.
-//! [`HeadModel`] then renders each speaker to the ears.
+//! [`Ears`] then renders each speaker to the ears.
 
 use super::ambisonic::{IDENTITY, Quat, rotate_inverse};
-use super::head_model::{HeadModel, Placement};
+use super::ears::{Ears, Placement};
 
 /// The channels the resampler gives, in FFmpeg's 7.1 order:
 /// FL, FR, FC, LFE, BL, BR, SL, SR.
 pub const CHANNELS: usize = 8;
+/// The channel voices are on.
+pub const CENTRE: usize = 2;
 /// FFmpeg's channel mask for that layout (`AV_CH_LAYOUT_7POINT1`).
 pub const LAYOUT_MASK: u64 = FL | FR | FC | LFE | BL | BR | SL | SR;
 
@@ -29,19 +31,20 @@ const SR: u64 = 1 << 10;
 /// Each output channel's bit in a source's mask, in output order.
 const BITS: [u64; CHANNELS] = [FL, FR, FC, LFE, BL, BR, SL, SR];
 
-/// Each channel's level in the mix: FFmpeg's down-mix to stereo, so the
-/// rendered sound is as loud as the down-mix was. Like it, the LFE channel
-/// is left out.
-const GAINS: [f32; CHANNELS] = [
-    1.0,
-    1.0,
-    std::f32::consts::FRAC_1_SQRT_2,
-    0.0,
-    std::f32::consts::FRAC_1_SQRT_2,
-    std::f32::consts::FRAC_1_SQRT_2,
-    std::f32::consts::FRAC_1_SQRT_2,
-    std::f32::consts::FRAC_1_SQRT_2,
-];
+/// Each channel's level in FFmpeg's down-mix to stereo. The bass channel is
+/// left out.
+const DOWNMIX: [f32; CHANNELS] = {
+    const K: f32 = std::f32::consts::FRAC_1_SQRT_2;
+    [1.0, 1.0, K, 0.0, K, K, K, K]
+};
+/// Each channel's level through the speakers. All but the centre are at
+/// -3 dB against the down-mix, which gives them to one ear only while both
+/// hear a speaker: so each is as loud as it was there, and voices stay
+/// as clear of the rest.
+const GAINS: [f32; CHANNELS] = {
+    const K: f32 = std::f32::consts::FRAC_1_SQRT_2;
+    [K, K, K, 0.0, 0.5, 0.5, 0.5, 0.5]
+};
 
 /// How far away the speakers around a picture are, metres. Only their
 /// direction counts there.
@@ -113,6 +116,10 @@ impl Cinema {
     /// a straight line.
     fn eyes_at(&self, z: f32) -> [f32; 3] {
         let (f, b) = (self.front_seat, self.back_seat);
+        if b[2] <= f[2] {
+            // A single row.
+            return f;
+        }
         let t = ((z - f[2]) / (b[2] - f[2])).clamp(0.0, 1.0);
         lerp(f, b, t)
     }
@@ -303,25 +310,39 @@ fn loudness_scale<'a>(speakers: impl Iterator<Item = (&'a Speaker, f32)>) -> f32
     }
 }
 
-/// Mixes interleaved [`CHANNELS`]-channel frames down to interleaved
-/// stereo as FFmpeg's resampler does by default: the centre and the
-/// surrounds at -3 dB, the LFE left out.
-pub fn downmix(frames: &[f32]) -> Vec<f32> {
-    let k = std::f32::consts::FRAC_1_SQRT_2;
+/// Mixes interleaved [`CHANNELS`]-channel frames, each channel times its one
+/// of `gains`, down to interleaved stereo as FFmpeg's resampler does by
+/// default: the centre and the surrounds at -3 dB, the LFE left out.
+pub fn downmix(frames: &[f32], gains: &[f32; CHANNELS]) -> Vec<f32> {
+    let k: [f32; CHANNELS] = std::array::from_fn(|ch| DOWNMIX[ch] * gains[ch]);
     frames
         .as_chunks::<CHANNELS>()
         .0
         .iter()
         .flat_map(|&[fl, fr, fc, _lfe, bl, br, sl, sr]| {
-            let centre = k * fc;
-            [fl + centre + k * (bl + sl), fr + centre + k * (br + sr)]
+            let centre = k[2] * fc;
+            [
+                k[0] * fl + centre + k[4] * bl + k[6] * sl,
+                k[1] * fr + centre + k[5] * br + k[7] * sr,
+            ]
         })
         .collect()
 }
 
+/// Goes from one way of playing some interleaved stereo to another over its
+/// length, as a jump would click.
+pub fn blend(from: &[f32], mut to: Vec<f32>) -> Vec<f32> {
+    let frames = to.len() / 2;
+    for (i, (t, f)) in to.iter_mut().zip(from).enumerate() {
+        *t = f + (*t - f) * (i / 2 + 1) as f32 / frames as f32;
+    }
+    to
+}
+
 /// Renders interleaved [`CHANNELS`]-channel frames to interleaved stereo.
+#[derive(Default)]
 pub struct Virtualizer {
-    ears: HeadModel,
+    ears: Ears,
     /// The speakers' channels and placements as last rendered, `None` until
     /// the first render.
     last: Option<(Vec<usize>, Vec<Placement>)>,
@@ -329,14 +350,6 @@ pub struct Virtualizer {
 }
 
 impl Virtualizer {
-    pub fn new(rate: u32) -> Virtualizer {
-        Virtualizer {
-            ears: HeadModel::new(rate),
-            last: None,
-            channel: Vec::new(),
-        }
-    }
-
     /// Forgets the sound so far, as after a skip.
     pub fn reset(&mut self) {
         self.ears.reset();
@@ -345,27 +358,54 @@ impl Virtualizer {
 
     /// Renders `frames`, interleaved in the order of [`CHANNELS`], from a
     /// source with FFmpeg channel mask `source` (0 if it has none), for
-    /// `listener`. The speakers move smoothly from where the last call left
-    /// them, unless the stage changed what speakers there are.
-    pub fn render(&mut self, frames: &[f32], source: u64, listener: &Listener) -> Vec<f32> {
+    /// `listener`, each channel times its one of `gains`. The speakers move
+    /// smoothly from where the last call left them; when the stage changed
+    /// what speakers there are, the new ones blend in over the old.
+    pub fn render(
+        &mut self,
+        frames: &[f32],
+        source: u64,
+        listener: &Listener,
+        gains: &[f32; CHANNELS],
+    ) -> Vec<f32> {
         let speakers = speakers(&listener.stage, source, listener.position);
         let channels: Vec<usize> = speakers.iter().map(|s| s.channel).collect();
-        let to = placements(&speakers, listener);
-        let from = match self.last.take() {
-            Some((last, from)) if last == channels => from,
-            _ => {
+        let mut to = placements(&speakers, listener);
+        for (p, s) in to.iter_mut().zip(&speakers) {
+            p.gain *= gains[s.channel];
+        }
+        let frames = frames.as_chunks::<CHANNELS>().0;
+        let out = match self.last.take() {
+            Some((last, from)) if last == channels => self.play(frames, &channels, &from, &to),
+            last => {
+                let before = last.map(|(last, from)| self.play(frames, &last, &from, &from));
                 self.ears.reset();
-                to.clone()
+                let now = self.play(frames, &channels, &to, &to);
+                match before {
+                    Some(before) => blend(&before, now),
+                    None => now,
+                }
             }
         };
-        let frames = frames.as_chunks::<CHANNELS>().0;
+        self.last = Some((channels, to));
+        out
+    }
+
+    /// Plays each of `channels` from its speaker, moving `from` there `to`
+    /// here.
+    fn play(
+        &mut self,
+        frames: &[[f32; CHANNELS]],
+        channels: &[usize],
+        from: &[Placement],
+        to: &[Placement],
+    ) -> Vec<f32> {
         let mut out = vec![0.0; frames.len() * 2];
-        for (i, s) in speakers.iter().enumerate() {
+        for (i, &ch) in channels.iter().enumerate() {
             self.channel.clear();
-            self.channel.extend(frames.iter().map(|f| f[s.channel]));
+            self.channel.extend(frames.iter().map(|f| f[ch]));
             self.ears.add(i, &self.channel, from[i], to[i], &mut out);
         }
-        self.last = Some((channels, to));
         out
     }
 }
@@ -377,6 +417,7 @@ mod tests {
 
     const RATE: u32 = 48_000;
     const FIVE_ONE: u64 = FL | FR | FC | LFE | SL | SR;
+    const EVEN: [f32; CHANNELS] = [1.0; CHANNELS];
 
     /// The classic room's shape.
     const CLASSIC: Cinema = Cinema {
@@ -424,8 +465,8 @@ mod tests {
     }
 
     fn render(ch: usize, listener: Listener) -> (f32, f32) {
-        let mut v = Virtualizer::new(RATE);
-        levels(&v.render(&tone(ch, 0.1), FIVE_ONE, &listener))
+        let mut v = Virtualizer::default();
+        levels(&v.render(&tone(ch, 0.1), FIVE_ONE, &listener, &EVEN))
     }
 
     /// The front-left speaker's angle left of straight ahead, degrees, and
@@ -467,24 +508,18 @@ mod tests {
     }
 
     #[test]
-    fn lfe_is_left_out_like_the_downmix() {
+    fn the_bass_channel_has_no_speaker() {
         assert_eq!(render(3, around(IDENTITY)), (0.0, 0.0));
     }
 
     #[test]
-    fn centre_is_as_loud_as_in_the_downmix() {
-        // The down-mix puts the centre at -3 dB in each ear.
-        let mut steady = vec![0.0; 4800 * CHANNELS];
-        for f in steady.chunks_mut(CHANNELS) {
-            f[2] = 1.0;
-        }
-        let out = Virtualizer::new(RATE).render(&steady, FIVE_ONE, &around(IDENTITY));
-        let last = &out[out.len() - 2..];
-        for &e in last {
-            assert!(
-                (e - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-3,
-                "{last:?}"
-            );
+    fn each_channel_is_as_loud_as_in_the_downmix() {
+        // Both ears' power together, within 2 dB.
+        let power = |(l, r): (f32, f32)| 10.0 * (l * l + r * r).log10();
+        for ch in [0, 2, 6] {
+            let down = power(levels(&downmix(&tone(ch, 0.1), &EVEN)));
+            let placed = power(render(ch, around(IDENTITY)));
+            assert!((placed - down).abs() < 2.0, "{ch}: {placed} {down}");
         }
     }
 
@@ -543,10 +578,10 @@ mod tests {
     }
 
     #[test]
-    fn the_reference_seat_hears_the_downmix_levels() {
+    fn the_reference_seat_hears_the_levels_as_they_are() {
         let seat = lerp(CLASSIC.front_seat, CLASSIC.back_seat, REFERENCE_SEAT);
         let (_, gain) = front_left(&in_cinema(seat));
-        assert!((gain - 1.0).abs() < 1e-4, "{gain}");
+        assert!((gain - GAINS[0]).abs() < 1e-4, "{gain}");
     }
 
     #[test]
@@ -574,6 +609,29 @@ mod tests {
     }
 
     #[test]
+    fn a_room_with_one_row_places_every_speaker() {
+        // The Den's shape.
+        let den = Cinema {
+            screen_centre: [0.0, 0.22, -3.73],
+            screen_width: 3.0,
+            side_wall_x: 3.3,
+            back_wall_z: 2.2,
+            ceiling_y: 1.68,
+            front_seat: [0.0; 3],
+            back_seat: [0.0; 3],
+        };
+        let listener = Listener {
+            stage: Stage::Cinema(den),
+            ..Listener::default()
+        };
+        let speakers = speakers(&listener.stage, LAYOUT_MASK, [0.0; 3]);
+        for (s, p) in speakers.iter().zip(placements(&speakers, &listener)) {
+            assert!((length(p.direction) - 1.0).abs() < 1e-3, "{s:?} {p:?}");
+            assert!((p.gain - GAINS[s.channel] * s.share).abs() < 1e-4, "{p:?}");
+        }
+    }
+
+    #[test]
     fn the_surrounds_hang_above_the_seats_and_below_the_ceiling() {
         for seat in [CLASSIC.front_seat, CLASSIC.back_seat] {
             for s in speakers(&Stage::Cinema(CLASSIC), LAYOUT_MASK, seat) {
@@ -590,11 +648,12 @@ mod tests {
     fn moving_seat_glides_without_starting_again() {
         // From the front row to the back in one chunk: the sound carries
         // on, no step much bigger than the tone's own.
-        let mut v = Virtualizer::new(RATE);
+        let mut v = Virtualizer::default();
         let input = tone(2, 0.04);
         let half = input.len() / 2;
-        let mut out = v.render(&input[..half], FIVE_ONE, &in_cinema(CLASSIC.front_seat));
-        out.extend(v.render(&input[half..], FIVE_ONE, &in_cinema(CLASSIC.back_seat)));
+        let (front, back) = (in_cinema(CLASSIC.front_seat), in_cinema(CLASSIC.back_seat));
+        let mut out = v.render(&input[..half], FIVE_ONE, &front, &EVEN);
+        out.extend(v.render(&input[half..], FIVE_ONE, &back, &EVEN));
         let steepest = out
             .as_chunks::<2>()
             .0

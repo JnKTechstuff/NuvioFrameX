@@ -1797,8 +1797,28 @@ pub fn knob(p: &egui::Painter, c: Pos2, r: f32) {
     );
 }
 
-/// A row of equal segments, each an icon over a label, one selected;
-/// returns the segment clicked.
+/// The widths of a row's segments, together `total`: equal, but one that
+/// needs more takes it from the others. None when they don't all fit.
+fn segment_widths(total: f32, needs: &[f32]) -> Option<Vec<f32>> {
+    if needs.iter().sum::<f32>() > total {
+        return None;
+    }
+    let mut widest_first = needs.to_vec();
+    widest_first.sort_by(|a, b| b.total_cmp(a));
+    let (mut left, mut n) = (total, needs.len());
+    for need in widest_first {
+        if need <= left / n as f32 {
+            break;
+        }
+        left -= need;
+        n -= 1;
+    }
+    let share = left / n.max(1) as f32;
+    Some(needs.iter().map(|need| need.max(share)).collect())
+}
+
+/// A row of segments, each an icon over a label, one selected; returns the
+/// segment clicked.
 pub fn segmented(ui: &mut Ui, items: &[(&str, &str)], selected: usize) -> Option<usize> {
     let h = 66.0;
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), h), Sense::hover());
@@ -1809,23 +1829,26 @@ pub fn segmented(ui: &mut Ui, items: &[(&str, &str)], selected: usize) -> Option
         ui.painter()
             .rect_filled(rect, CornerRadius::same(16), theme::SURFACE);
     }
-    let n = items.len().max(1) as f32;
-    let w = (rect.width() - 8.0) / n;
-    // At a large interface size a label may not fit its segment: then all
-    // show their icons alone, the labels as tips.
+    let inner = rect.width() - 8.0;
     let label_font = theme::font(Weight::SemiBold, 13.0);
-    let labelled = items.iter().all(|(_, label)| {
-        let g = ui
-            .painter()
-            .layout_no_wrap(label.to_string(), label_font.clone(), Color32::WHITE);
-        g.size().x <= w - 8.0
-    });
+    let needs: Vec<f32> = (items.iter())
+        .map(|(_, label)| {
+            let g =
+                ui.painter()
+                    .layout_no_wrap(label.to_string(), label_font.clone(), Color32::WHITE);
+            g.size().x + 8.0
+        })
+        .collect();
+    // At a large interface size the labels may not fit: then all show their
+    // icons alone, the labels as tips.
+    let widths = segment_widths(inner, &needs);
+    let labelled = widths.is_some();
+    let widths = widths.unwrap_or_else(|| vec![inner / items.len() as f32; items.len()]);
     let mut clicked = None;
-    for (i, (icon, label)) in items.iter().enumerate() {
-        let seg = Rect::from_min_size(
-            Pos2::new(rect.left() + 4.0 + i as f32 * w, rect.top() + 4.0),
-            Vec2::new(w, h - 8.0),
-        );
+    let mut x = rect.left() + 4.0;
+    for (i, ((icon, label), w)) in items.iter().zip(widths).enumerate() {
+        let seg = Rect::from_min_size(Pos2::new(x, rect.top() + 4.0), Vec2::new(w, h - 8.0));
+        x += w;
         let resp = ui.interact(seg, ui.id().with(("segment", i)), Sense::click());
         let resp = if labelled { resp } else { resp.tip(label) };
         let t = anim(ui, resp.id, resp.hovered());
@@ -2155,6 +2178,14 @@ mod tests {
         assert_eq!(fit(-5.0, 20.0, 0.0, 100.0), 0.0);
         // A seek bubble with a long marker name: wider than the bar.
         assert_eq!(fit(500.0, 2200.0, 48.0, 1100.0), 48.0);
+    }
+
+    #[test]
+    fn a_long_tab_name_takes_width_from_the_short_ones() {
+        assert_eq!(segment_widths(300.0, &[50.0; 3]), Some(vec![100.0; 3]));
+        let widths = segment_widths(300.0, &[30.0, 120.0, 95.0, 20.0]);
+        assert_eq!(widths, Some(vec![42.5, 120.0, 95.0, 42.5]));
+        assert_eq!(segment_widths(300.0, &[150.0, 151.0]), None);
     }
 
     #[test]

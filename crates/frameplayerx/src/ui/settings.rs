@@ -869,6 +869,7 @@ fn sound(ui: &mut egui::Ui, v: &mut View) {
             "",
             2,
         );
+        super::player::sound_rows(r, &mut s.sound, true);
         audio_language(r, s, &mut v.state.audio_languages_open);
         audio_device(r, s, v.state, v.actions);
         let mut delay = s.audio_delay_ms as f32;

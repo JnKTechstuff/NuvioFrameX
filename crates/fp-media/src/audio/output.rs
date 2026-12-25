@@ -33,7 +33,7 @@ impl Default for Backend {
     fn default() -> Self {
         Backend::Alsa {
             device: "default".into(),
-            latency_ms: 80,
+            latency_ms: 40,
         }
     }
 }
@@ -221,6 +221,7 @@ impl Sink for Alsa {
                 )
             };
             if n < 0 {
+                log::info!("sound output stopped short: {}", self.fns.err(n as c_int));
                 // SAFETY: recover handles underrun/suspend.
                 let r = unsafe { (self.fns.recover)(self.pcm, n as c_int, 1) };
                 if r < 0 {

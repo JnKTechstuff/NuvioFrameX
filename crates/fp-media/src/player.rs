@@ -13,7 +13,7 @@
 
 use crate::audio::{
     self, ambisonic,
-    limiter::Limiter,
+    mix::{self, Mixer, Sound},
     output,
     resample::{Layout, Resampler},
     stretch::Stretch,
@@ -92,10 +92,9 @@ pub struct PlayerConfig {
     /// Whether the viewer says the video is interlaced; None goes by its
     /// headers.
     pub deinterlace: Option<bool>,
-    /// Whether surround sound plays through virtual speakers that stay in
-    /// place as the head turns, rather than mixed down to stereo; it can be
-    /// changed while playing with [`Player::set_spatial_surround`].
-    pub spatial_surround: bool,
+    /// How to mix the sound; it can be changed while playing with
+    /// [`Player::set_sound`].
+    pub sound: Sound,
     /// Test hook: run the Annex B bitstream filter even on non-V4L2 software
     /// decoders so tests exercise damaged-stretch skipping without `/dev/video*`.
     #[cfg(test)]
@@ -117,7 +116,7 @@ impl Default for PlayerConfig {
             timeline: None,
             frame_sequential: None,
             deinterlace: None,
-            spatial_surround: true,
+            sound: Sound::default(),
             #[cfg(test)]
             check_annexb: false,
         }
@@ -393,7 +392,7 @@ struct Shared {
     read_ahead_secs: f64,
     head: Mutex<ambisonic::Quat>,
     listener: Mutex<surround::Listener>,
-    spatial_surround: AtomicBool,
+    sound: Mutex<Sound>,
     volume: Mutex<f32>,
     speed: Mutex<f64>,
     stats: Mutex<Stats>,
@@ -542,7 +541,7 @@ impl Player {
             read_ahead_secs: config.read_ahead_secs,
             head: Mutex::new(ambisonic::IDENTITY),
             listener: Mutex::new(surround::Listener::default()),
-            spatial_surround: AtomicBool::new(config.spatial_surround),
+            sound: Mutex::new(config.sound),
             volume: Mutex::new(config.volume),
             speed: Mutex::new(1.0),
             stats: Mutex::new(Stats::default()),
@@ -983,10 +982,9 @@ impl Player {
         *lock(&self.shared.listener) = listener;
     }
 
-    /// Plays surround sound through virtual speakers (true) or mixed down
-    /// to stereo (false), from the next sound out.
-    pub fn set_spatial_surround(&self, on: bool) {
-        self.shared.spatial_surround.store(on, Ordering::Relaxed);
+    /// Mixes the sound this way, from the next sound out.
+    pub fn set_sound(&self, sound: Sound) {
+        *lock(&self.shared.sound) = sound;
     }
 
     pub fn stats(&self) -> Stats {
@@ -2254,17 +2252,14 @@ fn audio_thread(
     let mut serial = 0u64;
     let mut current = sh.ctl().audio_stream;
     let mut resampler = Resampler::new(layout_of(current));
-    let mut speakers = surround::Virtualizer::new(audio::RATE);
-    // Whether the last surround sound went through the speakers, so they
-    // start afresh when they are turned back on.
-    let mut spatial = false;
-    // The volume can take sound past full scale, and surround's virtual
-    // speakers can add up to more, as FFmpeg's down-mix can.
-    let mut limiter = Limiter::default();
+    let mut mixer = Mixer::default();
     let mut stretch = Stretch::new(2, audio::RATE);
     let mut timing = Timing::default();
     let mut frame = Frame::new();
     let mut was_paused = false;
+    // Whether the device has nothing of ours left to play, so what comes
+    // next can start exactly in time.
+    let mut fresh = true;
     // The timing the sound plays with so far, seconds: a change is put in
     // exactly, while the drift check below lets up to 60 ms pass.
     let mut applied = 0.0;
@@ -2275,6 +2270,7 @@ fn audio_thread(
         let moved = lock(&sh.audio_output).take();
         if let Some(backend) = moved {
             sink = output::open(&backend, 2);
+            fresh = true;
             sh.stats().audio_sink = sink.name();
         }
         // Track switch.
@@ -2284,8 +2280,7 @@ fn audio_thread(
                 c.audio_changed = false;
                 current = c.audio_stream;
                 resampler = Resampler::new(layout_of(current));
-                speakers.reset();
-                limiter.reset();
+                mixer.reset();
                 if let Some((_, d)) = decoders.iter().find(|(i, _)| Some(*i) == current) {
                     sh.stats().audio_decoder = d.name.clone();
                 }
@@ -2295,6 +2290,7 @@ fn audio_thread(
         if paused || sh.buffering.load(Ordering::Acquire) {
             if paused && !was_paused {
                 sink.flush();
+                fresh = true;
             }
             was_paused = paused;
             if sh.apkts.len() > 0 && sh.serial() != serial {
@@ -2331,11 +2327,11 @@ fn audio_thread(
             serial = pkt_serial;
             dec.flush();
             resampler.reset();
-            speakers.reset();
-            limiter.reset();
+            mixer.reset();
             stretch.reset();
             timing.reset();
             sink.flush();
+            fresh = true;
             applied = 0.0;
         }
         let Some(pkt) = pkt else {
@@ -2356,28 +2352,22 @@ fn audio_thread(
             let secs = frame.sound_secs();
             // SAFETY: valid frame.
             unsafe { ff::av_frame_unref(frame.as_ptr()) };
-            for (pts, samples) in timing.add(time, secs, samples) {
-                let mut out = match resampler.layout {
-                    Layout::Ambisonic => ambisonic::render_stereo(&samples, *lock(&sh.head)),
-                    Layout::Surround if sh.spatial_surround.load(Ordering::Relaxed) => {
-                        if !spatial {
-                            speakers.reset();
-                            spatial = true;
-                        }
-                        let listener = *lock(&sh.listener);
-                        speakers.render(&samples, resampler.source_mask, &listener)
-                    }
-                    Layout::Surround => {
-                        spatial = false;
-                        surround::downmix(&samples)
-                    }
-                    Layout::Stereo => samples,
+            let timed = timing.add(time, secs, samples);
+            // In pieces, each mixed once the device has taken the last, so
+            // that sound in place goes by where the head is by then.
+            let pieces = timed.iter().flat_map(|(pts, samples)| {
+                let each = mix::PIECE * resampler.out_channels as usize;
+                (samples.chunks(each).enumerate())
+                    .map(move |(i, s)| (pts + (i * mix::PIECE) as f64 / audio::RATE as f64, s))
+            });
+            for (pts, samples) in pieces {
+                let head = mix::Head {
+                    rotation: *lock(&sh.head),
+                    listener: *lock(&sh.listener),
                 };
-                let volume = *lock(&sh.volume);
-                if (volume - 1.0).abs() > 1e-3 {
-                    out.iter_mut().for_each(|s| *s *= volume);
-                }
-                limiter.process(&mut out);
+                let (sound, volume) = (*lock(&sh.sound), *lock(&sh.volume));
+                let (layout, source) = (resampler.layout, resampler.source_mask);
+                let out = mixer.mix(samples, layout, source, &sound, volume, &head);
                 let speed = *lock(&sh.speed);
                 if (stretch.speed() - speed).abs() > 1e-6 {
                     stretch.set_speed(speed);
@@ -2407,7 +2397,8 @@ fn audio_thread(
                 // and what media time will the clock show then?
                 let heard_at = sh.clock.now() + sink.delay() * speed;
                 let diff = pts + applied - heard_at;
-                let samples: &[f32] = if diff < -0.06 {
+                let loose = if fresh { 0.0 } else { 0.06 };
+                let samples: &[f32] = if diff < -loose {
                     let skip = ((-diff / speed) * audio::RATE as f64) as usize * 2;
                     if skip >= out.len() {
                         continue;
@@ -2415,12 +2406,13 @@ fn audio_thread(
                         &out[skip..]
                     }
                 } else {
-                    if diff > 0.06 {
+                    if diff > loose {
                         let pad = ((diff / speed).min(0.5) * audio::RATE as f64) as usize * 2;
                         let _ = sink.write(&vec![0.0; pad]);
                     }
                     out
                 };
+                fresh = false;
                 if let Err(e) = sink.write(samples) {
                     log::warn!("{e}");
                     sink = output::open(&output::Backend::Null, 2);

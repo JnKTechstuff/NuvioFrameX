@@ -1043,9 +1043,9 @@ scene rather than Dolby's.
 **Adjust** (the sliders button on the control bar, or X on the left
 controller) opens the adjust panel for the video playing. Its tabs are
 Format, Position, VR (for a 180°, 360° or fisheye video playing in 3D),
-Picture, Passthrough, Chapters and, with haptics on, Haptics. **Save for this
-video** keeps the changes with that video; **Reset** puts the picture's own
-adjustments back.
+Picture, Sound, Passthrough, Chapters and, with haptics on, Haptics. **Save
+for this video** keeps the changes with that video; **Reset** puts them all
+back to where Settings starts every video.
 
 The **VR** tab has [Comfort focus](#comfort-focus), **Depth**, how far apart
 the two eyes' pictures are (lower it if the picture is hard to fuse), and
@@ -1137,6 +1137,29 @@ playing, and Settings › **Picture** where every video starts:
   panel only, and not for HDR videos, which have a curve of their own.
 - **Sharpen** makes edges stand out more.
 
+### Sound
+
+The adjust panel's **Sound** tab changes how the video that is playing
+sounds, and Settings › **Sound and subtitles** where every video starts:
+
+- **Clearer dialogue** makes voices stand out from the music and effects.
+  Try **Low** first; **High** does more, and changes the mix more.
+- **Softer loud scenes** turns loud scenes down while voices stay as loud,
+  for listening at night.
+- **Virtual surround** plays 5.1 and 7.1 sound from speakers around you that
+  stay in place as you turn your head. Turned off, the sound is mixed down
+  to stereo.
+- **Cinema speakers** puts those speakers behind the screen and along the
+  walls in a [cinema](#cinema), except the park, so each row sounds
+  different: the front row hears the screen wide with the surround behind
+  you, the back row hears the surround louder and all round. Turned off,
+  they stand around you as they do outside a cinema, and every row sounds
+  the same.
+
+The last two are greyed while the sound is stereo, as it also is when a
+server sends stereo in place of a 5.1 track. A video without sound has no
+Sound tab.
+
 ### Comfort focus
 
 **Comfort focus**, on the VR tab for stereo 180° and fisheye videos,
@@ -1207,7 +1230,7 @@ The cinema doesn't show while your room does, or for a chroma-keyed video.
 ### Presets
 
 A preset keeps everything a video saves, to use on any video: the
-format, if you picked one, and the Position, VR, Picture and
+format, if you picked one, and the Position, VR, Picture, Sound and
 Passthrough tabs. A flat screen's place, where you moved it, isn't saved
 for a video, so a preset leaves it too. Presets sit at the top of the
 adjust panel, above the tabs:
@@ -1284,6 +1307,9 @@ track keeps its own timing with the video, as the picked tracks are kept,
 and **Timing** names how far the playing one is moved. It is greyed while
 no subtitles show, and while a Plex server draws its subtitles into the
 picture.
+
+To bring voices forward, soften loud scenes or change surround sound, see
+[Sound](#sound).
 
 To change how the subtitles look while you watch, press **Style** over
 their list. In the list's place it shows **Subtitle size**, **Subtitle

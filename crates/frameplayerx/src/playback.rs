@@ -808,7 +808,6 @@ fn open_request(
             src.transcode_targets(&video)
         })
         .unwrap_or_default();
-    let user_format = record.as_ref().and_then(|r| r.user_format);
     let duration = entry
         .as_ref()
         .and_then(|e| e.duration)
@@ -866,7 +865,7 @@ fn open_request(
                 duration,
                 restart: t.seekable.then_some(restart),
             }),
-            ..player_config(settings, 0.0, user_format)
+            ..player_config(settings, 0.0, record.as_ref())
         };
         open_player(stream, config, asked).map_err(|e| fail(crate::ui::errors::media(&e)))
     };
@@ -911,7 +910,7 @@ fn open_request(
             }
             .map_err(failed)?;
             streams = src.as_ref().map_or(true, |s| s.remote());
-            let config = player_config(settings, start_at, user_format);
+            let config = player_config(settings, start_at, record.as_ref());
             let mut instead = |t: TranscodeTarget| {
                 transcoded(&t).map(|(p, pick)| {
                     notice = Some(Notice::new(
@@ -1207,13 +1206,16 @@ fn restart_at(
     })
 }
 
-/// The player's settings for a video, frame sequential and interlaced or not
-/// as the viewer last said in `user_format`, else by its labels and headers.
+/// The player's settings for a video, with the sound saved in its `record`,
+/// and frame sequential and interlaced or not as the viewer last said there,
+/// else by its labels and headers.
 fn player_config(
     settings: &Settings,
     start_at: f64,
-    user_format: Option<VideoFormat>,
+    record: Option<&fp_library::MediaRecord>,
 ) -> PlayerConfig {
+    let user_format = record.and_then(|r| r.user_format);
+    let view = record.and_then(|r| r.view_settings).unwrap_or_default();
     PlayerConfig {
         hw_decode: if settings.hardware_decoding {
             fp_media::HwDecode::Auto
@@ -1225,7 +1227,7 @@ fn player_config(
         volume: settings.volume,
         frame_sequential: user_format.map(|f| f.stereo == format::StereoLayout::FrameSequential),
         deinterlace: user_format.and_then(|f| f.interlaced),
-        spatial_surround: std::env::var("FRAMEPLAYERX_SURROUND").map_or(true, |v| v.trim() != "0"),
+        sound: settings.sound.of(&view).into(),
         ..Default::default()
     }
 }
