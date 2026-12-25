@@ -1,7 +1,7 @@
 import { cp, mkdir, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildGuide } from "./guide.mjs";
+import { buildGuides } from "./guide.mjs";
 
 const root = await realpath(fileURLToPath(new URL("../../", import.meta.url)));
 const dist = join(root, "dist");
@@ -26,7 +26,7 @@ await mkdir(join(output, "fonts"), { recursive: true });
 for (const file of ["Inter-Regular.ttf", "Inter-SemiBold.ttf", "Inter-Bold.ttf", "Inter-LICENSE.txt"]) {
   await cp(join(fonts, file), join(output, "fonts", file));
 }
-await buildGuide(root, output);
+await buildGuides(root, output);
 
 // Every page for search engines, except the 404 page and the page that only
 // opens Frame Control.

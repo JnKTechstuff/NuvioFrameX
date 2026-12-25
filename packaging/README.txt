@@ -16,11 +16,11 @@ Files
 Your data
   Settings:   ~/.config/frameplayerx/settings.json
   Sources:    ~/.config/frameplayerx/sources.json (passwords; owner-only)
-  Videos:     ~/.local/share/frameplayerx/
+  Library:    ~/.local/share/frameplayerx/
   Log:        ~/.local/share/frameplayerx/frameplayerx.log (last run: .log.old)
 
-Videos in ~/Videos, ~/Downloads and on microSD cards / USB drives are found
-automatically. Haptic scripts (.funscript) next to a video or in
-~/.local/share/frameplayerx/Interactive are picked up too.
+Videos on the headset, microSD cards and USB drives are under On this device.
+Haptic scripts (.funscript) are found next to a video or in
+~/.local/share/frameplayerx/Interactive.
 
-User guide: https://github.com/remotesojourner/frameplayerx/blob/main/docs/USER-GUIDE.md
+User guide: https://frameplayerx.org.uk/guide
