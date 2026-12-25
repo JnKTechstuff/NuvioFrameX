@@ -266,11 +266,10 @@ impl Glow {
     }
 
     /// The eye passes' pipeline with the glow, planar or for 10-bit frames
-    /// read in place, with or without `anti_shimmer`.
-    pub fn eye_pipeline(&self, tp10: bool, anti_shimmer: bool) -> vk::Pipeline {
+    /// read in place.
+    pub fn eye_pipeline(&self, tp10: bool) -> vk::Pipeline {
         self.pass.as_ref().map_or(vk::Pipeline::null(), |p| {
-            let pipes = if tp10 { p.tp10_eyes } else { p.eyes };
-            pipes[usize::from(anti_shimmer)]
+            if tp10 { p.tp10_eyes } else { p.eyes }
         })
     }
 
@@ -305,9 +304,8 @@ struct SlotColours {
 }
 
 struct GlowPass {
-    /// Without and with anti-shimmer.
-    eyes: [vk::Pipeline; 2],
-    tp10_eyes: [vk::Pipeline; 2],
+    eyes: vk::Pipeline,
+    tp10_eyes: vk::Pipeline,
     colours: vk::Pipeline,
     tp10_colours: vk::Pipeline,
     slots: Vec<SlotColours>,
@@ -322,8 +320,8 @@ impl GlowPass {
         slots: usize,
     ) -> Result<GlowPass> {
         let mut pass = GlowPass {
-            eyes: [vk::Pipeline::null(); 2],
-            tp10_eyes: [vk::Pipeline::null(); 2],
+            eyes: vk::Pipeline::null(),
+            tp10_eyes: vk::Pipeline::null(),
             colours: vk::Pipeline::null(),
             tp10_colours: vk::Pipeline::null(),
             slots: Vec::with_capacity(slots),
@@ -365,10 +363,7 @@ impl GlowPass {
                 },
             )
         };
-        let eyes = [c"fs_main_glow", c"fs_main_glow_anti_shimmer"];
-        for (pipe, fragment) in self.eyes.iter_mut().zip(eyes) {
-            *pipe = make(planar, false, fragment, color_format, shading_rate)?;
-        }
+        self.eyes = make(planar, false, c"fs_main_glow", color_format, shading_rate)?;
         self.colours = make(
             planar,
             false,
@@ -377,9 +372,7 @@ impl GlowPass {
             ShadingRate::Unused,
         )?;
         if let Some(layout) = tp10 {
-            for (pipe, fragment) in self.tp10_eyes.iter_mut().zip(eyes) {
-                *pipe = make(layout, true, fragment, color_format, shading_rate)?;
-            }
+            self.tp10_eyes = make(layout, true, c"fs_main_glow", color_format, shading_rate)?;
             self.tp10_colours = make(
                 layout,
                 true,
@@ -553,8 +546,7 @@ impl GlowPass {
         // used; nulls are ignored.
         unsafe {
             let d = &gpu.device;
-            let eyes = self.eyes.into_iter().chain(self.tp10_eyes);
-            for p in eyes.chain([self.colours, self.tp10_colours]) {
+            for p in [self.eyes, self.tp10_eyes, self.colours, self.tp10_colours] {
                 d.destroy_pipeline(p, None);
             }
         }

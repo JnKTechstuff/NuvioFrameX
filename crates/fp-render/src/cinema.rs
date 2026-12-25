@@ -9,7 +9,6 @@ use ash::vk;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 use gpu_allocator::MemoryLocation;
-use std::ffi::CStr;
 
 pub(crate) const DEPTH_FORMAT: vk::Format = vk::Format::D16_UNORM;
 const ATLAS_FORMAT: vk::Format = vk::Format::R8G8B8A8_SRGB;
@@ -43,9 +42,6 @@ struct PushConstants {
     /// The screen's centre (height and depth) and size, for the glow
     /// round it while the lights are down.
     screen: [f32; 4],
-    /// How much of the room's light stays with the lights down.
-    dimmed: f32,
-    unused: [f32; 3],
 }
 
 pub(crate) const PUSH_BYTES: u32 = size_of::<PushConstants>() as u32;
@@ -53,10 +49,6 @@ pub(crate) const PUSH_BYTES: u32 = size_of::<PushConstants>() as u32;
 /// A mesh's part of the geometry buffer and where its copies stand.
 struct Mesh {
     texture: usize,
-    /// The screen size whose panel this is: drawn only with it.
-    screen: Option<u8>,
-    yours: bool,
-    sky: bool,
     culled: bool,
     near: f32,
     far: f32,
@@ -73,17 +65,12 @@ struct Mesh {
 pub(crate) struct Cinema {
     pub layout: vk::PipelineLayout,
     pub pipeline: vk::Pipeline,
-    /// The same for the meshes drawn whole.
-    pub whole_pipe: vk::Pipeline,
-    /// The open sky's, over what the room leaves uncovered.
-    pub sky_pipe: vk::Pipeline,
-    /// The film's, without and with anti-shimmer.
-    pub scene_pipes: [vk::Pipeline; 2],
+    pub scene_pipe: vk::Pipeline,
     pub quad_pipe: vk::Pipeline,
     geometry: Option<Buffer>,
     indices_at: u64,
     /// In drawing order: the culled meshes first, as what is near hides
-    /// most of the room, and the sky last.
+    /// most of the room.
     meshes: Vec<Mesh>,
     textures: Vec<Image>,
     texture_sets: Vec<vk::DescriptorSet>,
@@ -118,7 +105,6 @@ impl Cinema {
             mut meshes,
             mut textures,
             detail,
-            one_seat: _,
         } = data;
         // Without a detail texture, a flat mid-grey one changes nothing.
         let detail = detail.unwrap_or_else(|| {
@@ -138,7 +124,7 @@ impl Cinema {
                 "cinema texture is too small for its mip levels".into(),
             ));
         }
-        meshes.sort_by_key(|mesh| (mesh.sky, !mesh.culled));
+        meshes.sort_by_key(|mesh| !mesh.culled);
         let (mut vertices, mut indices, mut copies) = (Vec::new(), Vec::new(), 0);
         for mesh in meshes {
             let positions = || mesh.vertices.iter().map(|v| Vec3::from_array(v.position));
@@ -150,9 +136,6 @@ impl Cinema {
             copies += mesh.placements.len();
             self.meshes.push(Mesh {
                 texture: mesh.texture,
-                screen: mesh.screen,
-                yours: mesh.yours,
-                sky: mesh.sky,
                 culled: mesh.culled,
                 near: mesh.near,
                 far: mesh.far,
@@ -282,18 +265,9 @@ impl Cinema {
 
     /// Chooses frame slot `slot`'s copies: each at the detail for its
     /// distance from `eyes`, the point between the eyes in room metres, and
-    /// of a culled mesh only those in view, nearest first; of the screen's
-    /// panels only the one at `size`. What is yours stands `moved` from
-    /// where the room has it. `room_to_clip` takes room metres to each eye's
-    /// clip space.
-    pub fn place(
-        &mut self,
-        slot: usize,
-        room_to_clip: [Mat4; 2],
-        eyes: Vec3,
-        moved: Vec3,
-        size: u8,
-    ) {
+    /// of a culled mesh only those in view, nearest first. `room_to_clip`
+    /// takes room metres to each eye's clip space.
+    pub fn place(&mut self, slot: usize, room_to_clip: [Mat4; 2], eyes: Vec3) {
         let planes = room_to_clip.map(|m| {
             let (x, y, w) = (m.row(0), m.row(1), m.row(3));
             [w + x, w - x, w + y, w - y].map(|p: Vec4| p / p.truncate().length().max(1e-6))
@@ -308,21 +282,12 @@ impl Cinema {
         self.runs.clear();
         for mesh in &self.meshes {
             let first = drawn.len();
-            if mesh.screen.is_some_and(|s| s != size) {
-                self.runs.push((first as u32, 0));
-                continue;
-            }
-            let moved = if mesh.yours { moved } else { Vec3::ZERO };
             drawn.extend(mesh.placements.iter().filter_map(|&p| {
-                let at = Vec3::from_array(p.at) + moved;
+                let at = Vec3::from_array(p.at);
                 let distance = at.distance(eyes);
                 let shown = (mesh.near..mesh.far).contains(&distance)
                     && (!mesh.culled
                         || in_view(at + Quat::from_rotation_y(p.yaw) * mesh.centre, mesh.radius));
-                let p = Placement {
-                    at: at.to_array(),
-                    ..p
-                };
                 shown.then_some((distance, p))
             }));
             if mesh.culled {
@@ -400,10 +365,7 @@ impl Cinema {
     /// Draws the copies [`Self::place`] chose.
     pub fn draw(&self, gpu: &Gpu, cmd: vk::CommandBuffer, view_proj: Mat4, cinema: CinemaParams) {
         let geometry = self.geometry.as_ref().expect("uploaded cinema mesh");
-        let (centre, size) = (
-            cinema.room.screen_centre(cinema.size),
-            cinema.room.screen_size(cinema.size),
-        );
+        let (centre, size) = (cinema.room.screen_centre(), cinema.room.screen_size());
         let push = PushConstants {
             view_proj_model: (view_proj * cinema.pose).to_cols_array(),
             lights: cinema.lights.clamp(0.0, 1.0),
@@ -411,8 +373,6 @@ impl Cinema {
             screen_x: centre.x,
             lights_down: cinema.lights_down.clamp(0.0, 1.0),
             screen: [centre.y, centre.z, size.x, size.y],
-            dimmed: cinema.room.dimmed(),
-            unused: [0.0; 3],
         };
         let d = &gpu.device;
         // SAFETY: an eye pass with a compatible depth attachment is active,
@@ -420,6 +380,7 @@ impl Cinema {
         // renderer.
         unsafe {
             let bind = vk::PipelineBindPoint::GRAPHICS;
+            d.cmd_bind_pipeline(cmd, bind, self.pipeline);
             d.cmd_push_constants(
                 cmd,
                 self.layout,
@@ -435,19 +396,10 @@ impl Cinema {
             );
             d.cmd_bind_index_buffer(cmd, geometry.buffer, self.indices_at, vk::IndexType::UINT32);
             d.cmd_bind_descriptor_sets(cmd, bind, self.layout, 1, &[self.detail_set], &[]);
-            let (mut bound, mut piped) = (None, None);
+            let mut bound = None;
             for (mesh, &(first, count)) in self.meshes.iter().zip(&self.runs) {
                 if count == 0 {
                     continue;
-                }
-                let pipeline = match mesh {
-                    m if m.sky => self.sky_pipe,
-                    m if m.culled => self.pipeline,
-                    _ => self.whole_pipe,
-                };
-                if piped != Some(pipeline) {
-                    d.cmd_bind_pipeline(cmd, bind, pipeline);
-                    piped = Some(pipeline);
                 }
                 if bound != Some(mesh.texture) {
                     let set = [self.texture_sets[mesh.texture]];
@@ -479,14 +431,7 @@ impl Cinema {
     pub fn destroy(mut self, gpu: &Gpu) {
         // SAFETY: all passes are idle (or have never used the room).
         unsafe {
-            for pipeline in [
-                self.pipeline,
-                self.whole_pipe,
-                self.sky_pipe,
-                self.scene_pipes[0],
-                self.scene_pipes[1],
-                self.quad_pipe,
-            ] {
+            for pipeline in [self.pipeline, self.scene_pipe, self.quad_pipe] {
                 gpu.device.destroy_pipeline(pipeline, None);
             }
             gpu.device.destroy_pipeline_layout(self.layout, None);
@@ -501,14 +446,10 @@ impl Cinema {
     }
 }
 
-/// A room's meshes' pipeline: its walls and seats (`fs_main`), or its open
-/// sky (`fs_sky`).
 pub(crate) fn pipeline(
     gpu: &Gpu,
-    fragment: &CStr,
     layout: vk::PipelineLayout,
     color_format: vk::Format,
-    depth: Depth,
     shading_rate: ShadingRate,
 ) -> Result<vk::Pipeline> {
     let attributes = [
@@ -542,10 +483,10 @@ pub(crate) fn pipeline(
         gpu,
         &PipelineDesc {
             spv: SPV,
-            fragment,
+            fragment: c"fs_main",
             layout,
             color_format,
-            depth,
+            depth: Depth::Tested,
             vertex_stride: size_of::<Vertex>() as u32,
             instance_stride: size_of::<Placement>() as u32,
             attributes: &attributes,

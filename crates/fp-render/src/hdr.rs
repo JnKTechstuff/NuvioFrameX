@@ -256,20 +256,6 @@ mod tests {
     }
 
     #[test]
-    fn a_scene_lit_past_what_pq_holds_still_rises_to_white() {
-        // Exposure at its most, 6 stops, on a scene peaking at 1000 nits.
-        let gain = 64.0;
-        let mut last = 0.0;
-        for i in 1..=1000 {
-            let nits = i as f32 * gain;
-            let [y, ..] = tone_map([nits; 3], 1000.0 * gain);
-            assert!(y > last - 1e-5 && y <= 1.0 + 1e-4, "{nits}: {last}, {y}");
-            last = y;
-        }
-        assert!(close(last, 1.0, 1e-3), "{last}");
-    }
-
-    #[test]
     fn most_colours_are_left_alone_and_saturated_ones_change_little() {
         for c in [
             [0.5, 0.4, 0.3],

@@ -10,8 +10,8 @@
 //! descriptor is fetched through `VK_EXT_descriptor_buffer`, and its format
 //! and width are changed to the TP10 ones (fields from Mesa's a6xx register
 //! descriptions). A compute pass copies the samples into P010 planes, which
-//! the scene shader samples like any P010 frame, or, for a picture read in
-//! the decoder's buffer, the eye passes sample the TP10 descriptors
+//! the scene shader samples like any P010 frame, or, for an SDR picture
+//! read in the decoder's buffer, the eye passes sample the TP10 descriptors
 //! themselves ([`Sampled`], [`crate::tp10_eyes`]). A Dolby Vision picture
 //! is turned into BT.2020 PQ in the same pass ([`crate::dovi`]). The other
 //! carrier formats
@@ -451,38 +451,9 @@ pub(crate) struct Sampled {
     held: bool,
 }
 
-/// The passes that read a [`Sampled`] picture: the eye passes, and before
-/// them the one measuring an HDR scene ([`crate::peak`]).
-const SAMPLED_BY: (vk::PipelineStageFlags2, vk::AccessFlags2) = (
-    vk::PipelineStageFlags2::from_raw(
-        vk::PipelineStageFlags2::COMPUTE_SHADER.as_raw()
-            | vk::PipelineStageFlags2::FRAGMENT_SHADER.as_raw(),
-    ),
-    vk::AccessFlags2::SHADER_SAMPLED_READ,
-);
-
 impl Sampled {
-    /// Writes the bands' descriptors into `set`, a descriptor set's bytes:
-    /// the luma bands' at the first [`MAX_LUMA_BANDS`] of `offsets`, the
-    /// chroma bands' at the next [`MAX_CHROMA_BANDS`].
-    pub fn write_bands(&self, set: &mut [u8], offsets: &[usize]) {
-        let (luma, chroma) = offsets.split_at(MAX_LUMA_BANDS);
-        for (offsets, bands) in [
-            (luma, &self.luma),
-            (&chroma[..MAX_CHROMA_BANDS], &self.chroma),
-        ] {
-            for (i, &at) in offsets.iter().enumerate() {
-                // Bands past the picture's are never read; any valid one fills them.
-                if let Some(band) = bands.get(i).or(bands.first()) {
-                    let band: &[u8] = bytemuck::cast_slice(band);
-                    set[at..at + band.len()].copy_from_slice(band);
-                }
-            }
-        }
-    }
-
     /// Records the move of the carriers from the decoder to the renderer,
-    /// for its passes to sample.
+    /// for the eye passes to sample.
     pub fn acquire(&mut self, gpu: &Gpu, cmd: vk::CommandBuffer) {
         // A frame that took it over without drawing hands it back first.
         self.release(gpu, cmd);
@@ -494,15 +465,15 @@ impl Sampled {
                 vk::ImageLayout::GENERAL,
                 vk::ImageLayout::GENERAL,
                 mem::TOP,
-                SAMPLED_BY,
+                mem::SHADER_READ,
                 (gpu.decoder_family, gpu.queue_family),
             );
         }
         self.held = true;
     }
 
-    /// Records the move back to the decoder once its passes have read the
-    /// picture, if the renderer holds it.
+    /// Records the move back to the decoder once the eye passes have read
+    /// the picture, if the renderer holds it.
     pub fn release(&mut self, gpu: &Gpu, cmd: vk::CommandBuffer) {
         if !std::mem::take(&mut self.held) {
             return;
@@ -514,7 +485,7 @@ impl Sampled {
                 image,
                 vk::ImageLayout::GENERAL,
                 vk::ImageLayout::GENERAL,
-                SAMPLED_BY,
+                mem::SHADER_READ,
                 mem::BOTTOM,
                 (gpu.queue_family, gpu.decoder_family),
             );
@@ -1351,25 +1322,5 @@ mod tests {
         }
         assert_eq!(sample_bands(1920, 1080).count, 1);
         assert_eq!(sample_bands(7680, 3840).count, 3);
-    }
-
-    #[test]
-    fn a_measured_row_is_always_in_the_band_the_shader_picks() {
-        for (per_row, height) in [
-            (8192, 8192),
-            (8192, 4320),
-            (7680, 3840),
-            (7680, 2160),
-            (3840, 1612),
-            (1920, 1080),
-        ] {
-            let b = sample_bands(per_row, height);
-            for row in 0..height {
-                // As peak_tp10.wgsl picks.
-                let k = (row / b.step).min(b.count - 1);
-                let end = (k * b.step + b.rows).min(height);
-                assert!(row < end, "{per_row}x{height} row {row}: band {k}, {b:?}");
-            }
-        }
     }
 }

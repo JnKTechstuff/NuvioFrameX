@@ -29,12 +29,8 @@ pub(crate) enum Depth {
     None,
     /// It draws into them, ignoring depth.
     Attached,
-    /// It draws into them, tested against and writing depth. Of two things at
-    /// the same depth, the last drawn shows.
+    /// It draws into them, tested against and writing depth.
     Tested,
-    /// As [`Self::Tested`], but the first drawn shows: for what is drawn
-    /// nearest first.
-    TestedFirst,
 }
 
 /// How a pipeline meets the eye passes' shading rate attachment
@@ -113,14 +109,11 @@ pub(crate) fn create(gpu: &Gpu, d: &PipelineDesc) -> Result<vk::Pipeline> {
     if d.depth != Depth::None {
         rendering = rendering.depth_attachment_format(crate::cinema::DEPTH_FORMAT);
     }
-    let tested = matches!(d.depth, Depth::Tested | Depth::TestedFirst);
+    let tested = d.depth == Depth::Tested;
     let depth = vk::PipelineDepthStencilStateCreateInfo::default()
         .depth_test_enable(tested)
         .depth_write_enable(tested)
-        .depth_compare_op(match d.depth {
-            Depth::TestedFirst => vk::CompareOp::LESS,
-            _ => vk::CompareOp::LESS_OR_EQUAL,
-        });
+        .depth_compare_op(vk::CompareOp::LESS_OR_EQUAL);
     let mut flags = vk::PipelineCreateFlags::empty();
     if d.descriptor_buffer {
         flags |= vk::PipelineCreateFlags::DESCRIPTOR_BUFFER_EXT;

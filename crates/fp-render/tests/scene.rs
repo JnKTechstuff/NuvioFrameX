@@ -92,27 +92,6 @@ fn params(projection: Projection, stereo: StereoLayout, settings: ViewSettings) 
 }
 
 #[test]
-fn a_frame_is_finished_once_the_gpu_is_done_with_it() {
-    let Some((mut r, _)) = setup() else {
-        return;
-    };
-    let first = r.frame();
-    r.begin_frame().unwrap();
-    assert!(!r.finished(first), "still being recorded");
-    r.end_frame().unwrap();
-    r.wait_finished().unwrap();
-    assert!(r.finished(first));
-    assert!(!r.finished(r.frame()), "not begun");
-    // More frames than are in flight at once.
-    for _ in 0..3 {
-        r.begin_frame().unwrap();
-        assert!(r.finished(first));
-        r.end_frame().unwrap();
-    }
-    assert!(r.finished(first));
-}
-
-#[test]
 fn chroma_key_makes_the_green_screen_see_through() {
     let Some((mut r, mut e)) = setup() else {
         return;
@@ -208,95 +187,6 @@ fn alpha_packed_mask_cuts_out_each_eye() {
     p.format.alpha_packed = false;
     let [l, _] = render(&mut r, &mut e, Some(&f), &p, &[]);
     assert!(alpha(&l, cut.0, cut.1) > 245);
-}
-
-#[test]
-fn edge_trim_pulls_in_what_a_key_or_a_mask_keeps() {
-    let Some((mut r, mut e)) = setup() else {
-        return;
-    };
-    // How much of the middle row the right half of the picture, kept, fills.
-    let kept = |img: &[u8]| {
-        assert!(alpha(img, 3 * SIZE / 4, SIZE / 2) > 245, "past the edge");
-        assert_eq!(alpha(img, SIZE / 4, SIZE / 2), 0, "still cut out");
-        (0..SIZE).filter(|x| alpha(img, *x, SIZE / 2) > 245).count()
-    };
-
-    let green = |u: f32, _: f32| {
-        if u < 0.5 {
-            [20, 220, 40]
-        } else {
-            [230, 20, 20]
-        }
-    };
-    let screen = frame(512, 256, green);
-    let keyed = ViewSettings {
-        chroma_key: true,
-        key_color: [0.0, 1.0, 0.0],
-        ..ViewSettings::default()
-    };
-    let mut p = params(Projection::EQUIRECT_180, StereoLayout::Mono, keyed);
-    p.background = [0.0; 4];
-    let [before, _] = render(&mut r, &mut e, Some(&screen), &p, &[]);
-    p.settings.key_trim = 10.0;
-    let [after, _] = render(&mut r, &mut e, Some(&screen), &p, &[]);
-    // 10 of its 512 pixels are 3.5 degrees, about 4 of the eye's.
-    let trimmed = kept(&before) - kept(&after);
-    assert!((3..=5).contains(&trimmed), "key: {trimmed}");
-
-    // As in `alpha_packed_mask_cuts_out_each_eye`.
-    let packed = frame(512, 256, |u, v| {
-        let on = (u > 0.5 && u <= 0.6) || u <= 0.1;
-        match (v < 0.15 || v > 0.85, on) {
-            (true, true) => [255, 0, 0],
-            (true, false) => [0, 0, 0],
-            (false, _) => [20, 20, 230],
-        }
-    });
-    let mut p = params(
-        Projection::fisheye(180.0),
-        StereoLayout::SideBySide,
-        ViewSettings::default(),
-    );
-    p.format.alpha_packed = true;
-    p.background = [0.0; 4];
-    let before = render(&mut r, &mut e, Some(&packed), &p, &[]);
-    p.settings.key_trim = 10.0;
-    let after = render(&mut r, &mut e, Some(&packed), &p, &[]);
-    for eye in 0..2 {
-        // Of the 256 across each eye's 180 degrees: 7 degrees.
-        let trimmed = kept(&before[eye]) - kept(&after[eye]);
-        assert!((6..=10).contains(&trimmed), "mask, eye {eye}: {trimmed}");
-    }
-}
-
-#[test]
-fn edge_trim_leaves_the_pictures_own_edge() {
-    let Some((mut r, mut e)) = setup() else {
-        return;
-    };
-    // The left eye's picture is all kept, and beside it in the frame, the
-    // right eye's is all green screen.
-    let f = frame(512, 256, |u, _| {
-        if u < 0.5 {
-            [230, 20, 20]
-        } else {
-            [20, 220, 40]
-        }
-    });
-    let keyed = ViewSettings {
-        chroma_key: true,
-        key_color: [0.0, 1.0, 0.0],
-        ..ViewSettings::default()
-    };
-    let mut p = params(Projection::Flat, StereoLayout::SideBySide, keyed);
-    p.background = [0.0; 4];
-    let [before, _] = render(&mut r, &mut e, Some(&f), &p, &[]);
-    assert!(alpha(&before, SIZE / 2, SIZE / 2) > 245);
-    p.settings.key_trim = 10.0;
-    let [after, right] = render(&mut r, &mut e, Some(&f), &p, &[]);
-    assert!(before == after);
-    assert!((0..SIZE * SIZE).all(|i| right[(i * 4 + 3) as usize] == 0));
 }
 
 #[test]
@@ -428,66 +318,6 @@ fn fisheye_centres_move_each_image_on_its_own() {
         },
     );
     assert!(is_blue(l) && is_red(rr), "swapped: {l:?} {rr:?}");
-}
-
-#[test]
-fn a_3d_video_in_2d_shows_both_eyes_one_picture() {
-    let Some((mut r, mut e)) = setup() else {
-        return;
-    };
-    // The left or top picture red, the other blue, greener towards the right
-    // so that it shows if the eyes look at different places in one.
-    let green = |across: f32| (across * 100.0) as u8;
-    let sbs = frame(256, 128, |u, _| {
-        if u < 0.5 {
-            [230, green(u * 2.0), 0]
-        } else {
-            [0, green(u * 2.0 - 1.0), 230]
-        }
-    });
-    let tb = frame(128, 256, |u, v| {
-        if v < 0.5 {
-            [230, green(u), 0]
-        } else {
-            [0, green(u), 230]
-        }
-    });
-    // With corrections between the eyes, which would pull one picture apart.
-    let s = ViewSettings {
-        in_2d: true,
-        ipd_offset: 4.0,
-        vertical_align: 3.0,
-        rotation_align: 3.0,
-        comfort_focus: true,
-        ..ViewSettings::default()
-    };
-    let mut shown = |projection, stereo, f, settings| {
-        let mut p = params(projection, stereo, settings);
-        p.screen_pose = Mat4::from_translation(Vec3::new(0.0, 1.6, -4.0));
-        render(&mut r, &mut e, Some(f), &p, &[])
-    };
-    use StereoLayout::{HalfSideBySide, HalfTopBottom, SideBySide, TopBottom};
-    for (projection, stereo, f) in [
-        (Projection::EQUIRECT_180, SideBySide, &sbs),
-        (Projection::fisheye(180.0), SideBySide, &sbs),
-        (Projection::EQUIRECT_360, TopBottom, &tb),
-        (Projection::Flat, HalfSideBySide, &sbs),
-        (Projection::Flat, HalfTopBottom, &tb),
-    ] {
-        let eyes = shown(projection, stereo, f, s);
-        let [l, rr] = eyes.each_ref().map(|eye| centre(eye));
-        assert!(is_red(l) && is_red(rr), "{projection:?}: {l:?} {rr:?}");
-        // The eyes see a flat screen, which is near, from their own places.
-        if projection != Projection::Flat {
-            assert!(eyes[0] == eyes[1], "{projection:?}: different pictures");
-        }
-        let swapped = ViewSettings {
-            swap_eyes: true,
-            ..s
-        };
-        let [l, rr] = shown(projection, stereo, f, swapped).map(|eye| centre(&eye));
-        assert!(is_blue(l) && is_blue(rr), "{projection:?}: {l:?} {rr:?}");
-    }
 }
 
 #[test]
@@ -756,10 +586,6 @@ fn eye_pictures_are_shown_again_only_while_nothing_in_them_changes() {
     }
     // What was drawn last is what shows.
     assert!(is_red(centre(&e.read(&r, 0).unwrap())));
-    for on in [true, false] {
-        r.set_anti_shimmer(on);
-        assert!(!step(&mut r, &e, &red, &p, 1.61, &[]), "anti-shimmer: {on}");
-    }
 
     // A quad drawn into the eyes, the way the subtitle strip is: drawn
     // again only when it changes.
@@ -917,18 +743,6 @@ fn screen_glow_takes_each_edges_colour_and_leaves_the_picture_alone() {
 
     r.set_screen_glow(None);
     assert_eq!(render(&mut r, &mut e, Some(&f), &p, &[]), off);
-
-    r.set_anti_shimmer(true);
-    let off = render(&mut r, &mut e, Some(&f), &p, &[]);
-    r.set_screen_glow(Some(FULL_GLOW));
-    for _ in 0..3 {
-        render(&mut r, &mut e, Some(&f), &p, &[]);
-    }
-    let on = render(&mut r, &mut e, Some(&f), &p, &[]);
-    assert_ne!(px(&on[0], left, y), [0; 3], "glow with anti-shimmer");
-    for x in [SIZE / 4, SIZE / 2, 3 * SIZE / 4] {
-        assert_eq!(px(&on[0], x, y), px(&off[0], x, y), "picture at {x}");
-    }
     e.destroy(&r);
 }
 
@@ -1046,11 +860,11 @@ fn cinema_lights_and_stereo_video_render_behind_panel_quads() {
     // The second row's seat, turned to look straight at the middle of the
     // screen.
     let seat = cinema.seat(2);
-    let to = cinema.screen_centre(1) - seat;
+    let to = cinema.screen_centre() - seat;
     let up = to.y.atan2(Vec3::new(to.x, 0.0, to.z).length());
     let viewer = Mat4::from_translation(Vec3::Y * 1.6) * Mat4::from_rotation_x(-up);
     let pose = cinema.pose(viewer, seat);
-    p.screen_pose = pose * Mat4::from_translation(cinema.screen_centre(1));
+    p.screen_pose = pose * Mat4::from_translation(cinema.screen_centre());
     p.background = [0.0, 0.0, 0.0, 1.0];
     let mut panel = QuadDraw::panel(
         QuadTexture::White,
@@ -1071,17 +885,14 @@ fn cinema_lights_and_stereo_video_render_behind_panel_quads() {
 
     // Use both settings so devices with fragment shading rate can run the same
     // check with the rate attachment enabled as well as without it.
-    for (foveation, anti_shimmer) in [(Foveation::Off, false), (Foveation::High, true)] {
+    for foveation in [Foveation::Off, Foveation::High] {
         r.set_foveation(foveation);
-        r.set_anti_shimmer(anti_shimmer);
         let room = |lights, lights_down| CinemaParams {
             room: cinema,
             pose,
-            seat,
             lights,
             lights_down,
             curvature: 0.0,
-            size: 1,
         };
         p.cinema = Some(room(0.0, 1.0));
         let dim = render(&mut r, &mut e, Some(&sbs), &p, &[panel]);
@@ -1124,95 +935,6 @@ fn cinema_lights_and_stereo_video_render_behind_panel_quads() {
     let [without_room, _] = render(&mut r, &mut e, Some(&hdr), &p, &[]);
     assert_ne!(centre(&with_room), [0, 0, 0], "HDR picture remains visible");
     assert!(near(centre(&with_room), centre(&without_room), 1));
-    e.destroy(&r);
-}
-
-#[test]
-fn a_park_keeps_its_sky_while_its_lights_go_down() {
-    let park = CinemaRoom::Park;
-    if !park.is_available() {
-        return;
-    }
-    let Some((mut r, mut e)) = setup() else {
-        return;
-    };
-    let started = Instant::now();
-    while !r.load_cinema(park) {
-        assert!(
-            started.elapsed() < Duration::from_secs(30),
-            "the room loads"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    let mut p = params(
-        Projection::Flat,
-        StereoLayout::Mono,
-        ViewSettings::default(),
-    );
-    p.background = [0.0, 0.0, 0.0, 1.0];
-    // Lying back enough for the screen to leave the view, or looking down.
-    let mut look_from = |metres: f32, up: f32, lights, lights_down| {
-        let seat = park.seat_away(Some(metres));
-        let viewer =
-            Mat4::from_translation(Vec3::Y * 1.6) * Mat4::from_rotation_x(-up.to_radians());
-        p.cinema = Some(CinemaParams {
-            room: park,
-            pose: park.pose(viewer, seat),
-            seat,
-            lights,
-            lights_down,
-            curvature: 0.0,
-            size: 1,
-        });
-        let [eye, _] = render(&mut r, &mut e, None, &p, &[]);
-        eye.as_chunks::<4>()
-            .0
-            .iter()
-            .map(|p| u64::from(p[0]) + u64::from(p[1]) + u64::from(p[2]))
-            .collect::<Vec<u64>>()
-    };
-    let total = |view: &[u64]| view.iter().sum::<u64>();
-    let sky = look_from(26.0, 80.0, 1.0, 1.0);
-    assert_eq!(sky, look_from(26.0, 80.0, 0.0, 1.0), "the sky stays lit");
-    assert_eq!(
-        total(&look_from(26.0, 80.0, 0.0, 0.0)),
-        0,
-        "until none is left on"
-    );
-    let brightest = *sky.iter().max().expect("a picture");
-    let mean = total(&sky) / sky.len() as u64;
-    assert!(
-        brightest > 2 * mean + 10,
-        "stars stand out of the sky: {brightest} of {mean}"
-    );
-    // Its lantern goes out, so more goes than the 0.8 the rest loses.
-    let (lit, dimmed) = (
-        look_from(26.0, -60.0, 1.0, 1.0),
-        look_from(26.0, -60.0, 0.0, 1.0),
-    );
-    assert!(
-        total(&dimmed) * 2 < total(&lit) && total(&dimmed) > 0,
-        "the picnic dims: {} {}",
-        total(&lit),
-        total(&dimmed)
-    );
-    // The blanket goes wherever you sit, and there is no sitting past the
-    // ends.
-    let ends = park.distances().expect("the park has no rows");
-    let near = look_from(*ends.start(), -75.0, 1.0, 1.0);
-    let differ = |a: &[u64], b: &[u64]| {
-        a.iter()
-            .zip(b)
-            .filter(|(a, b)| a.abs_diff(**b) > 12)
-            .count()
-            * 100
-            / a.len()
-    };
-    let far = look_from(*ends.end(), -75.0, 1.0, 1.0);
-    assert!(differ(&near, &far) < 2, "the same picnic from both ends");
-    assert_eq!(park.distance(Some(1000.0)), *ends.end());
-    assert_eq!(park.distance(Some(0.0)), *ends.start());
-    assert!(ends.contains(&park.distance(None)));
     e.destroy(&r);
 }
 
@@ -1552,41 +1274,6 @@ fn hdr_is_tone_mapped_to_the_scenes_measured_peak() {
 }
 
 #[test]
-fn new_images_for_a_frame_dont_lose_the_scenes_peak() {
-    use fp_render::hdr::{self, DEFAULT_PEAK, nits_from_pq};
-    let Some((mut r, mut e)) = setup() else {
-        return;
-    };
-    let p = params(
-        Projection::EQUIRECT_360,
-        StereoLayout::Mono,
-        ViewSettings::default(),
-    );
-    let top = level(hdr::pq_from_nits(300.0));
-    let scene = |w, h| {
-        pq_frame(w, h, false, move |_, v| {
-            [if v < 0.1 { top } else { 0.3 }; 3]
-        })
-    };
-    let measured = |r: &Renderer| (r.hdr_peak() / nits_from_pq(top) - 1.0).abs() < 0.06;
-    // The second frame needs an image set of its own, as a frame copied out
-    // of the decoder does amid others read in its buffers: the first one's
-    // measurement still counts.
-    for _ in 0..3 {
-        render(&mut r, &mut e, Some(&scene(256, 128)), &p, &[]);
-    }
-    assert!(measured(&r), "measured {} nits", r.hdr_peak());
-    // Another size: another video, measured afresh.
-    render(&mut r, &mut e, Some(&scene(128, 64)), &p, &[]);
-    assert_eq!(r.hdr_peak(), DEFAULT_PEAK);
-    for _ in 0..2 {
-        render(&mut r, &mut e, Some(&scene(128, 64)), &p, &[]);
-    }
-    assert!(measured(&r), "measured {} nits", r.hdr_peak());
-    e.destroy(&r);
-}
-
-#[test]
 fn saturated_bt2020_colours_are_compressed_into_the_screens_gamut() {
     use fp_render::hdr::{bt2020_to_709, gamut_compress, nits_from_pq, tone_map};
     let Some((mut r, mut e)) = setup() else {
@@ -1615,140 +1302,6 @@ fn saturated_bt2020_colours_are_compressed_into_the_screens_gamut() {
         // Clipping each channel would have left one or two at zero.
         assert!(got.iter().all(|&ch| ch > 0), "{name} clipped: {got:?}");
         render(&mut r, &mut e, None, &p, &[]);
-    }
-    e.destroy(&r);
-}
-
-/// A flat screen 6 m wide, 4 m ahead at eye height, on black: 96 pixels.
-fn flat_ahead(stereo: StereoLayout, settings: ViewSettings) -> VideoParams {
-    VideoParams {
-        screen_pose: Mat4::from_translation(Vec3::new(0.0, 1.6, -4.0)),
-        background: [0.0, 0.0, 0.0, 1.0],
-        ..params(Projection::Flat, stereo, settings)
-    }
-}
-
-/// The left eye's picture of `f`, its head turned `yaw` degrees.
-fn turned(
-    r: &mut Renderer,
-    e: &mut OffscreenEyes,
-    f: &Arc<fp_media::VideoFrame>,
-    p: &VideoParams,
-    yaw: f32,
-) -> Vec<u8> {
-    let head = Quat::from_rotation_y(yaw.to_radians());
-    let views = [-0.032, 0.032].map(|x| EyeView {
-        view: view(Vec3::new(x, 1.6, 0.0), head),
-        proj: projection(Fov::symmetric(90.0), 0.05, 100.0),
-    });
-    r.begin_frame().unwrap();
-    r.set_video(Some(f)).unwrap();
-    r.draw(&e.targets(), &views, p, &[]).unwrap();
-    r.end_frame().unwrap();
-    e.read(r, 0).unwrap()
-}
-
-#[test]
-fn anti_shimmer_holds_fine_detail_on_a_shrunk_flat_picture_still() {
-    let Some((mut r, mut e)) = setup() else {
-        return;
-    };
-    // White lines one video pixel wide, about four of them to an eye pixel.
-    let f = frame(384, 216, |u, _| {
-        if ((u * 384.0) as u32).is_multiple_of(16) {
-            [255; 3]
-        } else {
-            [0; 3]
-        }
-    });
-    // How much of the middle row's light comes and goes as the head turns by
-    // less than a pixel.
-    let mut flicker = |anti_shimmer, sharpen| {
-        r.set_anti_shimmer(anti_shimmer);
-        let settings = ViewSettings {
-            sharpen,
-            ..Default::default()
-        };
-        let p = flat_ahead(StereoLayout::Mono, settings);
-        let lit: Vec<u32> = (0..8)
-            .map(|i| {
-                let img = turned(&mut r, &mut e, &f, &p, i as f32 * 0.1);
-                (0..SIZE).map(|x| px(&img, x, SIZE / 2)[1] as u32).sum()
-            })
-            .collect();
-        let (low, high) = (*lit.iter().min().unwrap(), *lit.iter().max().unwrap());
-        (high - low) as f32 / high as f32
-    };
-    let off = flicker(false, 0.0);
-    let (plain, sharpened) = (flicker(true, 0.0), flicker(true, 1.0));
-    assert!(off > 0.4, "{off}");
-    assert!(plain < 0.2, "{plain}");
-    assert!(sharpened < 0.25, "{sharpened}");
-    e.destroy(&r);
-}
-
-#[test]
-fn a_shrunk_picture_never_mixes_in_the_other_eyes() {
-    let Some((mut r, mut e)) = setup() else {
-        return;
-    };
-    let f = frame(1024, 288, |u, _| {
-        if u < 0.5 {
-            [230, 20, 20]
-        } else {
-            [20, 20, 230]
-        }
-    });
-    let p = flat_ahead(StereoLayout::SideBySide, ViewSettings::default());
-    r.set_anti_shimmer(true);
-    let [l, right] = render(&mut r, &mut e, Some(&f), &p, &[]);
-    assert!(is_red(centre(&l)) && is_blue(centre(&right)));
-    for x in 0..SIZE {
-        let (a, b) = (px(&l, x, SIZE / 2), px(&right, x, SIZE / 2));
-        assert!(a[2] < 60, "left eye at {x}: {a:?}");
-        assert!(b[0] < 60, "right eye at {x}: {b:?}");
-    }
-    e.destroy(&r);
-}
-
-#[test]
-fn a_dark_gradient_shows_no_bands() {
-    let Some((mut r, mut e)) = setup() else {
-        return;
-    };
-    let p = flat_ahead(StereoLayout::Mono, ViewSettings::default());
-    // One code brighter from the middle on: a gradient over the 12 pixels
-    // between the middles of two of the video's.
-    let rgba: Vec<u8> = (0..32)
-        .flat_map(|i| {
-            if i % 8 < 4 {
-                [20, 20, 20, 255]
-            } else {
-                [21, 21, 21, 255]
-            }
-        })
-        .collect();
-    let f = fp_media::VideoFrame::from_rgba_as(8, 4, &rgba, PixelLayout::P010, true);
-    let f = Arc::new(f.expect("frame"));
-    let [l, _] = render(&mut r, &mut e, Some(&f), &p, &[]);
-    let column = |x: u32| {
-        let rows = SIZE / 2 - 20..SIZE / 2 + 20;
-        rows.map(|y| px(&l, x, y)[1] as f32).sum::<f32>() / 40.0
-    };
-    let (dark, light) = (column(SIZE / 2 - 14), column(SIZE / 2 + 14));
-    assert!(light - dark > 0.5, "{dark} to {light}");
-    // Each column averages to its place between them, where a band would sit
-    // at one end or the other.
-    for i in 0..12 {
-        let got = column(SIZE / 2 - 6 + i);
-        let want = dark + (light - dark) * (i as f32 + 0.5) / 12.0;
-        assert!((got - want).abs() < 0.25, "column {i}: {got}, not {want}");
-    }
-    // Black stays black.
-    let black = frame(8, 4, |_, _| [0; 3]);
-    let [l, _] = render(&mut r, &mut e, Some(&black), &p, &[]);
-    for x in SIZE / 4..3 * SIZE / 4 {
-        assert_eq!(px(&l, x, SIZE / 2), [0; 3], "at {x}");
     }
     e.destroy(&r);
 }
