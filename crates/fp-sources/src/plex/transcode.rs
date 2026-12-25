@@ -103,8 +103,20 @@ impl PlexSource {
             .iter()
             .position(|m| text(m, "id").as_ref() == Some(media_id))
             .ok_or_else(|| Error::NotFound("Plex version".into()))?;
+        let part = array(&array(&raw, "Media")[media_index], "Part").first();
+        let picked = watch.and_then(|w| w.audio_stream.as_deref());
+        let channels = part
+            .into_iter()
+            .flat_map(|p| array(p, "Stream"))
+            .filter(|s| uint(s, "streamType") == Some(2))
+            .find(|s| match picked {
+                Some(id) => text(s, "id").as_deref() == Some(id),
+                None => boolean(s, "selected") == Some(true),
+            })
+            .and_then(|s| uint(s, "channels"));
+        let audio_codec = transcode::audio_codec(channels.unwrap_or(0));
         if let Some(watch) = watch
-            && let Some(part) = array(&array(&raw, "Media")[media_index], "Part").first()
+            && let Some(part) = part
             && let Err(e) = self.save_tracks(&location.id, part, watch)
         {
             log::warn!("{}: saving the tracks picked: {e}", self.name);
@@ -136,7 +148,8 @@ impl PlexSource {
                     "X-Plex-Client-Profile-Extra",
                     &format!(
                         "add-transcode-target(type=videoProfile&context=streaming&protocol=http\
-                         &container=mkv&videoCodec={codecs}&audioCodec=aac&subtitleCodec=srt)"
+                         &container=mkv&videoCodec={codecs}&audioCodec={audio_codec}\
+                         &subtitleCodec=srt)"
                     ),
                 )
                 .append_pair("session", encoding)
