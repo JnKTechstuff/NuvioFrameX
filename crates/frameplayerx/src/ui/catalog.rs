@@ -1597,15 +1597,13 @@ fn discover_controls(
         "Type",
         &type_choices,
         &selected_label,
-    ) {
-        if let Some(kind) = types.iter().find(|kind| label(kind) == picked) {
-            content_type = kind.clone();
-            selected = catalogs
-                .iter()
-                .position(|item| item.collection_type.as_ref() == Some(kind));
-            genre = None;
-            changed = true;
-        }
+    ) && let Some(kind) = types.iter().find(|kind| label(kind) == picked) {
+        content_type = kind.clone();
+        selected = catalogs
+            .iter()
+            .position(|item| item.collection_type.as_ref() == Some(kind));
+        genre = None;
+        changed = true;
     }
     if let Some(index) = selected {
         let choices: Vec<_> = catalogs
@@ -1614,12 +1612,12 @@ fn discover_controls(
             .map(|item| item.name.clone())
             .collect();
         let current_name = catalogs[index].name.clone();
-        if let Some(picked) = choice_row(ui, "nuvio-catalogs", "Catalog", &choices, &current_name) {
-            if let Some(i) = catalogs.iter().position(|item| item.name == picked) {
-                selected = Some(i);
-                genre = None;
-                changed = true;
-            }
+        if let Some(picked) = choice_row(ui, "nuvio-catalogs", "Catalog", &choices, &current_name)
+            && let Some(i) = catalogs.iter().position(|item| item.name == picked)
+        {
+            selected = Some(i);
+            genre = None;
+            changed = true;
         }
         let genres = &catalogs[index].genres;
         if !genres.is_empty() {
