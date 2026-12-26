@@ -1597,7 +1597,8 @@ fn discover_controls(
         "Type",
         &type_choices,
         &selected_label,
-    ) && let Some(kind) = types.iter().find(|kind| label(kind) == picked) {
+    ) && let Some(kind) = types.iter().find(|kind| label(kind) == picked)
+    {
         content_type = kind.clone();
         selected = catalogs
             .iter()
