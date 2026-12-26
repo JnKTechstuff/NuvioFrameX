@@ -1614,9 +1614,7 @@ fn discover_controls(
             .map(|item| item.name.clone())
             .collect();
         let current_name = catalogs[index].name.clone();
-        if let Some(picked) =
-            choice_row(ui, "nuvio-catalogs", "Catalog", &choices, &current_name)
-        {
+        if let Some(picked) = choice_row(ui, "nuvio-catalogs", "Catalog", &choices, &current_name) {
             if let Some(i) = catalogs.iter().position(|item| item.name == picked) {
                 selected = Some(i);
                 genre = None;
@@ -1628,8 +1626,7 @@ fn discover_controls(
             let mut choices = vec!["All".to_string()];
             choices.extend(genres.iter().cloned());
             let current = genre.as_deref().unwrap_or("All");
-            if let Some(picked) =
-                choice_row(ui, "nuvio-subcategories", "Genre", &choices, current)
+            if let Some(picked) = choice_row(ui, "nuvio-subcategories", "Genre", &choices, current)
             {
                 genre = (picked != "All").then_some(picked);
                 changed = true;
