@@ -13,6 +13,11 @@ use crate::catalog::{
 use crate::error::{Error, Result};
 use crate::location;
 
+// Search is shown as a complete result page, not an export of every title in
+// every addon. Keeping this bounded prevents one slow or unusually large addon
+// from making the normal search feel stuck.
+const SEARCH_RESULT_LIMIT: usize = 200;
+
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(super) enum Key {
@@ -461,8 +466,12 @@ impl NuvioSource {
             .iter()
             .find(|e| e.name == "genre" && e.required)
         {
-            Some(extra) => extra.options.iter().map(|g| Some(g.as_str())).collect(),
-            None => vec![None],
+            Some(extra) if !extra.options.is_empty() => {
+                extra.options.iter().map(|g| Some(g.as_str())).collect()
+            }
+            // A required extra without options is still searchable; there is
+            // no valid value to send, so let the addon choose its default.
+            Some(_) | None => vec![None],
         };
         let paginated = catalog.extra.iter().any(|e| e.name == "skip");
         let mut results = Vec::new();
@@ -627,7 +636,7 @@ impl Catalog for NuvioSource {
     }
 
     fn search_all(&self, text: &str) -> Result<Vec<(&'static str, Vec<CatalogItem>)>> {
-        self.search(text, usize::MAX)
+        self.search(text, SEARCH_RESULT_LIMIT)
     }
 
     fn search(&self, text: &str, limit: usize) -> Result<Vec<(&'static str, Vec<CatalogItem>)>> {
@@ -635,24 +644,40 @@ impl Catalog for NuvioSource {
             return Ok(Vec::new());
         }
         let addons = self.addons()?;
+        let jobs: Vec<_> = addons
+            .iter()
+            .flat_map(|addon| {
+                addon
+                    .catalogs()
+                    .iter()
+                    .filter(|catalog| {
+                        catalog.extra.iter().any(|e| e.name == "search")
+                            && !catalog
+                                .extra
+                                .iter()
+                                .any(|e| e.required && e.name != "search" && e.name != "genre")
+                    })
+                    .map(move |catalog| (addon, catalog))
+            })
+            .collect();
+        let responses = std::thread::scope(|scope| {
+            jobs.iter()
+                .map(|(addon, catalog)| {
+                    scope.spawn(|| self.search_catalog(addon, catalog, text, limit))
+                })
+                .collect::<Vec<_>>()
+                .into_iter()
+                .filter_map(|job| job.join().ok())
+                .collect::<Vec<_>>()
+        });
         let mut results = Vec::new();
         let mut seen = HashSet::new();
-        for addon in addons.iter() {
-            for catalog in addon.catalogs() {
-                if !catalog.extra.iter().any(|e| e.name == "search")
-                    || catalog
-                        .extra
-                        .iter()
-                        .any(|e| e.required && e.name != "search" && e.name != "genre")
-                {
-                    continue;
-                }
-                for item in self.search_catalog(addon, catalog, text, limit) {
-                    if seen.insert(item.id.clone()) {
-                        results.push(item);
-                        if results.len() >= limit {
-                            return Ok(vec![("Nuvio", results)]);
-                        }
+        'catalogs: for items in responses {
+            for item in items {
+                if seen.insert(item.id.clone()) {
+                    results.push(item);
+                    if results.len() >= limit {
+                        break 'catalogs;
                     }
                 }
             }

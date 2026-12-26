@@ -1561,61 +1561,81 @@ fn discover_controls(
         .to_owned()
     };
     widgets::section_label(ui, "Discover");
-    ui.horizontal_wrapped(|ui| {
-        egui::ComboBox::from_id_salt("nuvio-content-type")
-            .selected_text(if content_type.is_empty() {
-                "Content type".into()
-            } else {
-                label(&content_type)
-            })
-            .show_ui(ui, |ui| {
-                for kind in &types {
-                    if ui
-                        .selectable_value(&mut content_type, kind.clone(), label(kind))
-                        .changed()
-                    {
-                        selected = catalogs
-                            .iter()
-                            .position(|item| item.collection_type.as_ref() == Some(kind));
-                        genre = None;
-                        changed = true;
-                    }
-                }
-            });
-        if let Some(index) = selected {
-            egui::ComboBox::from_id_salt("nuvio-catalog")
-                .selected_text(&catalogs[index].name)
-                .show_ui(ui, |ui| {
-                    for (i, item) in catalogs
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, item)| item.collection_type.as_ref() == Some(&content_type))
-                    {
-                        if ui
-                            .selectable_value(&mut selected, Some(i), &item.name)
-                            .changed()
-                        {
-                            genre = None;
-                            changed = true;
+    let choice_row = |ui: &mut egui::Ui,
+                      id: &str,
+                      label_text: &str,
+                      choices: &[String],
+                      selected_text: &str|
+     -> Option<String> {
+        let mut picked = None;
+        ui.horizontal(|ui| {
+            ui.label(label_text);
+            egui::ScrollArea::horizontal()
+                .id_salt(id)
+                .max_height(48.0)
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        for choice in choices {
+                            if widgets::chip(ui, choice, choice == selected_text).clicked() {
+                                picked = Some(choice.clone());
+                            }
                         }
-                    }
+                    });
                 });
+        });
+        picked
+    };
+    let type_choices: Vec<_> = types.iter().map(|kind| label(kind)).collect();
+    let selected_label = if content_type.is_empty() {
+        String::new()
+    } else {
+        label(&content_type)
+    };
+    if let Some(picked) = choice_row(
+        ui,
+        "nuvio-content-types",
+        "Type",
+        &type_choices,
+        &selected_label,
+    ) {
+        if let Some(kind) = types.iter().find(|kind| label(kind) == picked) {
+            content_type = kind.clone();
+            selected = catalogs
+                .iter()
+                .position(|item| item.collection_type.as_ref() == Some(kind));
+            genre = None;
+            changed = true;
         }
-        if let Some(index) = selected
-            && !catalogs[index].genres.is_empty()
+    }
+    if let Some(index) = selected {
+        let choices: Vec<_> = catalogs
+            .iter()
+            .filter(|item| item.collection_type.as_ref() == Some(&content_type))
+            .map(|item| item.name.clone())
+            .collect();
+        let current_name = catalogs[index].name.clone();
+        if let Some(picked) =
+            choice_row(ui, "nuvio-catalogs", "Catalog", &choices, &current_name)
         {
-            egui::ComboBox::from_id_salt("nuvio-subcategory")
-                .selected_text(genre.as_deref().unwrap_or("All"))
-                .show_ui(ui, |ui| {
-                    changed |= ui.selectable_value(&mut genre, None, "All").changed();
-                    for option in &catalogs[index].genres {
-                        changed |= ui
-                            .selectable_value(&mut genre, Some(option.clone()), option)
-                            .changed();
-                    }
-                });
+            if let Some(i) = catalogs.iter().position(|item| item.name == picked) {
+                selected = Some(i);
+                genre = None;
+                changed = true;
+            }
         }
-    });
+        let genres = &catalogs[index].genres;
+        if !genres.is_empty() {
+            let mut choices = vec!["All".to_string()];
+            choices.extend(genres.iter().cloned());
+            let current = genre.as_deref().unwrap_or("All");
+            if let Some(picked) =
+                choice_row(ui, "nuvio-subcategories", "Genre", &choices, current)
+            {
+                genre = (picked != "All").then_some(picked);
+                changed = true;
+            }
+        }
+    }
     ui.add_space(8.0);
     if changed {
         selected.map(|i| Go::Discover(catalogs[i].clone(), genre))
