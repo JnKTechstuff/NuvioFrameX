@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "Nuvio now opens with a clearer sign-in and browsing flow, with faster access to search, Discover and your local Library. When you're offline, it opens the Library so you can watch content already on your device. Sports has a new hub preview; live sports data and channel matching need a supported provider.",
+  "de": "Nuvio startet jetzt mit einem übersichtlicheren Anmelde- und Suchablauf. Suche, Entdecken und deine lokale Mediathek sind schneller erreichbar. Ohne Internetverbindung wird die Mediathek geöffnet, damit du Inhalte auf deinem Gerät ansehen kannst. Der Sportbereich hat eine neue Vorschau; Live-Daten und Senderzuordnung benötigen einen unterstützten Anbieter.",
+  "es": "Nuvio ahora ofrece un inicio de sesión y una navegación más claros, con acceso más rápido a Buscar, Descubrir y tu biblioteca local. Sin conexión, abre la biblioteca para que puedas ver el contenido guardado en el dispositivo. Deportes tiene una nueva vista previa; los datos en directo y la asociación de canales requieren un proveedor compatible.",
+  "fr": "Nuvio propose désormais une connexion et une navigation plus claires, avec un accès plus rapide à la recherche, à Découvrir et à votre bibliothèque locale. Hors ligne, la bibliothèque s’ouvre pour vous permettre de regarder les contenus présents sur l’appareil. Le hub Sports dispose d’un nouvel aperçu ; les données en direct et l’association des chaînes nécessitent un fournisseur compatible.",
+  "pl": "Nuvio ma teraz czytelniejszy ekran logowania i przeglądania, a wyszukiwanie, Odkrywaj i lokalna biblioteka są łatwiej dostępne. Bez połączenia otwiera się biblioteka, aby można było oglądać treści zapisane na urządzeniu. Sports ma nowy podgląd; dane na żywo i dopasowywanie kanałów wymagają obsługiwanego dostawcy.",
+  "ja": "Nuvio のログインとブラウズ画面を見直し、検索、見つける、ローカルライブラリへすばやく移動できるようになりました。オフライン時はライブラリを開き、端末内のコンテンツを再生できます。Sports に新しいプレビューを追加しました。ライブデータとチャンネル照合には対応プロバイダーが必要です。",
+  "zh-CN": "Nuvio 现在提供更清晰的登录和浏览流程，可更快进入搜索、发现和本地媒体库。离线时会打开媒体库，方便播放设备上已有的内容。Sports 新增了预览界面；实时赛事数据和频道匹配需要受支持的数据源。",
+  "zh-TW": "Nuvio 現在提供更清楚的登入與瀏覽流程，可更快前往搜尋、探索和本機媒體庫。離線時會開啟媒體庫，方便播放裝置上已有的內容。Sports 新增了預覽介面；即時賽事資料和頻道配對需要支援的資料來源。"
+}

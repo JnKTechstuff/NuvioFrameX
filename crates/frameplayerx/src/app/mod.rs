@@ -634,7 +634,8 @@ impl App {
         if self.ui.nuvio_connectivity_pending {
             return;
         }
-        if !self.ui.nuvio_offline
+        if self.settings.nuvio_home
+            && !self.ui.nuvio_offline
             && !self
                 .services
                 .source_configs

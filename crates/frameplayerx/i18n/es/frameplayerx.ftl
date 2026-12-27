@@ -1234,6 +1234,7 @@ keyboard-space = espacio
 keyboard-show = Mostrar teclado
 keyboard-failed = Ese teclado no se ha podido iniciar, así que está en inglés
 source-kind-plex-desc = Plex Media Server
+source-kind-nuvio-desc = Cuenta y perfil de Nuvio
 plex-sign-in = Vincular con código
 plex-link-desc = Obtén un código e introdúcelo en plex.tv/link desde tu teléfono u ordenador.
 plex-link-waiting = En tu teléfono u ordenador, visita esta dirección e introduce el código:

@@ -1614,7 +1614,7 @@ fn discover_controls(
             let mut picked_catalog = None;
             egui::ComboBox::from_id_salt("nuvio-catalogs")
                 .selected_text(&catalogs[index].name)
-                .width(ui.available_width().min(420.0).max(180.0))
+                .width(ui.available_width().clamp(180.0, 420.0))
                 .show_ui(ui, |ui| {
                     egui::ScrollArea::vertical()
                         .max_height(320.0)

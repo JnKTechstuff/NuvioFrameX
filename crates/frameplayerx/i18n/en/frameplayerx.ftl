@@ -1700,6 +1700,7 @@ keyboard-failed = That keyboard couldn't start, so it is in English
 ## Plex source setup
 
 source-kind-plex-desc = Plex Media Server
+source-kind-nuvio-desc = Nuvio account and profile
 # Short: selects account linking with a code entered on a phone or computer.
 plex-sign-in = Link with code
 plex-link-desc = Get a code, then enter it at plex.tv/link on your phone or computer.

@@ -1149,6 +1149,7 @@ keyboard-show = 顯示鍵盤
 keyboard-failed = 該鍵盤無法啟動，因此使用英文鍵盤
 
 source-kind-plex-desc = Plex Media Server
+source-kind-nuvio-desc = Nuvio 帳戶與個人資料
 plex-sign-in = 使用代碼連結
 plex-link-desc = 取得代碼，然後在手機或電腦上前往 plex.tv/link 輸入。
 plex-link-waiting = 請在手機或電腦上前往此網址，並輸入代碼：

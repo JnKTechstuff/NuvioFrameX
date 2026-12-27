@@ -1153,6 +1153,7 @@ keyboard-show = 显示键盘
 keyboard-failed = 该键盘无法启动，因此使用英文键盘
 
 source-kind-plex-desc = Plex Media Server
+source-kind-nuvio-desc = Nuvio 账号和个人资料
 plex-sign-in = 使用代码关联
 plex-link-desc = 获取代码，然后在手机或电脑上访问 plex.tv/link 并输入代码。
 plex-link-waiting = 请在手机或电脑上访问此地址，并输入代码：

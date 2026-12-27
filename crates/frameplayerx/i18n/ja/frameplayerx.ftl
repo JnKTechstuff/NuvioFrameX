@@ -1153,6 +1153,7 @@ keyboard-show = キーボードを表示
 keyboard-failed = このキーボードを起動できなかったため、英語になっています
 
 source-kind-plex-desc = Plex Media Server
+source-kind-nuvio-desc = Nuvio アカウントとプロフィール
 plex-sign-in = コードで連携
 plex-link-desc = コードを取得し、スマートフォンまたはパソコンで plex.tv/link に入力してください。
 plex-link-waiting = スマートフォンまたはパソコンでこのアドレスを開き、コードを入力してください：

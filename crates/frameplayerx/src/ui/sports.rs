@@ -189,7 +189,7 @@ pub(crate) fn live_panel(ctx: &egui::Context, v: &mut View<'_>) {
         .order(egui::Order::Foreground)
         .anchor(egui::Align2::RIGHT_CENTER, Vec2::new(-28.0, 0.0))
         .show(ctx, |ui| {
-            ui.set_width(ctx.screen_rect().width().min(430.0).max(280.0));
+            ui.set_width(ctx.screen_rect().width().clamp(280.0, 430.0));
             egui::Frame::new()
                 .fill(theme::SURFACE)
                 .stroke(egui::Stroke::new(1.0_f32, theme::STROKE))
@@ -390,7 +390,7 @@ fn my_sports(ui: &mut egui::Ui, v: &mut View<'_>) {
                         ui,
                         v.state.sports.hide_scores,
                         v.state.sports.table_competition,
-                    )
+                    );
                 },
             );
         });
@@ -934,12 +934,11 @@ fn networks(ui: &mut egui::Ui, v: &mut View<'_>) {
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(RichText::new(quality).color(theme::TEXT_2));
-                    if status.contains("confirm") {
-                        if widgets::button(ui, Some(icons::CHECK), "Confirm", Kind::Secondary)
+                    if status.contains("confirm")
+                        && widgets::button(ui, Some(icons::CHECK), "Confirm", Kind::Secondary)
                             .clicked()
-                        {
-                            v.state.sports.selected_channel = index;
-                        }
+                    {
+                        v.state.sports.selected_channel = index;
                     }
                 });
             });

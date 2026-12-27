@@ -727,7 +727,7 @@ fn kinds() -> [(SourceKind, &'static str); 12] {
         (SourceKind::Library, tr!("source-kind-library-desc")),
         (SourceKind::MediaBrowser, tr!("source-kind-jellyfin-desc")),
         (SourceKind::Plex, tr!("source-kind-plex-desc")),
-        (SourceKind::Nuvio, "Nuvio account and profile"),
+        (SourceKind::Nuvio, tr!("source-kind-nuvio-desc")),
         (SourceKind::DeoVr, tr!("source-kind-deovr-desc")),
         (SourceKind::HereSphere, tr!("source-kind-heresphere-desc")),
         (SourceKind::WebDav, tr!("source-kind-webdav-desc")),

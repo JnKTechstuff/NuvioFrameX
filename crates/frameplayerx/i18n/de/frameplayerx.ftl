@@ -1216,6 +1216,7 @@ keyboard-show = Tastatur zeigen
 keyboard-failed = Diese Tastatur konnte nicht gestartet werden, daher ist sie auf Englisch
 
 source-kind-plex-desc = Plex Media Server
+source-kind-nuvio-desc = Nuvio-Konto und Profil
 plex-sign-in = Mit Code verknüpfen
 plex-link-desc = Holen Sie einen Code und geben Sie ihn auf Ihrem Smartphone oder Computer unter plex.tv/link ein.
 plex-link-waiting = Öffnen Sie auf Ihrem Smartphone oder Computer diese Adresse und geben Sie den Code ein:
