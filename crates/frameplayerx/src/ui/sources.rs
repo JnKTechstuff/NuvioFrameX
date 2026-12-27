@@ -876,10 +876,7 @@ fn form_header(
     ui.add_space(12.0);
     if focused_nuvio_login {
         ui.add_space(4.0);
-        ui.label(
-            RichText::new(tr!("nuvio-login-desc"))
-                .color(theme::TEXT_2),
-        );
+        ui.label(RichText::new(tr!("nuvio-login-desc")).color(theme::TEXT_2));
         ui.add_space(12.0);
         return (cancel, remove);
     }
@@ -1308,8 +1305,7 @@ fn nuvio_form_content(
                     .any(|p| p.profile_index == *selected && p.pin_enabled)
                 {
                     ui.label(
-                        RichText::new(tr!("nuvio-profile-pin-unsupported"))
-                            .color(theme::WARN),
+                        RichText::new(tr!("nuvio-profile-pin-unsupported")).color(theme::WARN),
                     );
                 }
             }

@@ -273,12 +273,14 @@ pub(crate) fn control_bar(
             ui.add_space(8.0);
 
             // Controls: three groups on one row, transport always centred.
-            let row_height = if ui.available_width() >= 1220.0 { 84.0 } else { 72.0 };
+            let row_height = if ui.available_width() >= 1220.0 {
+                84.0
+            } else {
+                72.0
+            };
             let labeled_controls = row_height > 72.0;
-            let (row, _) = ui.allocate_exact_size(
-                Vec2::new(ui.available_width(), row_height),
-                Sense::hover(),
-            );
+            let (row, _) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), row_height), Sense::hover());
             let mut left = ui.new_child(
                 egui::UiBuilder::new()
                     .max_rect(row)
@@ -795,9 +797,15 @@ fn browse_and_sound(
     actions: &mut Vec<Action>,
     labeled: bool,
 ) {
-    if player_key(ui, icons::SQUARES_FOUR, tr!("player-browse"), false, labeled)
-        .tip(tr!("player-browse"))
-        .clicked()
+    if player_key(
+        ui,
+        icons::SQUARES_FOUR,
+        tr!("player-browse"),
+        false,
+        labeled,
+    )
+    .tip(tr!("player-browse"))
+    .clicked()
     {
         actions.push(Action::ShowBrowser(true));
     }
@@ -814,8 +822,8 @@ fn browse_and_sound(
         settings.loop_video,
         labeled,
     )
-        .tip(tr!("player-loop-video"))
-        .clicked()
+    .tip(tr!("player-loop-video"))
+    .clicked()
     {
         actions.push(Action::ToggleLoopVideo);
     }
@@ -1036,9 +1044,15 @@ fn view_keys(
     // side-by-side passthrough video's own mask.
     if passthrough_available {
         if pb.format.projection == Projection::Flat {
-            if player_key(ui, icons::ARMCHAIR, tr!("player-room"), passthrough, labeled)
-                .tip(tr!("player-room"))
-                .clicked()
+            if player_key(
+                ui,
+                icons::ARMCHAIR,
+                tr!("player-room"),
+                passthrough,
+                labeled,
+            )
+            .tip(tr!("player-room"))
+            .clicked()
             {
                 actions.push(Action::TogglePassthrough);
             }
@@ -1050,8 +1064,8 @@ fn view_keys(
                 pb.format.alpha_packed,
                 labeled,
             )
-                .tip(tr!("player-room-mask"))
-                .clicked()
+            .tip(tr!("player-room-mask"))
+            .clicked()
         {
             actions.push(Action::SetFormat(Some(f)));
         }
@@ -1060,22 +1074,40 @@ fn view_keys(
     // them in front is a recenter. Otherwise only a flat screen follows:
     // around 180°/360° video you look about.
     if settings.hands_free {
-        if player_key(ui, icons::FRAME_CORNERS, tr!("action-recenter"), false, labeled)
-            .tip(tr!("action-recenter"))
-            .clicked()
+        if player_key(
+            ui,
+            icons::FRAME_CORNERS,
+            tr!("action-recenter"),
+            false,
+            labeled,
+        )
+        .tip(tr!("action-recenter"))
+        .clicked()
         {
             actions.push(Action::Recenter);
         }
     } else if pb.format.projection == Projection::Flat
-        && player_key(ui, icons::BED, tr!("settings-follow"), settings.follow, labeled)
-            .tip(tr!("settings-follow"))
-            .clicked()
+        && player_key(
+            ui,
+            icons::BED,
+            tr!("settings-follow"),
+            settings.follow,
+            labeled,
+        )
+        .tip(tr!("settings-follow"))
+        .clicked()
     {
         actions.push(Action::ToggleFollow);
     }
-    if player_key(ui, icons::BOOKMARK_SIMPLE, tr!("player-bookmark"), false, labeled)
-        .tip(tr!("player-bookmark"))
-        .clicked()
+    if player_key(
+        ui,
+        icons::BOOKMARK_SIMPLE,
+        tr!("player-bookmark"),
+        false,
+        labeled,
+    )
+    .tip(tr!("player-bookmark"))
+    .clicked()
     {
         actions.push(Action::AddBookmark);
     }
@@ -1086,8 +1118,8 @@ fn view_keys(
         state.adjust_open,
         labeled,
     )
-        .tip(tr!("player-adjust"))
-        .clicked()
+    .tip(tr!("player-adjust"))
+    .clicked()
     {
         state.adjust_open = !state.adjust_open;
     }

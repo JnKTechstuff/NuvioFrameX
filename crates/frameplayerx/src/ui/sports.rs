@@ -248,7 +248,10 @@ fn preview_page(ui: &mut egui::Ui, v: &mut View<'_>) {
                         .font(theme::font(Weight::Bold, 34.0))
                         .color(theme::TEXT),
                 );
-                ui.label(RichText::new("Your followed teams, fixtures and channels").color(theme::TEXT_2));
+                ui.label(
+                    RichText::new("Your followed teams, fixtures and channels")
+                        .color(theme::TEXT_2),
+                );
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(
@@ -296,9 +299,13 @@ fn preview_page(ui: &mut egui::Ui, v: &mut View<'_>) {
                 .inner_margin(egui::Margin::symmetric(14, 8))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("PREVIEW ALERT · 62′ · Harbor FC goal").color(theme::TEXT));
+                        ui.label(
+                            RichText::new("PREVIEW ALERT · 62′ · Harbor FC goal")
+                                .color(theme::TEXT),
+                        );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if widgets::button(ui, Some(icons::X), "Dismiss", Kind::Ghost).clicked() {
+                            if widgets::button(ui, Some(icons::X), "Dismiss", Kind::Ghost).clicked()
+                            {
                                 v.state.sports.goal_notice = false;
                             }
                         });
@@ -334,8 +341,10 @@ fn my_sports(ui: &mut egui::Ui, v: &mut View<'_>) {
                     .color(theme::TEXT),
             );
             ui.label(
-                RichText::new("Follow a team or league to see its fixtures, standings and channels here.")
-                    .color(theme::TEXT_2),
+                RichText::new(
+                    "Follow a team or league to see its fixtures, standings and channels here.",
+                )
+                .color(theme::TEXT_2),
             );
             ui.add_space(8.0);
             if widgets::button(ui, Some(icons::PLUS), "Pick teams", Kind::Primary).clicked() {
@@ -401,7 +410,9 @@ fn my_sports(ui: &mut egui::Ui, v: &mut View<'_>) {
         .map(|(index, event)| (index, *event))
         .collect();
     if upcoming.is_empty() {
-        ui.label(RichText::new("Follow a team or league to see its events here.").color(theme::TEXT_2));
+        ui.label(
+            RichText::new("Follow a team or league to see its events here.").color(theme::TEXT_2),
+        );
     } else if ui.available_width() < 860.0 {
         for (index, event) in &upcoming {
             game_card(ui, v, *index, *event);
@@ -467,9 +478,13 @@ fn featured_match(ui: &mut egui::Ui, v: &mut View<'_>, event: SampleEvent) {
             team_mark(ui, event.home, Color32::from_rgb(52, 131, 166));
             ui.vertical_centered(|ui| {
                 ui.label(
-                    RichText::new(if v.state.sports.hide_scores { "VS" } else { event.score })
-                        .font(theme::font(Weight::Bold, 34.0))
-                        .color(theme::TEXT),
+                    RichText::new(if v.state.sports.hide_scores {
+                        "VS"
+                    } else {
+                        event.score
+                    })
+                    .font(theme::font(Weight::Bold, 34.0))
+                    .color(theme::TEXT),
                 );
                 ui.label(RichText::new(event.state).color(theme::TEXT_2));
             });
@@ -477,9 +492,13 @@ fn featured_match(ui: &mut egui::Ui, v: &mut View<'_>, event: SampleEvent) {
         });
         ui.add_space(18.0);
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(format!("{} · {}", event.channel, event.quality)).color(theme::TEXT_2));
+            ui.label(
+                RichText::new(format!("{} · {}", event.channel, event.quality))
+                    .color(theme::TEXT_2),
+            );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if widgets::button(ui, Some(icons::INFO), "Game details", Kind::Secondary).clicked() {
+                if widgets::button(ui, Some(icons::INFO), "Game details", Kind::Secondary).clicked()
+                {
                     v.state.sports.details_open = true;
                 }
                 if widgets::button(ui, Some(icons::PLAY), "Choose feed", Kind::Primary).clicked() {
@@ -512,7 +531,11 @@ fn team_mark(ui: &mut egui::Ui, name: &str, tint: Color32) {
             theme::font(Weight::Bold, 22.0),
             Color32::WHITE,
         );
-        ui.label(RichText::new(name).font(theme::font(Weight::SemiBold, 16.0)).color(theme::TEXT));
+        ui.label(
+            RichText::new(name)
+                .font(theme::font(Weight::SemiBold, 16.0))
+                .color(theme::TEXT),
+        );
     });
 }
 
@@ -534,7 +557,10 @@ fn table_card(ui: &mut egui::Ui, hide_scores: bool, competition: usize) {
         ui.add_space(10.0);
         if hide_scores {
             ui.label(RichText::new("Scores and standings are hidden").color(theme::TEXT_2));
-            ui.label(RichText::new("Turn off Hide scores to view results and table positions.").color(theme::TEXT_3));
+            ui.label(
+                RichText::new("Turn off Hide scores to view results and table positions.")
+                    .color(theme::TEXT_3),
+            );
             return;
         }
         let teams = if competition == 0 {
@@ -552,14 +578,13 @@ fn table_card(ui: &mut egui::Ui, hide_scores: bool, competition: usize) {
                 ("Valley Athletic", "6", "5", "L W D D"),
             ]
         };
-        for (i, (team, played, points, form)) in teams
-        .into_iter()
-        .enumerate()
-        {
+        for (i, (team, played, points, form)) in teams.into_iter().enumerate() {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(format!("{}  {team}", i + 1)).color(theme::TEXT));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(RichText::new(if hide_scores { "••" } else { points }).color(theme::TEXT));
+                    ui.label(
+                        RichText::new(if hide_scores { "••" } else { points }).color(theme::TEXT),
+                    );
                     ui.add_space(8.0);
                     ui.label(RichText::new(played).color(theme::TEXT_3));
                     ui.add_space(8.0);
@@ -578,10 +603,18 @@ fn table_card(ui: &mut egui::Ui, hide_scores: bool, competition: usize) {
 fn game_card(ui: &mut egui::Ui, v: &mut View<'_>, index: usize, event: SampleEvent) {
     let selected = v.state.sports.selected == index;
     let frame = egui::Frame::new()
-        .fill(if selected { theme::SURFACE_2 } else { theme::SURFACE })
+        .fill(if selected {
+            theme::SURFACE_2
+        } else {
+            theme::SURFACE
+        })
         .stroke(egui::Stroke::new(
             if selected { 2.0 } else { 1.0 },
-            if selected { theme::ACCENT } else { theme::STROKE },
+            if selected {
+                theme::ACCENT
+            } else {
+                theme::STROKE
+            },
         ))
         .corner_radius(14)
         .inner_margin(egui::Margin::same(14));
@@ -590,7 +623,11 @@ fn game_card(ui: &mut egui::Ui, v: &mut View<'_>, index: usize, event: SampleEve
             ui.set_width(ui.available_width());
             ui.label(RichText::new(event.league).color(theme::TEXT_3));
             ui.add_space(8.0);
-            ui.label(RichText::new(format!("{}   {}", event.home, event.away)).font(theme::font(Weight::SemiBold, 17.0)).color(theme::TEXT));
+            ui.label(
+                RichText::new(format!("{}   {}", event.home, event.away))
+                    .font(theme::font(Weight::SemiBold, 17.0))
+                    .color(theme::TEXT),
+            );
             let status = if v.state.sports.hide_scores {
                 event.start.to_owned()
             } else {
@@ -637,7 +674,11 @@ fn team_picker(ui: &mut egui::Ui, v: &mut View<'_>) {
     widgets::card(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Teams and competitions").font(theme::font(Weight::SemiBold, 18.0)).color(theme::TEXT));
+            ui.label(
+                RichText::new("Teams and competitions")
+                    .font(theme::font(Weight::SemiBold, 18.0))
+                    .color(theme::TEXT),
+            );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(RichText::new("Search every league").color(theme::TEXT_3));
             });
@@ -664,8 +705,7 @@ fn team_picker(ui: &mut egui::Ui, v: &mut View<'_>) {
             query.is_empty()
                 || name.to_lowercase().contains(&query)
                 || region.to_lowercase().contains(&query)
-        })
-        {
+        }) {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(kind).color(theme::TEXT_3));
                 ui.vertical(|ui| {
@@ -694,23 +734,43 @@ fn feed_picker(ui: &mut egui::Ui, v: &mut View<'_>) {
             }
         });
     });
-    ui.label(RichText::new(format!(
-        "{} vs {} · guide preview only; no playback will start",
-        event.home, event.away
-    )).color(theme::TEXT_2));
+    ui.label(
+        RichText::new(format!(
+            "{} vs {} · guide preview only; no playback will start",
+            event.home, event.away
+        ))
+        .color(theme::TEXT_2),
+    );
     ui.add_space(8.0);
     let unmatched = event.channel.contains("No match") || event.channel.contains("unavailable");
     if unmatched {
         widgets::card(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(RichText::new(event.channel).font(theme::font(Weight::SemiBold, 18.0)).color(theme::TEXT));
-            ui.label(RichText::new("No playable feed is listed for this sample event.").color(theme::TEXT_2));
+            ui.label(
+                RichText::new(event.channel)
+                    .font(theme::font(Weight::SemiBold, 18.0))
+                    .color(theme::TEXT),
+            );
+            ui.label(
+                RichText::new("No playable feed is listed for this sample event.")
+                    .color(theme::TEXT_2),
+            );
         });
         return;
     }
     for (index, (name, confidence, quality, note)) in [
-        (event.channel, "Guide-listed · preview", event.quality, "Primary candidate"),
-        ("Arena backup", "Possible match · confirm", "720p · 25 fps", "Backup candidate"),
+        (
+            event.channel,
+            "Guide-listed · preview",
+            event.quality,
+            "Primary candidate",
+        ),
+        (
+            "Arena backup",
+            "Possible match · confirm",
+            "720p · 25 fps",
+            "Backup candidate",
+        ),
     ]
     .into_iter()
     .enumerate()
@@ -720,12 +780,28 @@ fn feed_picker(ui: &mut egui::Ui, v: &mut View<'_>) {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
-                    ui.label(RichText::new(name).font(theme::font(Weight::SemiBold, 18.0)).color(theme::TEXT));
+                    ui.label(
+                        RichText::new(name)
+                            .font(theme::font(Weight::SemiBold, 18.0))
+                            .color(theme::TEXT),
+                    );
                     ui.label(RichText::new(format!("{confidence} · {note}")).color(theme::TEXT_2));
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(RichText::new(quality).color(theme::TEXT_2));
-                    if widgets::button(ui, Some(if selected { icons::CHECK } else { icons::PLAY }), if selected { "Selected" } else { "Choose" }, if selected { Kind::Secondary } else { Kind::Primary }).clicked() && !unmatched {
+                    if widgets::button(
+                        ui,
+                        Some(if selected { icons::CHECK } else { icons::PLAY }),
+                        if selected { "Selected" } else { "Choose" },
+                        if selected {
+                            Kind::Secondary
+                        } else {
+                            Kind::Primary
+                        },
+                    )
+                    .clicked()
+                        && !unmatched
+                    {
                         v.state.sports.selected_channel = index;
                     }
                 });
@@ -742,7 +818,11 @@ fn feed_picker(ui: &mut egui::Ui, v: &mut View<'_>) {
 
 fn all_events(ui: &mut egui::Ui, v: &mut View<'_>) {
     ui.horizontal_wrapped(|ui| {
-        for (day, label) in [(Day::Today, "Today"), (Day::Tomorrow, "Tomorrow"), (Day::Week, "This week")] {
+        for (day, label) in [
+            (Day::Today, "Today"),
+            (Day::Tomorrow, "Tomorrow"),
+            (Day::Week, "This week"),
+        ] {
             if widgets::chip(ui, label, v.state.sports.day == day).clicked() {
                 v.state.sports.day = day;
             }
@@ -802,13 +882,7 @@ fn tables(ui: &mut egui::Ui, v: &mut View<'_>) {
         {
             v.state.sports.table_competition = 0;
         }
-        if widgets::chip(
-            ui,
-            "Continental Cup",
-            v.state.sports.table_competition == 1,
-        )
-        .clicked()
-        {
+        if widgets::chip(ui, "Continental Cup", v.state.sports.table_competition == 1).clicked() {
             v.state.sports.table_competition = 1;
         }
         ui.label(RichText::new("Sample data · not live").color(theme::TEXT_3));
@@ -825,9 +899,24 @@ fn networks(ui: &mut egui::Ui, v: &mut View<'_>) {
     ui.label(RichText::new("Preview matches from connected channel guides. Confirm ambiguous matches before watching.").color(theme::TEXT_2));
     ui.add_space(14.0);
     for (index, (name, event, status, quality)) in [
-        ("Arena One", "Harbor FC vs Northline", "Confirmed for preview event", "1080p · 50 fps"),
-        ("Arena Two", "Harbor FC vs Northline", "Possible alternative · confirm", "720p · 25 fps"),
-        ("World Sport", "No guide listing", "Unmatched", "Unknown quality"),
+        (
+            "Arena One",
+            "Harbor FC vs Northline",
+            "Confirmed for preview event",
+            "1080p · 50 fps",
+        ),
+        (
+            "Arena Two",
+            "Harbor FC vs Northline",
+            "Possible alternative · confirm",
+            "720p · 25 fps",
+        ),
+        (
+            "World Sport",
+            "No guide listing",
+            "Unmatched",
+            "Unknown quality",
+        ),
     ]
     .into_iter()
     .enumerate()
@@ -836,13 +925,19 @@ fn networks(ui: &mut egui::Ui, v: &mut View<'_>) {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
-                    ui.label(RichText::new(name).font(theme::font(Weight::SemiBold, 18.0)).color(theme::TEXT));
+                    ui.label(
+                        RichText::new(name)
+                            .font(theme::font(Weight::SemiBold, 18.0))
+                            .color(theme::TEXT),
+                    );
                     ui.label(RichText::new(format!("{event} · {status}")).color(theme::TEXT_2));
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(RichText::new(quality).color(theme::TEXT_2));
                     if status.contains("confirm") {
-                        if widgets::button(ui, Some(icons::CHECK), "Confirm", Kind::Secondary).clicked() {
+                        if widgets::button(ui, Some(icons::CHECK), "Confirm", Kind::Secondary)
+                            .clicked()
+                        {
                             v.state.sports.selected_channel = index;
                         }
                     }
@@ -851,8 +946,18 @@ fn networks(ui: &mut egui::Ui, v: &mut View<'_>) {
         });
         ui.add_space(8.0);
     }
-    ui.label(RichText::new("Channel inventory does not guarantee a playable stream.").color(theme::TEXT_3));
-    if widgets::button(ui, Some(icons::HARD_DRIVES), tr!("sports-open-sources"), Kind::Secondary).clicked() {
+    ui.label(
+        RichText::new("Channel inventory does not guarantee a playable stream.")
+            .color(theme::TEXT_3),
+    );
+    if widgets::button(
+        ui,
+        Some(icons::HARD_DRIVES),
+        tr!("sports-open-sources"),
+        Kind::Secondary,
+    )
+    .clicked()
+    {
         v.state.press_tab(Screen::Sources);
     }
 }
@@ -870,22 +975,49 @@ fn event_details(ui: &mut egui::Ui, v: &mut View<'_>, event: SampleEvent) {
         ui.label(RichText::new(format!("{} · {}", event.league, event.start)).color(theme::TEXT_2));
         ui.horizontal_centered(|ui| {
             team_mark(ui, event.home, Color32::from_rgb(52, 131, 166));
-            ui.label(RichText::new(if v.state.sports.hide_scores { "VS" } else { event.score }).font(theme::font(Weight::Bold, 28.0)).color(theme::TEXT));
+            ui.label(
+                RichText::new(if v.state.sports.hide_scores {
+                    "VS"
+                } else {
+                    event.score
+                })
+                .font(theme::font(Weight::Bold, 28.0))
+                .color(theme::TEXT),
+            );
             team_mark(ui, event.away, Color32::from_rgb(147, 98, 72));
         });
         ui.horizontal_wrapped(|ui| {
-            if widgets::button(ui, Some(icons::BELL), if v.state.sports.reminder { "Reminder set" } else { "Remind me" }, Kind::Secondary).clicked() {
+            if widgets::button(
+                ui,
+                Some(icons::BELL),
+                if v.state.sports.reminder {
+                    "Reminder set"
+                } else {
+                    "Remind me"
+                },
+                Kind::Secondary,
+            )
+            .clicked()
+            {
                 v.state.sports.reminder = !v.state.sports.reminder;
             }
             if widgets::button(ui, Some(icons::PLAY), "Choose feed", Kind::Primary).clicked() {
                 v.state.sports.selected_channel = 0;
                 v.state.sports.feed_picker_open = !v.state.sports.feed_picker_open;
             }
-            ui.label(RichText::new(format!("{} · {}", event.channel, event.quality)).color(theme::TEXT_2));
+            ui.label(
+                RichText::new(format!("{} · {}", event.channel, event.quality))
+                    .color(theme::TEXT_2),
+            );
         });
         ui.add_space(8.0);
         ui.horizontal_wrapped(|ui| {
-            for (tab, label) in [(DetailTab::Overview, "Overview"), (DetailTab::Stats, "Stats"), (DetailTab::Lineups, "Lineups"), (DetailTab::Timeline, "Timeline")] {
+            for (tab, label) in [
+                (DetailTab::Overview, "Overview"),
+                (DetailTab::Stats, "Stats"),
+                (DetailTab::Lineups, "Lineups"),
+                (DetailTab::Timeline, "Timeline"),
+            ] {
                 if widgets::chip(ui, label, v.state.sports.detail_tab == tab).clicked() {
                     v.state.sports.detail_tab = tab;
                 }
@@ -894,24 +1026,38 @@ fn event_details(ui: &mut egui::Ui, v: &mut View<'_>, event: SampleEvent) {
         match v.state.sports.detail_tab {
             DetailTab::Overview => {
                 ui.label(RichText::new("Venue · Preview Field").color(theme::TEXT_2));
-                ui.label(RichText::new("Channel status is sample data; playback is not available in this preview.").color(theme::TEXT_3));
+                ui.label(
+                    RichText::new(
+                        "Channel status is sample data; playback is not available in this preview.",
+                    )
+                    .color(theme::TEXT_3),
+                );
             }
             DetailTab::Stats if v.state.sports.hide_scores => {
                 ui.label(RichText::new("Statistics hidden with scores").color(theme::TEXT_2));
             }
             DetailTab::Stats if event.home != "Harbor FC" => {
-                ui.label(RichText::new("No sample statistics are available for this event.").color(theme::TEXT_2));
+                ui.label(
+                    RichText::new("No sample statistics are available for this event.")
+                        .color(theme::TEXT_2),
+                );
             }
             DetailTab::Stats => stats_rows(ui),
             DetailTab::Lineups if event.home != "Harbor FC" => {
-                ui.label(RichText::new("No sample lineups are available for this event.").color(theme::TEXT_2));
+                ui.label(
+                    RichText::new("No sample lineups are available for this event.")
+                        .color(theme::TEXT_2),
+                );
             }
             DetailTab::Lineups => lineups(ui, event),
             DetailTab::Timeline if v.state.sports.hide_scores => {
                 ui.label(RichText::new("Score events hidden").color(theme::TEXT_2));
             }
             DetailTab::Timeline if event.home != "Harbor FC" => {
-                ui.label(RichText::new("No sample timeline is available for this event.").color(theme::TEXT_2));
+                ui.label(
+                    RichText::new("No sample timeline is available for this event.")
+                        .color(theme::TEXT_2),
+                );
             }
             DetailTab::Timeline => {
                 ui.label(RichText::new("62′  Sample goal · Harbor FC").color(theme::TEXT_2));
@@ -945,7 +1091,11 @@ fn lineups(ui: &mut egui::Ui, event: SampleEvent) {
     let lineup = |ui: &mut egui::Ui, team: &str, tint: Color32| {
         widgets::card(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(RichText::new(team).font(theme::font(Weight::SemiBold, 18.0)).color(theme::TEXT));
+            ui.label(
+                RichText::new(team)
+                    .font(theme::font(Weight::SemiBold, 18.0))
+                    .color(theme::TEXT),
+            );
             for (number, name, role) in [
                 ("1", "A. Keeper", "GK"),
                 ("4", "M. Captain", "DF"),
@@ -983,7 +1133,10 @@ fn lineups(ui: &mut egui::Ui, event: SampleEvent) {
             }
         });
     }
-    ui.label(RichText::new("Sample lineups · a provider may not supply player data").color(theme::TEXT_3));
+    ui.label(
+        RichText::new("Sample lineups · a provider may not supply player data")
+            .color(theme::TEXT_3),
+    );
 }
 
 fn game_panel(ui: &mut egui::Ui, v: &mut View<'_>, event: SampleEvent) {
@@ -998,8 +1151,15 @@ fn game_panel(ui: &mut egui::Ui, v: &mut View<'_>, event: SampleEvent) {
                 }
             });
         });
-        let score = if v.state.sports.hide_scores { "VS" } else { event.score };
-        ui.label(RichText::new(format!("{} · {} · {}", event.home, score, event.away)).color(theme::TEXT));
+        let score = if v.state.sports.hide_scores {
+            "VS"
+        } else {
+            event.score
+        };
+        ui.label(
+            RichText::new(format!("{} · {} · {}", event.home, score, event.away))
+                .color(theme::TEXT),
+        );
         ui.horizontal_wrapped(|ui| {
             for (tab, label) in [
                 (PanelTab::Table, "Standings"),
@@ -1020,7 +1180,10 @@ fn game_panel(ui: &mut egui::Ui, v: &mut View<'_>, event: SampleEvent) {
             ),
             PanelTab::Events => {
                 if event.home != "Harbor FC" {
-                    ui.label(RichText::new("No sample timeline is available for this event.").color(theme::TEXT_2));
+                    ui.label(
+                        RichText::new("No sample timeline is available for this event.")
+                            .color(theme::TEXT_2),
+                    );
                 } else if !v.state.sports.hide_scores {
                     ui.label(RichText::new("62′  Sample goal · Harbor FC").color(theme::TEXT_2));
                     ui.label(RichText::new("41′  Sample booking · Northline").color(theme::TEXT_2));
@@ -1032,11 +1195,17 @@ fn game_panel(ui: &mut egui::Ui, v: &mut View<'_>, event: SampleEvent) {
                 ui.label(RichText::new("Statistics hidden with scores").color(theme::TEXT_2));
             }
             PanelTab::Stats if event.home != "Harbor FC" => {
-                ui.label(RichText::new("No sample statistics are available for this event.").color(theme::TEXT_2));
+                ui.label(
+                    RichText::new("No sample statistics are available for this event.")
+                        .color(theme::TEXT_2),
+                );
             }
             PanelTab::Stats => stats_rows(ui),
             PanelTab::Lineups => lineups(ui, event),
         }
-        ui.label(RichText::new("Preview fixture · score timing is not linked to playback.").color(theme::TEXT_3));
+        ui.label(
+            RichText::new("Preview fixture · score timing is not linked to playback.")
+                .color(theme::TEXT_3),
+        );
     });
 }

@@ -473,8 +473,13 @@ fn general(ui: &mut egui::Ui, v: &mut View) {
             }
         }
         if s.sports_visible
-            && widgets::button(ui, Some(icons::BROADCAST), tr!("nav-sports"), Kind::Secondary)
-                .clicked()
+            && widgets::button(
+                ui,
+                Some(icons::BROADCAST),
+                tr!("nav-sports"),
+                Kind::Secondary,
+            )
+            .clicked()
         {
             v.state.press_tab(Screen::Sports);
         }

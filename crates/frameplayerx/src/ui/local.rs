@@ -124,25 +124,13 @@ pub fn library_page(
     // viewports; the video tab also returns from an open folder browser.
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
-        if widgets::chip_icon(
-            ui,
-            Some(icons::FILM_STRIP),
-            tr!("local-videos"),
-            !l.folders,
-        )
-        .clicked()
+        if widgets::chip_icon(ui, Some(icons::FILM_STRIP), tr!("local-videos"), !l.folders)
+            .clicked()
         {
             l.folders = false;
             l.folder = None;
         }
-        if widgets::chip_icon(
-            ui,
-            Some(icons::FOLDERS),
-            tr!("local-folders"),
-            l.folders,
-        )
-        .clicked()
-        {
+        if widgets::chip_icon(ui, Some(icons::FOLDERS), tr!("local-folders"), l.folders).clicked() {
             l.folders = true;
             l.folder = Some(Browse {
                 source: source.to_string(),
