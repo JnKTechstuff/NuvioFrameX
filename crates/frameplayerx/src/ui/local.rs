@@ -120,10 +120,29 @@ pub fn library_page(
             v.actions.push(Action::PlayAll(reqs, 0));
         }
     });
-    ui.horizontal(|ui| {
+    // Keep the library mode switch and actions usable on narrow headset
+    // viewports; the video tab also returns from an open folder browser.
+    ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
-        widgets::chip_icon(ui, Some(icons::FILM_STRIP), tr!("local-videos"), true);
-        if widgets::chip_icon(ui, Some(icons::FOLDERS), tr!("local-folders"), false).clicked() {
+        if widgets::chip_icon(
+            ui,
+            Some(icons::FILM_STRIP),
+            tr!("local-videos"),
+            !l.folders,
+        )
+        .clicked()
+        {
+            l.folders = false;
+            l.folder = None;
+        }
+        if widgets::chip_icon(
+            ui,
+            Some(icons::FOLDERS),
+            tr!("local-folders"),
+            l.folders,
+        )
+        .clicked()
+        {
             l.folders = true;
             l.folder = Some(Browse {
                 source: source.to_string(),
@@ -135,6 +154,20 @@ pub fn library_page(
                 location: None,
             });
         }
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.label(
+                RichText::new(icons::HARD_DRIVE)
+                    .font(theme::icon(16.0))
+                    .color(theme::TEXT_3),
+            );
+            ui.label(
+                RichText::new(tr!("plex-local-only"))
+                    .font(theme::font(Weight::Medium, 14.0))
+                    .color(theme::TEXT_3),
+            );
+        });
     });
     ui.add_space(8.0);
     super::library::grid_page(

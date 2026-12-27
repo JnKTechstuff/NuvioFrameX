@@ -695,7 +695,8 @@ impl App {
                 }
             }
         } else {
-            self.open_source(crate::services::LOCAL_HUB.to_owned());
+            self.ui.screen = Screen::Home;
+            self.ui.source = None;
             self.ui.source_form = None;
             self.ui.home = None;
         }

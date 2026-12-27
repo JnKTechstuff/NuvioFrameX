@@ -1085,6 +1085,8 @@ pub struct UiState {
     pub nuvio_offline: bool,
     /// A bounded Nuvio connectivity check is in flight.
     pub nuvio_connectivity_pending: bool,
+    /// Screen-local Sports selections; real events only arrive from a provider.
+    pub sports: sports::SportsState,
     pub home: Option<HomeRows>,
     /// The video whose details page is open, and the tab it shows on.
     pub details: Option<(Screen, MediaId)>,
@@ -1229,6 +1231,7 @@ impl Default for UiState {
             nuvio_home_editing: false,
             nuvio_offline: false,
             nuvio_connectivity_pending: false,
+            sports: sports::SportsState::default(),
             home: None,
             details: None,
             format_drawer: None,

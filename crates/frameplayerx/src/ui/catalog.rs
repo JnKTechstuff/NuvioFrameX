@@ -570,7 +570,7 @@ impl CatalogView {
 
     /// What brings the page shown up to date (after watching something).
     /// Opens a page, loading until answer `seq` arrives.
-    fn open(&mut self, seq: u64, body: Body) {
+    pub(crate) fn open(&mut self, seq: u64, body: Body) {
         self.pages.push(Page {
             seq,
             request_seq: None,
@@ -1579,59 +1579,42 @@ fn discover_controls(
         .unwrap_or_default();
     let mut genre = query.and_then(|q| q.genres.first()).cloned();
     let mut changed = false;
-    let label = |kind: &str| {
-        match kind {
-            "movie" | "movies" => tr!("subtitle-movie"),
-            "series" | "tvshows" => tr!("jf-series"),
-            other => other,
-        }
-        .to_owned()
+    let label = |kind: &str| match kind {
+        "movie" | "movies" => tr!("subtitle-movie").to_owned(),
+        "series" | "tvshows" => tr!("jf-series").to_owned(),
+        other => other.to_owned(),
     };
+
     widgets::section_label(ui, tr!("nuvio-discover"));
-    ui.horizontal_wrapped(|ui| {
-        let selected_text = if content_type.is_empty() {
-            tr!("nuvio-content-type").to_string()
-        } else {
-            label(&content_type)
-        };
-        let mut picked_type = None;
-        egui::ComboBox::from_id_salt("nuvio-content-types")
-            .selected_text(selected_text)
-            .width(220.0)
-            .show_ui(ui, |ui| {
-                egui::ScrollArea::vertical()
-                    .max_height(320.0)
-                    .show(ui, |ui| {
-                        for kind in &types {
-                            if ui
-                                .selectable_label(
-                                    content_type.as_str() == kind.as_str(),
-                                    label(kind),
-                                )
-                                .clicked()
-                            {
-                                picked_type = Some(kind.clone());
-                            }
-                        }
-                    });
+    if !types.is_empty() {
+        ui.group(|ui| {
+            widgets::section_label(ui, tr!("nuvio-content-type"));
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
+                for kind in &types {
+                    let active = content_type == *kind;
+                    if widgets::chip(ui, &label(kind), active).clicked() && !active {
+                        content_type.clone_from(kind);
+                        selected = catalogs
+                            .iter()
+                            .position(|item| item.collection_type.as_ref() == Some(kind));
+                        genre = None;
+                        changed = true;
+                    }
+                }
             });
-        if let Some(kind) = picked_type
-            && content_type != kind
-        {
-            content_type = kind.clone();
-            selected = catalogs
-                .iter()
-                .position(|item| item.collection_type.as_ref() == Some(&kind));
-            genre = None;
-            changed = true;
-        }
-        if let Some(index) = selected {
-            let current_id = catalogs[index].id.clone();
-            let current_name = catalogs[index].name.clone();
+        });
+        ui.add_space(8.0);
+    }
+
+    if let Some(index) = selected {
+        let current_id = catalogs[index].id.clone();
+        ui.group(|ui| {
+            widgets::section_label(ui, tr!("nuvio-catalog"));
             let mut picked_catalog = None;
             egui::ComboBox::from_id_salt("nuvio-catalogs")
-                .selected_text(current_name)
-                .width(280.0)
+                .selected_text(&catalogs[index].name)
+                .width(ui.available_width().min(420.0).max(180.0))
                 .show_ui(ui, |ui| {
                     egui::ScrollArea::vertical()
                         .max_height(320.0)
@@ -1641,10 +1624,7 @@ fn discover_controls(
                                 .filter(|item| item.collection_type.as_ref() == Some(&content_type))
                             {
                                 if ui
-                                    .selectable_label(
-                                        item.id.as_str() == current_id.as_str(),
-                                        &item.name,
-                                    )
+                                    .selectable_label(item.id == current_id, &item.name)
                                     .clicked()
                                 {
                                     picked_catalog = Some(item.id.clone());
@@ -1660,48 +1640,31 @@ fn discover_controls(
                 genre = None;
                 changed = true;
             }
-            let index = selected.unwrap_or(index);
-            let genres = &catalogs[index].genres;
+
+            let catalog_index = selected.unwrap_or(index);
+            let genres = &catalogs[catalog_index].genres;
             if !genres.is_empty() {
-                let selected_text = genre
-                    .clone()
-                    .unwrap_or_else(|| tr!("filter-all").to_string());
-                let mut picked_genre = None;
-                egui::ComboBox::from_id_salt("nuvio-subcategories")
-                    .selected_text(selected_text)
-                    .width(220.0)
-                    .show_ui(ui, |ui| {
-                        egui::ScrollArea::vertical()
-                            .max_height(320.0)
-                            .show(ui, |ui| {
-                                if ui
-                                    .selectable_label(genre.is_none(), tr!("filter-all"))
-                                    .clicked()
-                                {
-                                    picked_genre = Some(None);
-                                }
-                                for category in genres {
-                                    if ui
-                                        .selectable_label(
-                                            genre.as_ref() == Some(category),
-                                            category,
-                                        )
-                                        .clicked()
-                                    {
-                                        picked_genre = Some(Some(category.clone()));
-                                    }
-                                }
-                            });
-                    });
-                if let Some(picked) = picked_genre
-                    && genre != picked
-                {
-                    genre = picked;
-                    changed = true;
-                }
+                ui.add_space(8.0);
+                widgets::section_label(ui, tr!("nuvio-genre"));
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
+                    if widgets::chip(ui, tr!("filter-all"), genre.is_none()).clicked()
+                        && genre.is_some()
+                    {
+                        genre = None;
+                        changed = true;
+                    }
+                    for category in genres {
+                        let active = genre.as_ref() == Some(category);
+                        if widgets::chip(ui, category, active).clicked() && !active {
+                            genre = Some(category.clone());
+                            changed = true;
+                        }
+                    }
+                });
             }
-        }
-    });
+        });
+    }
     ui.add_space(8.0);
     if changed {
         selected.map(|i| Go::Discover(catalogs[i].clone(), genre, search.to_owned()))
@@ -2408,7 +2371,9 @@ fn series_page(
             };
             if let Some(n) = play_episode {
                 let ep = n.episode_label().unwrap_or_default();
-                let label = if nuvio {
+                let label = if nuvio && n.position > 1.0 {
+                    tr!("jf-resume-episode", episode = ep.as_str())
+                } else if nuvio {
                     tr!("jf-play-episode", episode = ep.as_str())
                 } else if n.position > 1.0 {
                     tr!("jf-resume-episode", episode = ep.as_str())
@@ -2486,16 +2451,18 @@ fn series_page(
                     ))
                     .color(theme::TEXT_2),
                 );
-                if widgets::button(
-                    ui,
-                    Some(icons::PLAY),
-                    &tr!(
+                let selected_label = if selected.position > 1.0 {
+                    tr!(
+                        "jf-resume-episode",
+                        episode = selected.episode_label().unwrap_or_default()
+                    )
+                } else {
+                    tr!(
                         "jf-play-episode",
                         episode = selected.episode_label().unwrap_or_default()
-                    ),
-                    Kind::Primary,
-                )
-                .clicked()
+                    )
+                };
+                if widgets::button(ui, Some(icons::PLAY), &selected_label, Kind::Primary).clicked()
                 {
                     go = Some(if choose_source {
                         Go::Sources(selected.clone())

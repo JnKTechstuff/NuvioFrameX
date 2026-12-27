@@ -2177,12 +2177,9 @@ mod tests {
         };
         let mut app = App::new(settings, Library::open_in_memory().expect("library"));
         app.nuvio_connectivity_result(false);
-        assert_eq!(app.ui.screen, Screen::Sources);
+        assert_eq!(app.ui.screen, Screen::Home);
         assert!(app.ui.nuvio_offline);
-        assert_eq!(
-            app.ui.source.as_ref().map(|source| source.source.as_str()),
-            Some(crate::services::LOCAL_HUB)
-        );
+        assert!(app.ui.source.is_none());
         assert!(app.ui.source_form.is_none());
     }
 

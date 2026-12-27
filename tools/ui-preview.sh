@@ -512,6 +512,9 @@ panel main nuvio-picker
 screen sports
 frames 6
 panel main sports-setup
+screen sports-live
+frames 6
+panel main sports-live-preview
 # Subtitles in Settings › Sound and subtitles, with the languages listed.
 screen settings sound
 languages

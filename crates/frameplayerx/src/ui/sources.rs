@@ -210,8 +210,7 @@ pub fn nuvio(ui: &mut egui::Ui, v: &mut View) {
             )
             .clicked()
             {
-                v.actions
-                    .push(Action::OpenSource(crate::services::LOCAL_HUB.into()));
+                v.state.press_tab(Screen::Home);
             }
             let retry = widgets::button(
                 ui,
@@ -267,15 +266,44 @@ pub fn nuvio(ui: &mut egui::Ui, v: &mut View) {
     if is_nuvio {
         browse(ui, v);
     } else {
-        page_header(ui, "Nuvio", Some(tr!("nuvio-connect-desc")), |_| {});
-        if widgets::button(ui, Some(icons::PLUS), tr!("nuvio-connect"), Kind::Primary).clicked() {
-            v.state.screen = Screen::Sources;
-            v.state.source = None;
-            v.state.source_form = Some(SourceForm {
-                kind: SourceKind::Nuvio,
-                ..Default::default()
+        page_header(ui, "Nuvio", None, |_| {});
+        ui.add_space(4.0);
+        egui::Frame::new()
+            .fill(theme::SURFACE)
+            .stroke(egui::Stroke::new(1.0, theme::STROKE))
+            .corner_radius(egui::CornerRadius::same(16))
+            .inner_margin(egui::Margin::same(24))
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    icon_tile(ui, icons::MONITOR_PLAY, 60.0, theme::ACCENT);
+                    ui.add_space(8.0);
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new(tr!("nuvio-account-title"))
+                                .font(theme::font(Weight::Bold, 23.0))
+                                .color(theme::TEXT),
+                        );
+                        ui.add_space(3.0);
+                        ui.label(
+                            RichText::new(tr!("nuvio-connect-desc"))
+                                .font(theme::font(Weight::Regular, 16.0))
+                                .color(theme::TEXT_2),
+                        );
+                    });
+                });
+                ui.add_space(20.0);
+                if widgets::button(ui, Some(icons::PLUS), tr!("nuvio-connect"), Kind::Primary)
+                    .clicked()
+                {
+                    v.state.screen = Screen::Sources;
+                    v.state.source = None;
+                    v.state.source_form = Some(SourceForm {
+                        kind: SourceKind::Nuvio,
+                        ..Default::default()
+                    });
+                }
             });
-        }
     }
 }
 
@@ -592,7 +620,7 @@ fn pin_form(ui: &mut egui::Ui, v: &mut View) {
     };
     let mut close = false;
     ui.add_space(12.0);
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 12.0;
         if widgets::icon_button(ui, icons::ARROW_LEFT, 48.0, false)
             .tip(tr!("common-cancel"))
@@ -821,7 +849,7 @@ fn form_header(
     let mut remove = false;
     let focused_nuvio_login = editing.is_none() && f.kind == SourceKind::Nuvio;
     ui.add_space(12.0);
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 12.0;
         if widgets::icon_button(ui, icons::ARROW_LEFT, 48.0, false)
             .tip(tr!("common-cancel"))
@@ -831,7 +859,7 @@ fn form_header(
         }
         let title = match editing {
             Some(c) => tr!("source-edit-title", name = c.name()),
-            None if focused_nuvio_login => "Sign in to Nuvio".to_string(),
+            None if focused_nuvio_login => tr!("nuvio-sign-in"),
             None => tr!("sources-add-a-source").to_string(),
         };
         ui.label(
@@ -849,7 +877,7 @@ fn form_header(
     if focused_nuvio_login {
         ui.add_space(4.0);
         ui.label(
-            RichText::new("Connect your Nuvio account to browse your content.")
+            RichText::new(tr!("nuvio-login-desc"))
                 .color(theme::TEXT_2),
         );
         ui.add_space(12.0);
@@ -1161,6 +1189,21 @@ fn nuvio_form(
     id: String,
     actions: &mut Vec<Action>,
 ) -> Option<SourceConfig> {
+    egui::Frame::new()
+        .fill(theme::SURFACE)
+        .stroke(egui::Stroke::new(1.0, theme::STROKE))
+        .corner_radius(egui::CornerRadius::same(16))
+        .inner_margin(egui::Margin::same(20))
+        .show(ui, |ui| nuvio_form_content(ui, f, id, actions))
+        .inner
+}
+
+fn nuvio_form_content(
+    ui: &mut egui::Ui,
+    f: &mut SourceForm,
+    id: String,
+    actions: &mut Vec<Action>,
+) -> Option<SourceConfig> {
     let previous_email = f.username.clone();
     widgets::rows(ui, |r| {
         if f.editing.is_some() {
@@ -1168,7 +1211,7 @@ fn nuvio_form(
                 name_field(ui, &mut f.name, "Nuvio");
             });
         }
-        r.row("Email", None, |ui| {
+        r.row(tr!("nuvio-email"), None, |ui| {
             text_field(ui, &mut f.username, "user@example.com", false);
         });
         r.row(tr!("source-password"), None, |ui| {
@@ -1178,14 +1221,22 @@ fn nuvio_form(
     if f.username != previous_email {
         f.nuvio = NuvioConnect::Idle;
     }
-    ui.add_space(12.0);
+    ui.add_space(16.0);
     let loading = matches!(&f.nuvio, NuvioConnect::Loading(_));
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         if ui
-            .add_enabled(
+            .add_enabled_ui(
                 !loading && !f.username.trim().is_empty() && !f.password.is_empty(),
-                egui::Button::new("Sign in to Nuvio"),
+                |ui| {
+                    widgets::button(
+                        ui,
+                        Some(icons::ARROW_RIGHT),
+                        tr!("nuvio-sign-in"),
+                        Kind::Primary,
+                    )
+                },
             )
+            .inner
             .clicked()
         {
             let seq = fp_core::playback::now_ms() as u64;
@@ -1198,7 +1249,15 @@ fn nuvio_form(
         }
         if let Some(SourceConfig::Nuvio(config)) = &f.editing
             && ui
-                .add_enabled(!loading, egui::Button::new("Refresh profiles"))
+                .add_enabled_ui(!loading, |ui| {
+                    widgets::button(
+                        ui,
+                        Some(icons::ARROW_CLOCKWISE),
+                        tr!("nuvio-profile-refresh"),
+                        Kind::Secondary,
+                    )
+                })
+                .inner
                 .clicked()
         {
             let seq = fp_core::playback::now_ms() as u64;
@@ -1211,7 +1270,7 @@ fn nuvio_form(
     });
     match &mut f.nuvio {
         NuvioConnect::Loading(_) => {
-            ui.label("Signing in and loading profiles…");
+            ui.label(tr!("nuvio-profile-loading"));
         }
         NuvioConnect::Failed(message) => {
             ui.label(RichText::new(message.as_str()).color(theme::WARN));
@@ -1219,25 +1278,37 @@ fn nuvio_form(
         NuvioConnect::Ready {
             profiles, selected, ..
         } => {
+            ui.add_space(14.0);
+            widgets::section_label(ui, tr!("nuvio-profile-choose"));
+            ui.add_space(8.0);
             if profiles.is_empty() {
-                ui.label("This account has no profiles yet.");
+                ui.label(tr!("nuvio-profile-empty"));
             } else {
-                ui.label("Profile");
                 for profile in profiles.iter() {
                     let label = if profile.pin_enabled {
                         let name = &profile.name;
-                        format!("{name} (PIN protected)")
+                        tr!("nuvio-profile-pin", name = name.as_str())
                     } else {
                         profile.name.clone()
                     };
-                    ui.radio_value(selected, profile.profile_index, label);
+                    egui::Frame::new()
+                        .fill(if *selected == profile.profile_index {
+                            theme::SURFACE_3
+                        } else {
+                            Color32::TRANSPARENT
+                        })
+                        .corner_radius(egui::CornerRadius::same(10))
+                        .inner_margin(egui::Margin::symmetric(12, 6))
+                        .show(ui, |ui| {
+                            ui.radio_value(selected, profile.profile_index, label);
+                        });
                 }
                 if profiles
                     .iter()
                     .any(|p| p.profile_index == *selected && p.pin_enabled)
                 {
                     ui.label(
-                        RichText::new("PIN-protected profiles are not supported yet")
+                        RichText::new(tr!("nuvio-profile-pin-unsupported"))
                             .color(theme::WARN),
                     );
                 }
@@ -1245,9 +1316,10 @@ fn nuvio_form(
         }
         NuvioConnect::Idle => {}
     }
+    ui.add_space(8.0);
     ui.checkbox(
         &mut f.nuvio_skip_source_selection,
-        "Skip source selection and play automatically",
+        tr!("nuvio-skip-source-selection"),
     );
     ui.add_space(12.0);
     if let Ok(config) = build_config(f, id)

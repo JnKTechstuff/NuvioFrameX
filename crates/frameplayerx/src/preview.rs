@@ -43,7 +43,7 @@
 //! | `shuffle` | shuffle Up next, keeping the current video first |
 //! | `shot NAME` | save the left eye as OUT_DIR/NAME.png |
 //! | `sbs NAME` | save both eyes side by side |
-//! | `screen NAME [TAB]` | show a browser screen (`nuvio`, `nuvio-picker`, `nuvio-home`, `nuvio-discover`, `nuvio-series`, `sports`, `home`, `history`, `sources`, `settings` and its tab) |
+//! | `screen NAME [TAB]` | show a browser screen (`nuvio`, `nuvio-picker`, `nuvio-home`, `nuvio-discover`, `nuvio-series`, `sports`, `sports-live`, `home`, `history`, `sources`, `settings` and its tab) |
 //! | `enter NAME` | open a folder of the listing on screen, as pressing it does |
 //! | `tab NAME` | press a tab in the top bar (`home`, `history`, `sources`, `settings`, `playlists`) |
 //! | `adjust [TAB]` | open the adjustments panel (at tab TAB) |
@@ -123,7 +123,7 @@ fn screen_named(name: &str) -> Result<crate::ui::Screen, Error> {
         "nuvio" | "nuvio-picker" | "nuvio-home" | "nuvio-discover" | "nuvio-series"
         | "nuvio-offline" => Screen::Nuvio,
         "nuvio-login" | "sources" => Screen::Sources,
-        "sports" => Screen::Sports,
+        "sports" | "sports-live" => Screen::Sports,
         "history" => Screen::History,
         "settings" => Screen::Settings,
         "playlists" => Screen::Playlists,
@@ -289,46 +289,77 @@ fn install_nuvio_catalog_preview(app: &mut App, view: &str) -> Result<(), Error>
         )
     };
 
+    let movie_library = CatalogItem {
+        id: "preview-movies".into(),
+        name: "Movies".into(),
+        kind: CatalogKind::Library,
+        collection_type: Some("movie".into()),
+        genres: vec!["Science fiction".into(), "Drama".into()],
+        location: "nuvio-preview://preview-movies".into(),
+        ..Default::default()
+    };
+    let series_library = CatalogItem {
+        id: "preview-series".into(),
+        name: "Series".into(),
+        kind: CatalogKind::Library,
+        collection_type: Some("series".into()),
+        genres: vec!["Drama".into(), "Mystery".into()],
+        location: "nuvio-preview://preview-series".into(),
+        ..Default::default()
+    };
+    let home = CatalogHome {
+        libraries: vec![movie_library.clone(), series_library],
+        resume: vec![low_tide.clone()],
+        next_up: vec![episode_two.clone()],
+        latest: vec![(
+            item("trending", "Trending movies", CatalogKind::BoxSet),
+            vec![
+                far_shore.clone(),
+                item("sundial", "Sundial", CatalogKind::Movie),
+                item("relay", "Relay", CatalogKind::Movie),
+                item("moss", "Moss", CatalogKind::Movie),
+            ],
+        )],
+    };
     let mut catalog = CatalogView::new(0);
-    let page = &mut catalog.pages[0];
-    page.loading = false;
-    page.body = match view {
-        "home" => Body::Home {
-            home: Some(CatalogHome {
-                resume: vec![low_tide.clone()],
-                next_up: vec![episode_two.clone()],
-                latest: vec![(
-                    item("trending", "Trending movies", CatalogKind::BoxSet),
-                    vec![
-                        far_shore.clone(),
-                        item("sundial", "Sundial", CatalogKind::Movie),
-                        item("relay", "Relay", CatalogKind::Movie),
-                        item("moss", "Moss", CatalogKind::Movie),
-                    ],
-                )],
-                ..Default::default()
-            }),
-            search: String::new(),
-            typed: None,
-        },
+    catalog.pages[0].loading = false;
+    match view {
+        "home" => {
+            catalog.pages[0].body = Body::Home {
+                home: Some(home),
+                search: String::new(),
+                typed: None,
+            };
+        }
         "discover" => {
-            let mut grid = Grid {
+            catalog.pages[0].body = Body::Home {
+                home: Some(home),
+                search: String::new(),
+                typed: None,
+            };
+            let mut query = CatalogQuery::children(&movie_library);
+            query.genres.push("Science fiction".into());
+            let mut grid_items = vec![
+                far_shore,
+                item("sundial", "Sundial", CatalogKind::Movie),
+                item("relay", "Relay", CatalogKind::Movie),
+                item("moss", "Moss", CatalogKind::Movie),
+                item("moon-pool", "Moon Pool", CatalogKind::Movie),
+                item("archive", "The Archive", CatalogKind::Movie),
+                item("starfall", "Starfall", CatalogKind::Movie),
+                item("emberline", "Emberline", CatalogKind::Movie),
+                item("drift-arc", "Drift Arc", CatalogKind::Movie),
+                item("tidal-crown", "Tidal Crown", CatalogKind::Movie),
+                item("vela-station", "Vela Station", CatalogKind::Movie),
+                item("iron-orchid", "Iron Orchid", CatalogKind::Movie),
+            ];
+            for item in &mut grid_items {
+                item.genres = vec!["Science fiction".into()];
+            }
+            let grid = Grid {
                 title: "Movies".into(),
-                query: CatalogQuery::default(),
-                items: vec![
-                    far_shore,
-                    item("sundial", "Sundial", CatalogKind::Movie),
-                    item("relay", "Relay", CatalogKind::Movie),
-                    item("moss", "Moss", CatalogKind::Movie),
-                    item("moon-pool", "Moon Pool", CatalogKind::Movie),
-                    item("archive", "The Archive", CatalogKind::Movie),
-                    item("starfall", "Starfall", CatalogKind::Movie),
-                    item("emberline", "Emberline", CatalogKind::Movie),
-                    item("drift-arc", "Drift Arc", CatalogKind::Movie),
-                    item("tidal-crown", "Tidal Crown", CatalogKind::Movie),
-                    item("vela-station", "Vela Station", CatalogKind::Movie),
-                    item("iron-orchid", "Iron Orchid", CatalogKind::Movie),
-                ],
+                query,
+                items: grid_items,
                 total: 12,
                 next_start: None,
                 typed: None,
@@ -339,31 +370,33 @@ fn install_nuvio_catalog_preview(app: &mut App, view: &str) -> Result<(), Error>
                 base_tags: Vec::new(),
                 to_top: false,
             };
-            grid.query.search = "shore".into();
-            Body::Grid(Box::new(grid))
+            catalog.open(1, Body::Grid(Box::new(grid)));
+            catalog.pages[1].loading = false;
         }
-        "series" => Body::Series {
-            series: Box::new(series),
-            seasons: vec![CatalogItem {
-                id: "crossing-season-2".into(),
-                name: "Season 2".into(),
-                kind: CatalogKind::Season,
-                index: Some(2),
-                child_count: Some(8),
-                location: "nuvio-preview://crossing-season-2".into(),
-                ..Default::default()
-            }],
-            season: Some("crossing-season-2".into()),
-            episodes: vec![episode_one, episode_two],
-            selected_episode: Some("crossing-s02e02".into()),
-            next_up: Some(Box::new(item(
-                "crossing-s02e02",
-                "A Long Way Home Through the Snow",
-                CatalogKind::Episode,
-            ))),
-        },
+        "series" => {
+            catalog.pages[0].body = Body::Series {
+                series: Box::new(series),
+                seasons: vec![CatalogItem {
+                    id: "crossing-season-2".into(),
+                    name: "Season 2".into(),
+                    kind: CatalogKind::Season,
+                    index: Some(2),
+                    child_count: Some(8),
+                    location: "nuvio-preview://crossing-season-2".into(),
+                    ..Default::default()
+                }],
+                season: Some("crossing-season-2".into()),
+                episodes: vec![episode_one, episode_two],
+                selected_episode: Some("crossing-s02e02".into()),
+                next_up: Some(Box::new(item(
+                    "crossing-s02e02",
+                    "A Long Way Home Through the Snow",
+                    CatalogKind::Episode,
+                ))),
+            };
+        }
         other => return Err(format!("no Nuvio catalog preview {other:?}").into()),
-    };
+    }
     app.ui.screen = Screen::Nuvio;
     app.ui.source = Some(SourceView {
         source: source_id.into(),
@@ -688,12 +721,11 @@ impl Sim {
                     });
                 } else if parts.get(1) == Some(&"nuvio-offline") {
                     ui.nuvio_offline = true;
-                    ui.screen = crate::ui::Screen::Sources;
-                    ui.source = Some(crate::ui::SourceView {
-                        source: crate::services::LOCAL_HUB.into(),
-                        name: tr!("sources-local").into(),
-                        page: crate::ui::SourcePage::Local(Default::default()),
-                    });
+                    ui.screen = crate::ui::Screen::Nuvio;
+                } else if parts.get(1) == Some(&"sports") {
+                    ui.sports.enable_preview();
+                } else if parts.get(1) == Some(&"sports-live") {
+                    ui.sports.enable_live_preview();
                 }
                 if let Some(tab) = parts.get(2) {
                     ui.settings_tab = match *tab {

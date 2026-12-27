@@ -249,7 +249,7 @@ pub(crate) fn control_bar(
     let frame = egui::Frame::new()
         .outer_margin(widgets::SHADOW_ROOM)
         .inner_margin(egui::Margin::symmetric(BAR_MARGIN, 18));
-    egui::CentralPanel::default()
+    let hover = egui::CentralPanel::default()
         .frame(frame)
         .show(ctx, |ui| {
             let pb = v.playback.as_deref_mut()?;
@@ -273,15 +273,19 @@ pub(crate) fn control_bar(
             ui.add_space(8.0);
 
             // Controls: three groups on one row, transport always centred.
-            let (row, _) =
-                ui.allocate_exact_size(Vec2::new(ui.available_width(), 72.0), Sense::hover());
+            let row_height = if ui.available_width() >= 1220.0 { 84.0 } else { 72.0 };
+            let labeled_controls = row_height > 72.0;
+            let (row, _) = ui.allocate_exact_size(
+                Vec2::new(ui.available_width(), row_height),
+                Sense::hover(),
+            );
             let mut left = ui.new_child(
                 egui::UiBuilder::new()
                     .max_rect(row)
                     .layout(Layout::left_to_right(Align::Center)),
             );
             widgets::well(&mut left, |ui| {
-                browse_and_sound(ui, pb, v.state, v.settings, v.actions);
+                browse_and_sound(ui, pb, v.state, v.settings, v.actions, labeled_controls);
             });
             transport(ui, row, pb, v.settings, v.queue, v.actions);
             let mut right = ui.new_child(
@@ -297,11 +301,14 @@ pub(crate) fn control_bar(
                     v.settings,
                     v.passthrough_available,
                     v.actions,
+                    labeled_controls,
                 );
             });
             hover
         })
-        .inner
+        .inner;
+    super::sports::live_panel(ctx, v);
+    hover
 }
 
 /// The control bar's side margin; the audio and subtitles picker lines up
@@ -786,31 +793,39 @@ fn browse_and_sound(
     state: &mut super::UiState,
     settings: &crate::settings::Settings,
     actions: &mut Vec<Action>,
+    labeled: bool,
 ) {
-    if widgets::key(ui, icons::SQUARES_FOUR, 52.0, false)
+    if player_key(ui, icons::SQUARES_FOUR, tr!("player-browse"), false, labeled)
         .tip(tr!("player-browse"))
         .clicked()
     {
         actions.push(Action::ShowBrowser(true));
     }
-    if widgets::key(ui, icons::QUEUE, 52.0, false)
+    if player_key(ui, icons::QUEUE, tr!("player-up-next"), false, labeled)
         .tip(tr!("player-up-next"))
         .clicked()
     {
         actions.push(Action::ShowUpNext);
     }
-    if widgets::key(ui, icons::REPEAT_ONCE, 52.0, settings.loop_video)
+    if player_key(
+        ui,
+        icons::REPEAT_ONCE,
+        tr!("player-loop-video"),
+        settings.loop_video,
+        labeled,
+    )
         .tip(tr!("player-loop-video"))
         .clicked()
     {
         actions.push(Action::ToggleLoopVideo);
     }
-    if widgets::key_nested(
+    if player_nested_key(
         ui,
         icons::ARROW_CLOCKWISE,
         icons::PLAY,
-        52.0,
+        tr!("player-autoplay"),
         settings.autoplay,
+        labeled,
     )
     .tip(tr!("player-autoplay"))
     .clicked()
@@ -818,7 +833,7 @@ fn browse_and_sound(
         actions.push(Action::ToggleAutoplay);
     }
     let speed = pb.player.speed();
-    if widgets::pill_key(ui, &fmt_speed(speed), (speed - 1.0).abs() > 1e-3)
+    if player_speed_key(ui, speed, labeled)
         .tip(tr!("player-speed"))
         .clicked()
     {
@@ -832,7 +847,11 @@ fn browse_and_sound(
     } else {
         icons::SPEAKER_HIGH
     };
-    let key = widgets::key(ui, speaker, 52.0, false);
+    let key = if labeled {
+        player_key(ui, speaker, "", false, true)
+    } else {
+        widgets::key(ui, speaker, 52.0, false)
+    };
     if key.clicked() {
         if vol <= 0.001 {
             actions.push(Action::SetVolume(state.unmute_volume.take().unwrap_or(1.0)));
@@ -998,15 +1017,16 @@ fn view_keys(
     settings: &crate::settings::Settings,
     passthrough_available: bool,
     actions: &mut Vec<Action>,
+    labeled: bool,
 ) {
     let passthrough = settings.passthrough;
-    if widgets::key(ui, icons::X, 52.0, false)
+    if player_key(ui, icons::X, tr!("player-close"), false, labeled)
         .tip(tr!("player-close"))
         .clicked()
     {
         actions.push(Action::ClosePlayback);
     }
-    if widgets::key(ui, icons::EYE_SLASH, 52.0, false)
+    if player_key(ui, icons::EYE_SLASH, tr!("player-hide"), false, labeled)
         .tip(tr!("player-hide"))
         .clicked()
     {
@@ -1016,14 +1036,20 @@ fn view_keys(
     // side-by-side passthrough video's own mask.
     if passthrough_available {
         if pb.format.projection == Projection::Flat {
-            if widgets::key(ui, icons::ARMCHAIR, 52.0, passthrough)
+            if player_key(ui, icons::ARMCHAIR, tr!("player-room"), passthrough, labeled)
                 .tip(tr!("player-room"))
                 .clicked()
             {
                 actions.push(Action::TogglePassthrough);
             }
         } else if let Some(f) = pb.mask_toggled()
-            && widgets::key(ui, icons::ARMCHAIR, 52.0, pb.format.alpha_packed)
+            && player_key(
+                ui,
+                icons::ARMCHAIR,
+                tr!("player-room"),
+                pb.format.alpha_packed,
+                labeled,
+            )
                 .tip(tr!("player-room-mask"))
                 .clicked()
         {
@@ -1034,31 +1060,123 @@ fn view_keys(
     // them in front is a recenter. Otherwise only a flat screen follows:
     // around 180°/360° video you look about.
     if settings.hands_free {
-        if widgets::key(ui, icons::FRAME_CORNERS, 52.0, false)
+        if player_key(ui, icons::FRAME_CORNERS, tr!("action-recenter"), false, labeled)
             .tip(tr!("action-recenter"))
             .clicked()
         {
             actions.push(Action::Recenter);
         }
     } else if pb.format.projection == Projection::Flat
-        && widgets::key(ui, icons::BED, 52.0, settings.follow)
+        && player_key(ui, icons::BED, tr!("settings-follow"), settings.follow, labeled)
             .tip(tr!("settings-follow"))
             .clicked()
     {
         actions.push(Action::ToggleFollow);
     }
-    if widgets::key(ui, icons::BOOKMARK_SIMPLE, 52.0, false)
+    if player_key(ui, icons::BOOKMARK_SIMPLE, tr!("player-bookmark"), false, labeled)
         .tip(tr!("player-bookmark"))
         .clicked()
     {
         actions.push(Action::AddBookmark);
     }
-    if widgets::key(ui, icons::SLIDERS_HORIZONTAL, 52.0, state.adjust_open)
+    if player_key(
+        ui,
+        icons::SLIDERS_HORIZONTAL,
+        tr!("player-adjust"),
+        state.adjust_open,
+        labeled,
+    )
         .tip(tr!("player-adjust"))
         .clicked()
     {
         state.adjust_open = !state.adjust_open;
     }
+}
+
+/// A secondary player control. Wide layouts keep its translated name in
+/// sight; compact layouts retain the original large, icon-only hit target.
+fn player_key(
+    ui: &mut egui::Ui,
+    icon: &str,
+    label: &str,
+    selected: bool,
+    labeled: bool,
+) -> egui::Response {
+    if !labeled {
+        return widgets::key(ui, icon, 52.0, selected);
+    }
+    ui.allocate_ui_with_layout(
+        Vec2::new(68.0, 76.0),
+        Layout::top_down(Align::Center),
+        |ui| {
+            let response = widgets::key(ui, icon, 42.0, selected);
+            if !label.is_empty() {
+                ui.add_space(2.0);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(label)
+                            .font(theme::font(Weight::Medium, 11.0))
+                            .color(theme::TEXT_2),
+                    )
+                    .wrap(),
+                );
+            }
+            response
+        },
+    )
+    .inner
+}
+
+fn player_nested_key(
+    ui: &mut egui::Ui,
+    icon: &str,
+    inner: &str,
+    label: &str,
+    selected: bool,
+    labeled: bool,
+) -> egui::Response {
+    if !labeled {
+        return widgets::key_nested(ui, icon, inner, 52.0, selected);
+    }
+    ui.allocate_ui_with_layout(
+        Vec2::new(68.0, 76.0),
+        Layout::top_down(Align::Center),
+        |ui| {
+            let response = widgets::key_nested(ui, icon, inner, 42.0, selected);
+            ui.add_space(2.0);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(label)
+                        .font(theme::font(Weight::Medium, 11.0))
+                        .color(theme::TEXT_2),
+                )
+                .wrap(),
+            );
+            response
+        },
+    )
+    .inner
+}
+
+fn player_speed_key(ui: &mut egui::Ui, speed: f64, labeled: bool) -> egui::Response {
+    if !labeled {
+        return widgets::pill_key(ui, &fmt_speed(speed), (speed - 1.0).abs() > 1e-3);
+    }
+    ui.allocate_ui_with_layout(
+        Vec2::new(68.0, 76.0),
+        Layout::top_down(Align::Center),
+        |ui| {
+            let response = widgets::pill_key(ui, &fmt_speed(speed), (speed - 1.0).abs() > 1e-3);
+            ui.add_space(2.0);
+            ui.label(
+                RichText::new(tr!("player-speed"))
+                    .font(theme::font(Weight::Medium, 11.0))
+                    .color(theme::TEXT_2),
+            );
+            response
+        },
+    )
+    .inner
 }
 
 const SPEEDS: [f64; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
