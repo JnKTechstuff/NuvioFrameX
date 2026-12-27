@@ -192,7 +192,7 @@ pub(crate) fn live_panel(ctx: &egui::Context, v: &mut View<'_>) {
             ui.set_width(ctx.screen_rect().width().min(430.0).max(280.0));
             egui::Frame::new()
                 .fill(theme::SURFACE)
-                .stroke(egui::Stroke::new(1.0, theme::STROKE))
+                .stroke(egui::Stroke::new(1.0_f32, theme::STROKE))
                 .corner_radius(16)
                 .inner_margin(egui::Margin::same(16))
                 .shadow(egui::Shadow {
@@ -294,7 +294,7 @@ fn preview_page(ui: &mut egui::Ui, v: &mut View<'_>) {
         if v.state.sports.goal_notice && !v.state.sports.hide_scores {
             egui::Frame::new()
                 .fill(theme::SURFACE_2)
-                .stroke(egui::Stroke::new(1.0, theme::ACCENT))
+                .stroke(egui::Stroke::new(1.0_f32, theme::ACCENT))
                 .corner_radius(12)
                 .inner_margin(egui::Margin::symmetric(14, 8))
                 .show(ui, |ui| {
@@ -609,7 +609,7 @@ fn game_card(ui: &mut egui::Ui, v: &mut View<'_>, index: usize, event: SampleEve
             theme::SURFACE
         })
         .stroke(egui::Stroke::new(
-            if selected { 2.0 } else { 1.0 },
+            if selected { 2.0_f32 } else { 1.0_f32 },
             if selected {
                 theme::ACCENT
             } else {
@@ -638,7 +638,7 @@ fn game_card(ui: &mut egui::Ui, v: &mut View<'_>, index: usize, event: SampleEve
             ui.label(RichText::new(event.channel).color(theme::ACCENT));
         })
         .response
-        .interact(egui::Sense::click());
+        .interact(Sense::click());
     if response.clicked() {
         if v.state.sports.selected != index {
             v.state.sports.selected_channel = 0;
@@ -989,7 +989,7 @@ fn event_details(ui: &mut egui::Ui, v: &mut View<'_>, event: SampleEvent) {
         ui.horizontal_wrapped(|ui| {
             if widgets::button(
                 ui,
-                Some(icons::BELL),
+                Some(icons::CLOCK),
                 if v.state.sports.reminder {
                     "Reminder set"
                 } else {

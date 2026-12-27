@@ -270,7 +270,7 @@ pub fn nuvio(ui: &mut egui::Ui, v: &mut View) {
         ui.add_space(4.0);
         egui::Frame::new()
             .fill(theme::SURFACE)
-            .stroke(egui::Stroke::new(1.0, theme::STROKE))
+            .stroke(egui::Stroke::new(1.0_f32, theme::STROKE))
             .corner_radius(egui::CornerRadius::same(16))
             .inner_margin(egui::Margin::same(24))
             .show(ui, |ui| {
@@ -859,7 +859,7 @@ fn form_header(
         }
         let title = match editing {
             Some(c) => tr!("source-edit-title", name = c.name()),
-            None if focused_nuvio_login => tr!("nuvio-sign-in"),
+            None if focused_nuvio_login => tr!("nuvio-sign-in").to_string(),
             None => tr!("sources-add-a-source").to_string(),
         };
         ui.label(
@@ -1188,7 +1188,7 @@ fn nuvio_form(
 ) -> Option<SourceConfig> {
     egui::Frame::new()
         .fill(theme::SURFACE)
-        .stroke(egui::Stroke::new(1.0, theme::STROKE))
+        .stroke(egui::Stroke::new(1.0_f32, theme::STROKE))
         .corner_radius(egui::CornerRadius::same(16))
         .inner_margin(egui::Margin::same(20))
         .show(ui, |ui| nuvio_form_content(ui, f, id, actions))
