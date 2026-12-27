@@ -43,7 +43,7 @@
 //! | `shuffle` | shuffle Up next, keeping the current video first |
 //! | `shot NAME` | save the left eye as OUT_DIR/NAME.png |
 //! | `sbs NAME` | save both eyes side by side |
-//! | `screen NAME [TAB]` | show a browser screen (`home`, `library`, `sources`, `settings` and its tab) |
+//! | `screen NAME [TAB]` | show a browser screen (`nuvio`, `nuvio-picker`, `sports`, `home`, `history`, `sources`, `settings` and its tab) |
 //! | `enter NAME` | open a folder of the listing on screen, as pressing it does |
 //! | `tab NAME` | press a tab in the top bar (`home`, `history`, `sources`, `settings`, `playlists`) |
 //! | `adjust [TAB]` | open the adjustments panel (at tab TAB) |
@@ -120,6 +120,8 @@ fn screen_named(name: &str) -> Result<crate::ui::Screen, Error> {
     use crate::ui::Screen;
     Ok(match name {
         "home" => Screen::Home,
+        "nuvio" | "nuvio-picker" => Screen::Nuvio,
+        "sports" => Screen::Sports,
         "history" => Screen::History,
         "sources" => Screen::Sources,
         "settings" => Screen::Settings,
@@ -127,6 +129,95 @@ fn screen_named(name: &str) -> Result<crate::ui::Screen, Error> {
         "upnext" => Screen::UpNext,
         other => return Err(format!("no screen {other:?}").into()),
     })
+}
+
+/// Installs deterministic stream-picker fixture data without contacting Nuvio.
+fn install_nuvio_picker_preview(app: &mut App) {
+    use crate::ui::catalog::{Body, CatalogView};
+    use crate::ui::{Screen, SourcePage, SourceView};
+    use fp_sources::{CatalogItem, CatalogKind, CatalogVersion, NuvioConfig, SourceConfig};
+
+    let source_id = "preview-nuvio-picker";
+    let config = SourceConfig::Nuvio(NuvioConfig {
+        id: source_id.into(),
+        name: "Nuvio preview".into(),
+        email: "preview@example.invalid".into(),
+        access_token: "preview-only".into(),
+        refresh_token: "preview-only".into(),
+        profile_index: 0,
+        profile_name: "Preview".into(),
+        skip_source_selection: false,
+    });
+    {
+        let services = app.services_mut();
+        let mut configs = services.source_configs.clone();
+        configs.retain(|existing| existing.id() != source_id);
+        configs.push(config);
+        services.opener.set_sources(&configs);
+        services.source_configs = configs;
+    }
+
+    let item = CatalogItem {
+        id: "preview-orbit".into(),
+        name: "Orbit".into(),
+        kind: CatalogKind::Movie,
+        year: Some(2025),
+        overview: Some("A deep space survey crew follows a silent signal home.".into()),
+        versions: vec![
+            CatalogVersion {
+                id: "preview-orbit-2160".into(),
+                name: "Orbit · 2160p REMUX".into(),
+                description: Some("HEVC · HDR10+ · TrueHD Atmos".into()),
+                height: Some(2160),
+                codec: Some("hevc".into()),
+                range: Some("HDR10+".into()),
+                size: Some(18_200_000_000),
+                audio_languages: vec!["en".into(), "fr".into(), "ja".into()],
+                ..Default::default()
+            },
+            CatalogVersion {
+                id: "preview-orbit-1080".into(),
+                name: "Orbit · 1080p WEB-DL".into(),
+                description: Some("H.264 · AAC stereo".into()),
+                height: Some(1080),
+                codec: Some("h264".into()),
+                size: Some(1_800_000_000),
+                audio_languages: vec!["en".into()],
+                ..Default::default()
+            },
+            CatalogVersion {
+                id: "preview-orbit-720".into(),
+                name: "Orbit · 720p WEB".into(),
+                height: Some(720),
+                codec: Some("h264".into()),
+                size: Some(900_000_000),
+                unavailable: true,
+                ..Default::default()
+            },
+            CatalogVersion {
+                id: "preview-orbit-1080-alt".into(),
+                name: "Second addon · 1080p WEB-DL".into(),
+                height: Some(1080),
+                codec: Some("hevc".into()),
+                size: Some(4_300_000_000),
+                audio_languages: vec!["en".into(), "de".into()],
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    let mut catalog = CatalogView::new(0);
+    catalog.pages[0].loading = false;
+    catalog.pages[0].body = Body::SourceChoices {
+        item: Box::new(item),
+        provider: None,
+    };
+    app.ui.screen = Screen::Nuvio;
+    app.ui.source = Some(SourceView {
+        source: source_id.into(),
+        name: "Nuvio preview".into(),
+        page: SourcePage::Catalog(catalog),
+    });
 }
 
 fn dir_quat(yaw: f32, pitch: f32) -> Quat {
@@ -479,6 +570,9 @@ impl Sim {
                         "about" => SettingsTab::About,
                         other => return Err(format!("no settings tab {other:?}").into()),
                     };
+                }
+                if parts.get(1) == Some(&"nuvio-picker") {
+                    install_nuvio_picker_preview(&mut self.app);
                 }
                 self.app.repaint_all();
                 self.run_frames(3)?;

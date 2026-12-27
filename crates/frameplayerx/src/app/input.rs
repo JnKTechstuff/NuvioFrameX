@@ -625,9 +625,21 @@ impl App {
             self.ui.invalidate();
         } else if playing {
             self.ui_visible = true;
-        } else if self.ui.screen != Screen::Home {
-            self.ui.screen = Screen::Home;
-            self.ui.invalidate();
+        } else {
+            let primary = if self.settings.nuvio_home {
+                Screen::Nuvio
+            } else {
+                Screen::Home
+            };
+            let next = if self.ui.screen == primary {
+                Screen::Home
+            } else {
+                primary
+            };
+            if self.ui.screen != next {
+                self.ui.screen = next;
+                self.ui.invalidate();
+            }
         }
         self.last_activity = Instant::now();
     }

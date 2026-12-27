@@ -1,6 +1,7 @@
 //! Nuvio account authentication and profile selection.
 
 use std::collections::HashMap;
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
 use fp_core::source::{ByteSource, Entry};
@@ -198,6 +199,7 @@ pub struct NuvioSource {
     selected_versions: Mutex<HashMap<String, String>>,
     sync: Mutex<sync::SyncState>,
     sync_refresh: Mutex<()>,
+    search_generation: AtomicU64,
     id: String,
     name: String,
 }
@@ -218,6 +220,7 @@ impl NuvioSource {
             selected_versions: Mutex::new(HashMap::new()),
             sync: Mutex::new(sync::SyncState::default()),
             sync_refresh: Mutex::new(()),
+            search_generation: AtomicU64::new(0),
             id: config.id.clone(),
             name: config.name.clone(),
         }

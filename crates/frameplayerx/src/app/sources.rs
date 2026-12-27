@@ -184,6 +184,7 @@ impl App {
     /// headset's videos and folders, a Jellyfin/Emby client, a feed's
     /// scenes, or folders.
     pub(super) fn open_source(&mut self, source: String) {
+        self.ui.nuvio_home_editing = false;
         self.ui.close_details_on(Screen::Sources);
         self.ui.pin_form = None;
         self.ui.source_form = None;

@@ -211,7 +211,7 @@ pub fn nuvio(ui: &mut egui::Ui, v: &mut View) {
                 accounts
                     .iter()
                     .find(|(id, _)| Some(id.as_str()) == current)
-                    .map_or("Choose account", |(_, name)| name.as_str()),
+                    .map_or_else(|| tr!("nuvio-account-choose"), |(_, name)| name.as_str()),
             )
             .show_ui(ui, |ui| {
                 for (id, name) in &accounts {
@@ -232,13 +232,8 @@ pub fn nuvio(ui: &mut egui::Ui, v: &mut View) {
     if is_nuvio {
         browse(ui, v);
     } else {
-        page_header(
-            ui,
-            "Nuvio",
-            Some("Connect your Nuvio account to browse Discover."),
-            |_| {},
-        );
-        if widgets::button(ui, Some(icons::PLUS), "Connect Nuvio", Kind::Primary).clicked() {
+        page_header(ui, "Nuvio", Some(tr!("nuvio-connect-desc")), |_| {});
+        if widgets::button(ui, Some(icons::PLUS), tr!("nuvio-connect"), Kind::Primary).clicked() {
             v.state.screen = Screen::Sources;
             v.state.source = None;
             v.state.source_form = Some(SourceForm {

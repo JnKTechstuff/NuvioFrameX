@@ -28,6 +28,7 @@ pub mod premium;
 pub mod queue;
 pub mod settings;
 pub mod sources;
+pub mod sports;
 pub mod subtitle_search;
 pub mod subtitle_text;
 pub mod theme;
@@ -512,6 +513,8 @@ pub enum Screen {
     History,
     Sources,
     Nuvio,
+    /// Sports schedules and connected broadcast sources.
+    Sports,
     Settings,
     /// Your playlists, and one of them.
     Playlists,
@@ -1074,6 +1077,8 @@ pub struct UiState {
     /// Watch history was switched off while it held something: the warning
     /// that it will all be deleted shows until it is confirmed or cancelled.
     pub history_off_asked: bool,
+    /// The Nuvio Home row editor is open for the current page.
+    pub nuvio_home_editing: bool,
     pub home: Option<HomeRows>,
     /// The video whose details page is open, and the tab it shows on.
     pub details: Option<(Screen, MediaId)>,
@@ -1201,7 +1206,7 @@ pub struct HomeRows {
 impl Default for UiState {
     fn default() -> Self {
         UiState {
-            screen: Screen::Home,
+            screen: Screen::Nuvio,
             settings_tab: SettingsTab::General,
             tmdb_check: TmdbCheck::default(),
             remap_open: None,
@@ -1215,6 +1220,7 @@ impl Default for UiState {
             history: LibraryGrid::history(),
             clear_armed: None,
             history_off_asked: false,
+            nuvio_home_editing: false,
             home: None,
             details: None,
             format_drawer: None,
@@ -1277,6 +1283,7 @@ impl UiState {
     /// the tab showing. What was being done rather than where (choosing a
     /// playlist, typing a PIN) closes either way.
     pub fn press_tab(&mut self, s: Screen) {
+        self.nuvio_home_editing = false;
         self.picking = None;
         self.pin_form = None;
         self.diagnostics = None;

@@ -6,7 +6,7 @@ use super::keyboard::latin_field;
 use super::keyboard_layouts::Layout;
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
-use super::{Action, SettingsTab, View, icons};
+use super::{Action, Screen, SettingsTab, View, icons};
 use crate::settings::{HapticDeviceConfig, SCREEN_HEIGHT_MAX};
 use egui::{Align2, Color32, RichText, Sense, Vec2};
 
@@ -333,6 +333,7 @@ fn language_row(
 fn general(ui: &mut egui::Ui, v: &mut View) {
     let s = &mut *v.settings;
     ui.add_space(12.0);
+    let home_changed = std::cell::Cell::new(false);
     widgets::rows(ui, |r| {
         let shown = language_shown(&s.language, crate::i18n::automatic());
         language_row(
@@ -372,6 +373,16 @@ fn general(ui: &mut egui::Ui, v: &mut View) {
             Some(tr!("settings-clock-24-hour-desc")),
             &mut s.clock_24_hour,
         );
+        home_changed.set(r.switch(
+            tr!("nuvio-home-title"),
+            Some(tr!("nuvio-home-desc")),
+            &mut s.nuvio_home,
+        ));
+        r.switch(
+            tr!("sports-show"),
+            Some(tr!("sports-show-desc")),
+            &mut s.sports_visible,
+        );
         // Panels that trail the head can't be pointed at with it.
         let hands_free = s.hands_free;
         r.row(
@@ -387,6 +398,22 @@ fn general(ui: &mut egui::Ui, v: &mut View) {
             &mut s.haptics_enabled,
         );
     });
+    if home_changed.get() {
+        if s.nuvio_home {
+            if let Some(source) = v
+                .services
+                .source_configs
+                .iter()
+                .find(|config| config.kind() == fp_sources::SourceKind::Nuvio)
+            {
+                v.actions.push(Action::OpenSource(source.id().to_owned()));
+            } else {
+                v.state.press_tab(Screen::Nuvio);
+            }
+        } else {
+            v.state.press_tab(Screen::Home);
+        }
+    }
     watch_history(ui, s, v.state, &v.services.library, v.actions);
     display(ui, &mut s.display);
     heading(ui, tr!("settings-thumbnails"));

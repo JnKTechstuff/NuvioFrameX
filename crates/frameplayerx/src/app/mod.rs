@@ -467,6 +467,10 @@ fn floating_panel(px: [u32; 2], width_m: f32, ppp: f32) -> Panel {
 }
 
 impl App {
+    pub(crate) fn services_mut(&mut self) -> &mut Services {
+        &mut self.services
+    }
+
     pub fn new(settings: Settings, library: Library) -> App {
         crate::i18n::set_language(&settings.interface_language());
         crate::clock::set_24_hour(settings.clock_24_hour);
@@ -597,6 +601,19 @@ impl App {
             restart: false,
         };
         app.offsets = app.settings.panel_offsets;
+        if app.settings.nuvio_home {
+            if let Some(source) = app
+                .services
+                .source_configs
+                .iter()
+                .find(|config| config.kind() == fp_sources::SourceKind::Nuvio)
+                .map(|config| config.id().to_owned())
+            {
+                app.open_source(source);
+            }
+        } else {
+            app.ui.screen = Screen::Home;
+        }
         app.apply_ui_scale();
         app.refresh_subtitle_account();
         app.maintain_subtitle_downloads();

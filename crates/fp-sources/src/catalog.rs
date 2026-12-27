@@ -168,7 +168,85 @@ pub struct CatalogVersion {
     pub format: Option<VideoFormat>,
 }
 
+/// Text that can be shown for a version without exposing its stream URL.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CatalogVersionPresentation {
+    pub provider: String,
+    pub headline: String,
+    pub quality: String,
+    pub audio: Vec<String>,
+    pub size: Option<String>,
+    pub description: Option<String>,
+    pub unavailable_reason: Option<String>,
+}
+
 impl CatalogVersion {
+    /// Splits a provider-qualified name and formats metadata for a source
+    /// picker. It preserves the version's ID separately for activation.
+    pub fn presentation(&self) -> CatalogVersionPresentation {
+        let (provider, raw_headline) = self
+            .name
+            .split_once(" · ")
+            .map_or(("", self.name.as_str()), |(provider, headline)| {
+                (provider, headline)
+            });
+        let (headline, unavailable_reason) = if self.unavailable {
+            raw_headline
+                .strip_suffix(')')
+                .and_then(|value| value.rsplit_once(" ("))
+                .map_or((raw_headline, None), |(headline, reason)| {
+                    (headline, Some(reason.to_owned()))
+                })
+        } else {
+            (raw_headline, None)
+        };
+        let mut quality = Vec::new();
+        if let Some(height) = self.height {
+            quality.push(format!("{height}p"));
+        }
+        if let Some(codec) = self.codec.as_deref().filter(|codec| !codec.is_empty()) {
+            quality.push(codec.to_uppercase());
+        }
+        if let Some(range) = self.range.as_deref().filter(|range| !range.is_empty()) {
+            quality.push(range.to_owned());
+        }
+        let mut quality = quality.join(" · ");
+        if !quality.is_empty() && quality.eq_ignore_ascii_case(headline.trim()) {
+            quality.clear();
+        }
+        let mut audio = Vec::new();
+        for language in &self.audio_languages {
+            let language = picker_text(&language.to_uppercase());
+            if !language.is_empty() && !audio.contains(&language) {
+                audio.push(language);
+            }
+        }
+        let size = self.size.map(|bytes| {
+            if bytes >= 1_000_000_000 {
+                format!("{:.1} GB", bytes as f64 / 1_000_000_000.0)
+            } else {
+                format!("{:.1} MB", bytes as f64 / 1_000_000.0)
+            }
+        });
+        CatalogVersionPresentation {
+            provider: picker_text(provider),
+            headline: picker_text(headline),
+            quality: picker_text(&quality),
+            audio,
+            size,
+            description: self
+                .description
+                .as_deref()
+                .filter(|description| !description.trim().is_empty())
+                .map(picker_text)
+                .filter(|description| !description.is_empty()),
+            unavailable_reason: unavailable_reason
+                .as_deref()
+                .map(picker_text)
+                .filter(|reason| !reason.is_empty()),
+        }
+    }
+
     /// What tells it apart: "2160p · HEVC · HDR · 18.2 GB", after the
     /// server's name when that says something more.
     pub fn label(&self) -> String {
@@ -183,6 +261,20 @@ impl CatalogVersion {
         parts.extend(self.size.map(|b| format!("{:.1} GB", b as f64 / 1e9)));
         parts.join(" · ")
     }
+}
+
+/// Removes address-like tokens from provider supplied display metadata.
+fn picker_text(text: &str) -> String {
+    text.split_whitespace()
+        .filter(|word| {
+            let lower = word.to_ascii_lowercase();
+            !lower.contains("http://")
+                && !lower.contains("https://")
+                && !lower.contains("magnet:")
+                && !lower.starts_with("www.")
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 impl CatalogItem {
@@ -572,6 +664,63 @@ pub fn next_episode(catalog: &dyn Catalog, id: &str) -> Result<Option<CatalogIte
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn version_presentation_formats_metadata_without_losing_identity() {
+        let version = CatalogVersion {
+            id: "stable-version-id".into(),
+            name: "Orbit · 1080p WEB-DL".into(),
+            height: Some(1080),
+            codec: Some("hevc".into()),
+            range: Some("HDR".into()),
+            size: Some(18_200_000_000),
+            audio_languages: vec!["en".into(), "fr".into(), "en".into()],
+            ..Default::default()
+        };
+        let row = version.presentation();
+        assert_eq!(version.id, "stable-version-id");
+        assert_eq!(row.provider, "Orbit");
+        assert_eq!(row.headline, "1080p WEB-DL");
+        assert_eq!(row.quality, "1080p · HEVC · HDR");
+        assert_eq!(row.audio, ["EN", "FR"]);
+        assert_eq!(row.size.as_deref(), Some("18.2 GB"));
+    }
+
+    #[test]
+    fn version_presentation_avoids_duplicate_unqualified_names_and_keeps_errors() {
+        let unqualified = CatalogVersion {
+            name: "720p".into(),
+            height: Some(720),
+            ..Default::default()
+        }
+        .presentation();
+        assert!(unqualified.provider.is_empty());
+        assert_eq!(unqualified.headline, "720p");
+        assert!(unqualified.quality.is_empty());
+
+        let unavailable = CatalogVersion {
+            name: "Addon · Feed (Unsupported protocol)".into(),
+            unavailable: true,
+            size: Some(800_000_000),
+            ..Default::default()
+        }
+        .presentation();
+        assert_eq!(unavailable.headline, "Feed");
+        assert_eq!(
+            unavailable.unavailable_reason.as_deref(),
+            Some("Unsupported protocol")
+        );
+        assert_eq!(unavailable.size.as_deref(), Some("800.0 MB"));
+
+        let redacted = CatalogVersion {
+            name: "Addon · 1080p https://media.example/secret?token=abc".into(),
+            description: Some("WEB-DL https://media.example/secret?token=abc".into()),
+            ..Default::default()
+        }
+        .presentation();
+        assert_eq!(redacted.headline, "1080p");
+        assert_eq!(redacted.description.as_deref(), Some("WEB-DL"));
+    }
 
     /// A series of seasons, each a list of episode ids; `film` is no episode.
     struct Show(Vec<(&'static str, Vec<&'static str>)>);

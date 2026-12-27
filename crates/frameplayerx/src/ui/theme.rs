@@ -22,9 +22,9 @@ pub const TEXT_2: Color32 = Color32::from_rgb(150, 160, 174);
 pub const TEXT_3: Color32 = Color32::from_rgb(104, 114, 128);
 
 // Accent and status.
-pub const ACCENT: Color32 = Color32::from_rgb(26, 159, 255);
-pub const ACCENT_HOVER: Color32 = Color32::from_rgb(77, 182, 255);
-pub const ACCENT_PRESSED: Color32 = Color32::from_rgb(16, 128, 214);
+pub const ACCENT: Color32 = Color32::from_rgb(84, 201, 255);
+pub const ACCENT_HOVER: Color32 = Color32::from_rgb(126, 216, 255);
+pub const ACCENT_PRESSED: Color32 = Color32::from_rgb(48, 160, 198);
 pub const OK: Color32 = Color32::from_rgb(92, 196, 110);
 pub const WARN: Color32 = Color32::from_rgb(242, 182, 64);
 pub const ERROR: Color32 = Color32::from_rgb(242, 88, 94);

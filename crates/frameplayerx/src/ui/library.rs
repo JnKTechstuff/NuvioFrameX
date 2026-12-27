@@ -77,6 +77,7 @@ pub fn browser(ctx: &egui::Context, v: &mut View) {
                 Screen::Playlists => super::playlists::page(ui, v),
                 Screen::Sources => super::sources::sources(ui, v),
                 Screen::Nuvio => super::sources::nuvio(ui, v),
+                Screen::Sports => super::sports::page(ui, v),
                 Screen::Settings => super::settings::settings(ui, v),
                 Screen::UpNext => super::queue::page(ui, v),
             }
@@ -220,15 +221,19 @@ fn nav(ui: &mut egui::Ui, v: &mut View) {
         wordmark(ui, 22.0);
         ui.add_space(28.0);
         let mut tabs = vec![
-            (Screen::Home, icons::HOUSE, tr!("nav-home")),
+            (Screen::Nuvio, icons::MONITOR_PLAY, "Nuvio"),
+            (Screen::Sports, icons::BROADCAST, tr!("nav-sports")),
+            (Screen::Home, icons::HOUSE, tr!("nav-library")),
             (Screen::History, icons::CLOCK, tr!("nav-history")),
             (Screen::Playlists, icons::PLAYLIST, tr!("nav-playlists")),
             (Screen::Sources, icons::HARD_DRIVES, tr!("nav-sources")),
-            (Screen::Nuvio, icons::MONITOR_PLAY, "Nuvio"),
             (Screen::Settings, icons::GEAR_SIX, tr!("nav-settings")),
         ];
         if !v.settings.watch_history {
             tabs.retain(|&(s, ..)| s != Screen::History);
+        }
+        if !v.settings.sports_visible {
+            tabs.retain(|&(s, ..)| s != Screen::Sports);
         }
         // At a large interface size the labels would run into the buttons
         // on the right: the tabs then show their icons alone.

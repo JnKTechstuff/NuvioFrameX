@@ -1433,3 +1433,72 @@ key-mute = Media wycisz
 key-browser-back = Przegl. wstecz
 key-browser-forward = Przegl. dalej
 key-browser-home = Przegl. start
+nav-library = Biblioteka
+nav-sports = Sport
+sports-title = Moje sporty
+sports-setup-title = Połącz dostawcę danych sportowych
+sports-setup-desc = Terminarze, wyniki i szczegóły meczów pojawią się po połączeniu obsługiwanego dostawcy. Kanały IPTV będzie można dopasować po uzyskaniu danych o wydarzeniach.
+sports-open-sources = Otwórz źródła
+sports-hide = Ukryj sport
+sports-show = Pokaż sport w nawigacji
+sports-show-desc = Ukryj sekcję sportową, jeśli z niej nie korzystasz.
+home-featured = Polecane
+nuvio-home-title = Używaj Nuvio jako ekranu głównego
+nuvio-home-desc = Wyłącz, aby zamiast tego otwierać lokalną bibliotekę.
+nuvio-content-type = Typ treści
+nuvio-catalog = Katalog
+nuvio-genre = Gatunek
+nuvio-discover = Odkrywaj
+nuvio-home-edit = Dostosuj wiersze
+nuvio-home-rows = Wiersze ekranu głównego
+common-move-up = Przenieś w górę
+common-move-down = Przenieś w dół
+common-hide = Ukryj
+common-show = Pokaż
+nuvio-search = Szukaj w Nuvio
+nuvio-search-category = Szukaj w tej kategorii
+nuvio-account-choose = Wybierz konto
+nuvio-connect = Połącz Nuvio
+nuvio-connect-desc = Połącz konto Nuvio, aby przeglądać sekcję Odkrywaj.
+nuvio-all-sources = Wszystkie źródła
+nuvio-source-count = { $count ->
+    [one] # źródło
+    [few] # źródła
+   *[other] # źródeł
+}
+nuvio-movie-sources = Źródła filmów
+nuvio-series-sources = Źródła seriali
+nuvio-episode-sources = Źródła odcinka
+nuvio-unknown = —
+nuvio-sources-loading = Wczytywanie źródeł…
+nuvio-no-sources = Nie znaleziono strumieni
+nuvio-no-sources-desc = Odśwież, aby ponownie sprawdzić dostępne strumienie.
+nuvio-no-matching-sources = Brak strumieni tego dostawcy.
+nuvio-source-unavailable = Tego strumienia nie można odtworzyć na tym urządzeniu.
+nuvio-source-title = Wybierz źródło · { $title }
+nuvio-synopsis = Opis
+nuvio-seasons = Sezony
+nuvio-episodes = Odcinki
+nuvio-selected-episode = Wybrany: { $episode }
+nuvio-ratings = Oceny
+nuvio-rating-imdb = IMDb · { $rating } / 10
+nuvio-rating-age = Kategoria wiekowa · { $rating }
+nuvio-links = Linki
+nuvio-cast-role = jako { $character }
+nuvio-cast-member = { $name } jako { $character }
+nuvio-cast-more = Pokaż całą obsadę
+nuvio-trailer-preview = Zwiastun
+nuvio-preshow-title = Przed seansem
+nuvio-preshow-desc = Odtwórz zwiastuny kinowe przed filmem, a następnie rozpocznij film od początku.
+nuvio-preshow-random = Losowo (2–5 zwiastunów)
+nuvio-preshow-play = Odtwórz ze zwiastunami
+nuvio-preshow-off = Wyłączone
+nuvio-preshow-count = { $count ->
+    [one] # zwiastun
+    [few] # zwiastuny
+   *[other] # zwiastunów
+}
+nuvio-search-movies = Filmy
+nuvio-search-series = Seriale
+nuvio-search-collections = Kolekcje
+nuvio-search-videos = Wideo

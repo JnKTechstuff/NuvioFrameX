@@ -162,6 +162,13 @@ pub struct Settings {
     pub audio_language: Option<String>,
     /// Automatically select a Nuvio playback source.
     pub nuvio_auto_source: bool,
+    /// Open the Nuvio catalog when the browser starts. Off restores the
+    /// local library as the startup page while the interface is in rollout.
+    pub nuvio_home: bool,
+    /// Show the optional sports destination in browser navigation.
+    pub sports_visible: bool,
+    /// Home row order and visibility, scoped to each Nuvio profile/source ID.
+    pub nuvio_home_rows: std::collections::BTreeMap<String, NuvioHomeRows>,
     pub volume: f32,
     pub subtitles: SubtitleMode,
     /// The language subtitles are wanted in (ISO 639-1).
@@ -428,6 +435,9 @@ impl Default for Settings {
             audio_device: "default".into(),
             audio_language: None,
             nuvio_auto_source: false,
+            nuvio_home: true,
+            sports_visible: true,
+            nuvio_home_rows: std::collections::BTreeMap::new(),
             volume: 1.0,
             subtitles: SubtitleMode::default(),
             subtitle_language: crate::i18n::system_language()
@@ -490,6 +500,16 @@ impl Default for Settings {
             queue_all_off: Default::default(),
         }
     }
+}
+
+/// Locally ordered Nuvio Home sections. IDs are catalog or add-on stable IDs.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NuvioHomeRows {
+    /// Visible section IDs, in display order.
+    pub order: Vec<String>,
+    /// Hidden section IDs, kept separate so new provider sections are shown.
+    pub hidden: Vec<String>,
 }
 
 impl Settings {

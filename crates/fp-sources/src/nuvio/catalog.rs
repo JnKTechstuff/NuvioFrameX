@@ -1,6 +1,8 @@
 //! Maps Nuvio HTTP addon catalogs and metadata into FramePlayerX's catalog.
 
 use std::collections::{BTreeMap, HashSet};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -17,6 +19,44 @@ use crate::location;
 // every addon. Keeping this bounded prevents one slow or unusually large addon
 // from making the normal search feel stuck.
 const SEARCH_RESULT_LIMIT: usize = 200;
+const MAX_PARALLEL_CATALOGS: usize = 8;
+
+/// Runs independent addon catalog requests with a small ordered worker pool.
+fn parallel_map<T, R>(items: &[T], operation: impl Fn(&T) -> R + Sync) -> Vec<R>
+where
+    T: Sync,
+    R: Send,
+{
+    let next = AtomicUsize::new(0);
+    let results = Mutex::new(
+        std::iter::repeat_with(|| None)
+            .take(items.len())
+            .collect::<Vec<Option<R>>>(),
+    );
+    std::thread::scope(|scope| {
+        for _ in 0..items.len().min(MAX_PARALLEL_CATALOGS) {
+            let next = &next;
+            let results = &results;
+            let operation = &operation;
+            scope.spawn(move || {
+                loop {
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(item) = items.get(index) else {
+                        break;
+                    };
+                    let result = operation(item);
+                    results.lock().unwrap()[index] = Some(result);
+                }
+            });
+        }
+    });
+    results
+        .into_inner()
+        .unwrap()
+        .into_iter()
+        .map(|result| result.expect("each catalog job has one worker"))
+        .collect()
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -460,6 +500,8 @@ impl NuvioSource {
         catalog: &AddonCatalog,
         text: &str,
         limit: usize,
+        generation: &AtomicU64,
+        request_generation: u64,
     ) -> Vec<CatalogItem> {
         let genres: Vec<Option<&str>> = match catalog
             .extra
@@ -477,11 +519,17 @@ impl NuvioSource {
         let mut results = Vec::new();
         let mut seen = HashSet::new();
         for genre in genres {
+            if generation.load(Ordering::Relaxed) != request_generation {
+                break;
+            }
             let mut start = 0usize;
             let mut page_seen = HashSet::new();
-            while let Ok((items, count)) =
-                self.catalog_items(addon, catalog, Some(text), genre, start)
-            {
+            while generation.load(Ordering::Relaxed) == request_generation {
+                let Ok((items, count)) =
+                    self.catalog_items(addon, catalog, Some(text), genre, start)
+                else {
+                    break;
+                };
                 let mut progressed = false;
                 for item in items {
                     progressed |= page_seen.insert(item.id.clone());
@@ -607,24 +655,12 @@ impl Catalog for NuvioSource {
                 home_catalogs.push((a, c, addon, catalog));
             }
         }
-        let results = std::thread::scope(|scope| {
-            home_catalogs
-                .iter()
-                .map(|(_, _, addon, catalog)| {
-                    scope.spawn(|| self.catalog_items(addon, catalog, None, None, 0))
-                })
-                .collect::<Vec<_>>()
-                .into_iter()
-                .map(std::thread::ScopedJoinHandle::join)
-                .collect::<Vec<_>>()
+        let results = parallel_map(&home_catalogs, |job| {
+            self.catalog_items(job.2, job.3, None, None, 0)
         });
         for ((a, c, _, catalog), result) in home_catalogs.iter().zip(results) {
             let parent = self.catalog_parent(*a, *c, catalog);
-            let items = result
-                .ok()
-                .and_then(Result::ok)
-                .map(|(items, _)| items)
-                .unwrap_or_default();
+            let items = result.ok().map(|(items, _)| items).unwrap_or_default();
             home.latest.push((parent, items));
         }
         log::info!(
@@ -640,6 +676,10 @@ impl Catalog for NuvioSource {
     }
 
     fn search(&self, text: &str, limit: usize) -> Result<Vec<(&'static str, Vec<CatalogItem>)>> {
+        let request_generation = self
+            .search_generation
+            .fetch_add(1, Ordering::Relaxed)
+            .wrapping_add(1);
         if text.trim().is_empty() || limit == 0 {
             return Ok(Vec::new());
         }
@@ -660,15 +700,15 @@ impl Catalog for NuvioSource {
                     .map(move |catalog| (addon, catalog))
             })
             .collect();
-        let responses = std::thread::scope(|scope| {
-            jobs.iter()
-                .map(|(addon, catalog)| {
-                    scope.spawn(|| self.search_catalog(addon, catalog, text, limit))
-                })
-                .collect::<Vec<_>>()
-                .into_iter()
-                .filter_map(|job| job.join().ok())
-                .collect::<Vec<_>>()
+        let responses = parallel_map(&jobs, |job| {
+            self.search_catalog(
+                job.0,
+                job.1,
+                text,
+                limit,
+                &self.search_generation,
+                request_generation,
+            )
         });
         let mut results = Vec::new();
         let mut seen = HashSet::new();
@@ -682,7 +722,7 @@ impl Catalog for NuvioSource {
                 }
             }
         }
-        Ok(vec![("Nuvio", results)])
+        Ok(group_search_results(results))
     }
 
     fn items(&self, query: &CatalogQuery) -> Result<CatalogPage> {
@@ -978,6 +1018,9 @@ impl Catalog for NuvioSource {
     }
 
     fn next_up(&self, series: Option<&str>, limit: usize) -> Result<Vec<CatalogItem>> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
         self.refresh_sync()?;
         let wanted = match series {
             Some(id) => match parse_key(id)? {
@@ -986,9 +1029,38 @@ impl Catalog for NuvioSource {
             },
             None => None,
         };
+        let progress = self.progress_rows();
+        if let Some(id) = wanted.as_deref()
+            && progress.iter().any(|row| {
+                row.get("content_type").and_then(Value::as_str) == Some("series")
+                    && row.get("content_id").and_then(Value::as_str) == Some(id)
+            })
+            && let Ok(meta) = self.first_meta("series", id)
+        {
+            for row in progress.iter().filter(|row| {
+                row.get("content_type").and_then(Value::as_str) == Some("series")
+                    && row.get("content_id").and_then(Value::as_str) == Some(id)
+            }) {
+                let video_id = row.get("video_id").and_then(Value::as_str);
+                let season = row.get("season").and_then(Value::as_u64);
+                let episode = row.get("episode").and_then(Value::as_u64);
+                if let Some(video) = meta.videos.iter().find(|video| {
+                    video.available
+                        && (video_id == Some(video.id.as_str())
+                            || (season == Some(u64::from(video.season))
+                                && episode == Some(u64::from(video.episode))))
+                }) {
+                    let series_key = key(Key::Content {
+                        content_type: "series".into(),
+                        id: id.to_owned(),
+                    });
+                    return Ok(vec![self.map_video(&series_key, &meta, video)]);
+                }
+            }
+        }
         let mut seen = HashSet::new();
         let continuing: HashSet<String> = if series.is_none() {
-            self.progress_rows()
+            progress
                 .iter()
                 .filter(|row| row.get("content_type").and_then(Value::as_str) == Some("series"))
                 .filter_map(|row| {
@@ -1186,11 +1258,93 @@ impl Catalog for NuvioSource {
     }
 }
 
+fn group_search_results(items: Vec<CatalogItem>) -> Vec<(&'static str, Vec<CatalogItem>)> {
+    let mut movies = Vec::new();
+    let mut series = Vec::new();
+    let mut collections = Vec::new();
+    let mut videos = Vec::new();
+    for item in items {
+        match item.kind {
+            CatalogKind::Movie => movies.push(item),
+            CatalogKind::Series | CatalogKind::Season | CatalogKind::Episode => series.push(item),
+            CatalogKind::BoxSet | CatalogKind::Folder | CatalogKind::Library => {
+                collections.push(item);
+            }
+            _ => videos.push(item),
+        }
+    }
+    [
+        ("Movies", movies),
+        ("Series", series),
+        ("Collections", collections),
+        ("Videos", videos),
+    ]
+    .into_iter()
+    .filter(|(_, items)| !items.is_empty())
+    .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_server::{TestServer, resp};
     use std::sync::Arc;
+
+    #[test]
+    fn catalog_worker_pool_is_bounded_and_keeps_result_order() {
+        let active = AtomicUsize::new(0);
+        let peak = AtomicUsize::new(0);
+        let jobs = (0..32).collect::<Vec<_>>();
+        let results = parallel_map(&jobs, |job| {
+            let now = active.fetch_add(1, Ordering::Relaxed) + 1;
+            peak.fetch_max(now, Ordering::Relaxed);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            active.fetch_sub(1, Ordering::Relaxed);
+            job * 2
+        });
+        assert!(peak.load(Ordering::Relaxed) <= MAX_PARALLEL_CATALOGS);
+        assert_eq!(results, (0..32).map(|job| job * 2).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn global_search_keeps_content_types_in_stable_rows() {
+        let results = group_search_results(vec![
+            CatalogItem {
+                id: "show-1".into(),
+                kind: CatalogKind::Series,
+                ..Default::default()
+            },
+            CatalogItem {
+                id: "movie-1".into(),
+                kind: CatalogKind::Movie,
+                ..Default::default()
+            },
+            CatalogItem {
+                id: "collection-1".into(),
+                kind: CatalogKind::BoxSet,
+                ..Default::default()
+            },
+            CatalogItem {
+                id: "movie-2".into(),
+                kind: CatalogKind::Movie,
+                ..Default::default()
+            },
+        ]);
+        assert_eq!(
+            results.iter().map(|(title, _)| *title).collect::<Vec<_>>(),
+            ["Movies", "Series", "Collections"]
+        );
+        assert_eq!(
+            results[0]
+                .1
+                .iter()
+                .map(|item| item.id.as_str())
+                .collect::<Vec<_>>(),
+            ["movie-1", "movie-2"]
+        );
+        assert_eq!(results[1].1[0].id, "show-1");
+        assert_eq!(results[2].1[0].id, "collection-1");
+    }
 
     #[test]
     fn searches_all_pages_and_filters_within_a_category() {
@@ -1274,6 +1428,57 @@ mod tests {
                 .requests()
                 .iter()
                 .any(|r| r.path().contains("genre=Drama&skip=2"))
+        );
+    }
+
+    #[test]
+    fn superseded_search_stops_before_requesting_another_page() {
+        let generation = Arc::new(AtomicU64::new(7));
+        let server_generation = generation.clone();
+        let server = TestServer::start(move |req| {
+            if req.path() == "/manifest.json" {
+                return resp(
+                    200,
+                    serde_json::json!({
+                        "id":"test","name":"Test","version":"1",
+                        "types":["movie"],"resources":["catalog"],
+                        "catalogs":[{"type":"movie","id":"search","name":"Search",
+                            "extra":[{"name":"search"},{"name":"skip"}]}]
+                    })
+                    .to_string(),
+                    &[],
+                );
+            }
+            server_generation.store(8, Ordering::Relaxed);
+            resp(
+                200,
+                serde_json::json!({
+                    "metas": (0..30).map(|i| serde_json::json!({
+                        "id": format!("m{i}"), "type":"movie", "name":format!("Movie {i}")
+                    })).collect::<Vec<_>>()
+                })
+                .to_string(),
+                &[],
+            )
+        });
+        let addon = Addon::load(server.url("/manifest.json")).unwrap();
+        let config = crate::NuvioConfig {
+            id: "test".into(),
+            name: "Test".into(),
+            email: String::new(),
+            access_token: String::new(),
+            refresh_token: String::new(),
+            profile_index: 0,
+            profile_name: "Main".into(),
+            skip_source_selection: false,
+        };
+        let source = NuvioSource::new(&config);
+        let results =
+            source.search_catalog(&addon, &addon.catalogs()[0], "movie", 200, &generation, 7);
+        assert_eq!(results.len(), 30);
+        assert_eq!(
+            server.count(|request| request.path().starts_with("/catalog/")),
+            1
         );
     }
 }

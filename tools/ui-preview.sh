@@ -5,6 +5,7 @@
 # Usage: tools/ui-preview.sh OUT_DIR
 # UI_LANGUAGE=de (or pseudo, a made-up longer language) renders them in
 # another language.
+# UI_PREVIEW_SIZE=760 captures the compact responsive layout.
 # Runs against a throwaway home with a small library made from the test
 # clips, so it never touches your own settings or library.
 set -euo pipefail
@@ -482,6 +483,17 @@ panel main history
 screen home
 frames 15
 panel main home-watched
+# The primary Nuvio landing page and the independently gated Sports hub.
+screen nuvio
+frames 6
+panel main nuvio-connect
+# Deterministic native stream picker fixture; no Nuvio account or network.
+screen nuvio-picker
+frames 6
+panel main nuvio-picker
+screen sports
+frames 6
+panel main sports-setup
 # Subtitles in Settings › Sound and subtitles, with the languages listed.
 screen settings sound
 languages
@@ -630,7 +642,7 @@ fi
 cargo build -p frameplayerx
 HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/.local/share" \
   XDG_CACHE_HOME="$home/.cache" \
-  "${CARGO_TARGET_DIR:-target}/debug/frameplayerx" --preview "$out" --script "$script" --size 1400
+  "${CARGO_TARGET_DIR:-target}/debug/frameplayerx" --preview "$out" --script "$script" --size "${UI_PREVIEW_SIZE:-1400}"
 if [ "${UI_PREVIEW_FEATURES_ONLY:-0}" = 1 ]; then
   # Publish only captures for fork-specific Nuvio and cinema features.
   for shot in "$out"/*.png; do

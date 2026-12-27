@@ -602,6 +602,20 @@ mod tests {
         assert_eq!(identity.content_id, "show");
         assert_eq!(identity.video_id, "show:1:2");
         assert_eq!((identity.season, identity.episode), (Some(1), Some(2)));
+        source.set_progress(
+            "series",
+            "show",
+            Some(1),
+            Some(1),
+            "show:1:1",
+            20_000,
+            100_000,
+        );
+        let in_progress = source.next_up(Some(&series), 1).unwrap();
+        assert_eq!(in_progress.len(), 1);
+        assert_eq!(in_progress[0].name, "First");
+        assert_eq!(in_progress[0].position, 20.0);
+        source.set_progress("series", "show", Some(1), Some(1), "show:1:1", 0, 100_000);
         source.set_watched("series", "show", Some(1), Some(1), true);
         let next = source.next_up(Some(&series), 1).unwrap();
         assert_eq!(next.len(), 1);

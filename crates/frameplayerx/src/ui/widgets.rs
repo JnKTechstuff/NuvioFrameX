@@ -325,7 +325,7 @@ pub fn button_sized(
         let t = anim(ui, resp.id, resp.hovered());
         let down = resp.is_pointer_button_down_on();
         let (bg, fg) = match kind {
-            Kind::Primary => (mix(theme::ACCENT, theme::ACCENT_HOVER, t), Color32::WHITE),
+            Kind::Primary => (mix(theme::ACCENT, theme::ACCENT_HOVER, t), theme::BG),
             Kind::Secondary => (mix(theme::SURFACE_2, theme::SURFACE_3, t), theme::TEXT),
             Kind::Ghost => (
                 Color32::from_white_alpha((t * 16.0) as u8),
@@ -436,22 +436,14 @@ pub fn key_face_kind(
         let dy = if down { 0.5 } else { -1.5 * t };
         let rect = resp.rect.shrink(3.0).translate(Vec2::new(0.0, dy));
         let look = super::depth::Raised {
-            top: mix(
-                Color32::from_rgb(92, 190, 255),
-                Color32::from_rgb(128, 208, 255),
-                t,
-            ),
-            bottom: mix(
-                Color32::from_rgb(16, 112, 196),
-                Color32::from_rgb(24, 132, 224),
-                t,
-            ),
+            top: mix(theme::ACCENT, theme::ACCENT_HOVER, t),
+            bottom: mix(theme::ACCENT_PRESSED, theme::ACCENT, t),
             light: Color32::from_white_alpha(130),
             lift: if down { 0.2 } else { 0.7 + 0.5 * t },
             glow: Some(theme::ACCENT.gamma_multiply(0.3 + 0.2 * t)),
         };
         super::depth::raised(ui.painter(), rect, radius.min(rect.height() / 2.0), look);
-        return (rect, Color32::WHITE);
+        return (rect, theme::BG);
     }
     let t = anim(ui, resp.id, resp.hovered());
     let s = anim(ui, resp.id.with("sel"), selected);
