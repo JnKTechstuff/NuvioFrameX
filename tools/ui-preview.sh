@@ -668,7 +668,7 @@ if [ "${UI_PREVIEW_FEATURES_ONLY:-0}" = 1 ]; then
   # Publish only captures for fork-specific Nuvio and cinema features.
   for shot in "$out"/*.png; do
     case "$(basename "$shot")" in
-      details.png|sources.png|cinema-playing.png|cinema-paused.png|cinema-curved.png|cinema-aisle.png|cinema-rear.png|cinema-classic.png) ;;
+      details.png|sources.png|nuvio-connect.png|nuvio-login.png|nuvio-offline.png|nuvio-home.png|nuvio-discover.png|nuvio-series.png|nuvio-picker.png|sports-setup.png|sports-live-preview.png|cinema-playing.png|cinema-paused.png|cinema-curved.png|cinema-aisle.png|cinema-rear.png|cinema-classic.png) ;;
       *) rm -f "$shot" ;;
     esac
   done
