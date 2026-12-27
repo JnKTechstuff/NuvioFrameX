@@ -1700,6 +1700,7 @@ keyboard-failed = That keyboard couldn't start, so it is in English
 ## Plex source setup
 
 source-kind-plex-desc = Plex Media Server
+source-kind-nuvio-desc = Nuvio account and profile
 # Short: selects account linking with a code entered on a phone or computer.
 plex-sign-in = Link with code
 plex-link-desc = Get a code, then enter it at plex.tv/link on your phone or computer.
@@ -1967,6 +1968,10 @@ sports-show-desc = Hide the Sports destination when you do not use it.
 home-featured = Featured
 nuvio-home-title = Use Nuvio as the home screen
 nuvio-home-desc = Turn off to open the local library instead.
+nuvio-offline-title = You’re offline
+nuvio-offline-desc = Nuvio could not be reached. Your local library is still available.
+nuvio-offline-library = Open Library
+nuvio-offline-browse = Browse local files
 nuvio-content-type = Content type
 nuvio-catalog = Catalog
 nuvio-genre = Genre
@@ -2022,3 +2027,14 @@ nuvio-search-movies = Movies
 nuvio-search-series = Series
 nuvio-search-collections = Collections
 nuvio-search-videos = Videos
+nuvio-account-title = Your Nuvio account
+nuvio-sign-in = Sign in to Nuvio
+nuvio-profile-refresh = Refresh profiles
+nuvio-profile-loading = Signing in and loading profiles…
+nuvio-profile-choose = Choose a profile
+nuvio-profile-empty = This account has no profiles yet.
+nuvio-profile-pin = { $name } (PIN protected)
+nuvio-profile-pin-unsupported = PIN-protected profiles are not supported yet
+nuvio-skip-source-selection = Skip source selection and play automatically
+nuvio-email = Email
+nuvio-login-desc = Connect your Nuvio account to browse your content.

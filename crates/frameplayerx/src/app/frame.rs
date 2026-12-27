@@ -2170,6 +2170,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_offline_nuvio_start_opens_the_local_library() {
+        let settings = Settings {
+            check_updates: false,
+            ..Default::default()
+        };
+        let mut app = App::new(settings, Library::open_in_memory().expect("library"));
+        app.nuvio_connectivity_result(false);
+        assert_eq!(app.ui.screen, Screen::Home);
+        assert!(app.ui.nuvio_offline);
+        assert!(app.ui.source.is_none());
+        assert!(app.ui.source_form.is_none());
+    }
+
+    #[test]
+    fn an_online_first_start_opens_the_nuvio_login_form() {
+        let settings = Settings {
+            check_updates: false,
+            ..Default::default()
+        };
+        let mut app = App::new(settings, Library::open_in_memory().expect("library"));
+        app.nuvio_connectivity_result(true);
+        assert_eq!(app.ui.screen, Screen::Sources);
+        assert!(!app.ui.nuvio_offline);
+        assert_eq!(
+            app.ui.source_form.as_ref().map(|form| form.kind),
+            Some(fp_sources::SourceKind::Nuvio)
+        );
+    }
+
+    #[test]
     fn layers_go_furthest_first() {
         assert_eq!(back_to_front(&[], vec![(0, 1.0), (9, 1.5)]), [9, 0]);
     }

@@ -14,23 +14,37 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
         playlist(ui, v, id);
         return;
     }
+    let lists = playlists(v);
     ui.add_space(12.0);
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 12.0;
         ui.label(
             RichText::new(tr!("nav-playlists"))
                 .font(theme::font(Weight::Bold, 30.0))
                 .color(theme::TEXT),
         );
+        if !lists.is_empty() {
+            ui.label(
+                RichText::new(icons::PLAYLIST)
+                    .font(theme::icon(15.0))
+                    .color(theme::TEXT_3),
+            );
+            ui.label(
+                RichText::new(lists.len().to_string())
+                    .font(theme::font(Weight::Medium, 15.0))
+                    .color(theme::TEXT_3),
+            );
+        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            // Clear of a scroll bar along the edge.
+            // Clear of a scroll bar along the edge; the wrapped row keeps
+            // this control reachable on a narrow viewport.
             ui.add_space(10.0);
             page::view_toggle(ui, &mut v.settings.list_view);
         });
     });
-    ui.add_space(10.0);
+    ui.add_space(8.0);
     new_playlist(ui, v, &[]);
     ui.add_space(14.0);
-    let lists = playlists(v);
     if lists.is_empty() {
         page::empty_state(
             ui,
@@ -88,13 +102,15 @@ fn cards(ui: &mut egui::Ui, v: &mut View, place: &str, lists: &[Playlist]) -> Op
 
 /// A name field and the button making a playlist of `reqs` (none: empty).
 fn new_playlist(ui: &mut egui::Ui, v: &mut View, reqs: &[crate::playback::OpenRequest]) {
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let field_width = (ui.available_width() - 150.0).clamp(120.0, 420.0);
         ui.add(
             egui::TextEdit::singleline(&mut v.state.playlist_name)
                 .margin(egui::Margin::symmetric(12, 9))
                 .hint_text(tr!("playlists-new"))
                 .font(theme::font(Weight::Regular, 17.0))
-                .desired_width(360.0),
+                .desired_width(field_width),
         );
         let name = v.state.playlist_name.trim().to_string();
         let label = if reqs.is_empty() {
@@ -149,47 +165,50 @@ fn playlist(ui: &mut egui::Ui, v: &mut View, id: PlaylistId) {
         .is_some_and(|t| t.elapsed().as_secs_f32() < 4.0);
     let facts = tr!("count-videos", count = entries.len());
     let back = page::header(ui, &p.name, Some(&facts), |ui| {
-        let (label, kind) = if armed {
-            (tr!("playlists-delete-confirm"), Kind::Danger)
-        } else {
-            (tr!("playlists-delete"), Kind::Secondary)
-        };
-        if widgets::button_sized(ui, Some(icons::TRASH), label, kind, 44.0).clicked() {
-            if armed {
-                v.actions.push(Action::DeletePlaylist(id));
-                v.state.delete_armed = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let (label, kind) = if armed {
+                (tr!("playlists-delete-confirm"), Kind::Danger)
             } else {
-                v.state.delete_armed = Some(std::time::Instant::now());
+                (tr!("playlists-delete"), Kind::Secondary)
+            };
+            if widgets::button_sized(ui, Some(icons::TRASH), label, kind, 44.0).clicked() {
+                if armed {
+                    v.actions.push(Action::DeletePlaylist(id));
+                    v.state.delete_armed = None;
+                } else {
+                    v.state.delete_armed = Some(std::time::Instant::now());
+                }
             }
-        }
-        if armed {
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(500));
-        }
-        if widgets::button_sized(
-            ui,
-            Some(icons::PENCIL_SIMPLE),
-            tr!("playlists-rename"),
-            Kind::Secondary,
-            44.0,
-        )
-        .clicked()
-        {
-            v.state.renaming = true;
-            v.state.playlist_name = p.name.clone();
-        }
-        if !reqs.is_empty()
-            && widgets::button_sized(
+            if armed {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(500));
+            }
+            if widgets::button_sized(
                 ui,
-                Some(icons::PLAY),
-                tr!("common-play-all"),
-                Kind::Primary,
+                Some(icons::PENCIL_SIMPLE),
+                tr!("playlists-rename"),
+                Kind::Secondary,
                 44.0,
             )
             .clicked()
-        {
-            v.actions.push(Action::PlayAll(reqs.clone(), 0));
-        }
+            {
+                v.state.renaming = true;
+                v.state.playlist_name = p.name.clone();
+            }
+            if !reqs.is_empty()
+                && widgets::button_sized(
+                    ui,
+                    Some(icons::PLAY),
+                    tr!("common-play-all"),
+                    Kind::Primary,
+                    44.0,
+                )
+                .clicked()
+            {
+                v.actions.push(Action::PlayAll(reqs.clone(), 0));
+            }
+        });
     });
     if back {
         v.state.playlist = None;
@@ -197,12 +216,13 @@ fn playlist(ui: &mut egui::Ui, v: &mut View, id: PlaylistId) {
         return;
     }
     if v.state.renaming {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
+            let field_width = (ui.available_width() - 160.0).clamp(100.0, 360.0);
             ui.add(
                 egui::TextEdit::singleline(&mut v.state.playlist_name)
                     .margin(egui::Margin::symmetric(12, 9))
                     .font(theme::font(Weight::Regular, 17.0))
-                    .desired_width(360.0),
+                    .desired_width(field_width),
             );
             let name = v.state.playlist_name.trim().to_string();
             if ui

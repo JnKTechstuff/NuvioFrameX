@@ -487,6 +487,24 @@ panel main home-watched
 screen nuvio
 frames 6
 panel main nuvio-connect
+# First-run sign-in and offline fallback, both without network calls.
+screen nuvio-login
+frames 6
+panel main nuvio-login
+screen nuvio-offline
+frames 6
+panel main nuvio-offline
+# Deterministic native catalog states: profile Home, Discover filters/grid,
+# and series details with a long episode title. No Nuvio account is used.
+screen nuvio-home
+frames 6
+panel main nuvio-home
+screen nuvio-discover
+frames 6
+panel main nuvio-discover
+screen nuvio-series
+frames 6
+panel main nuvio-series
 # Deterministic native stream picker fixture; no Nuvio account or network.
 screen nuvio-picker
 frames 6
@@ -494,6 +512,9 @@ panel main nuvio-picker
 screen sports
 frames 6
 panel main sports-setup
+screen sports-live
+frames 6
+panel main sports-live-preview
 # Subtitles in Settings › Sound and subtitles, with the languages listed.
 screen settings sound
 languages
@@ -647,7 +668,7 @@ if [ "${UI_PREVIEW_FEATURES_ONLY:-0}" = 1 ]; then
   # Publish only captures for fork-specific Nuvio and cinema features.
   for shot in "$out"/*.png; do
     case "$(basename "$shot")" in
-      details.png|sources.png|cinema-playing.png|cinema-paused.png|cinema-curved.png|cinema-aisle.png|cinema-rear.png|cinema-classic.png) ;;
+      details.png|sources.png|nuvio-connect.png|nuvio-login.png|nuvio-offline.png|nuvio-home.png|nuvio-discover.png|nuvio-series.png|nuvio-picker.png|sports-setup.png|sports-live-preview.png|cinema-playing.png|cinema-paused.png|cinema-curved.png|cinema-aisle.png|cinema-rear.png|cinema-classic.png) ;;
       *) rm -f "$shot" ;;
     esac
   done

@@ -261,7 +261,7 @@ fn nav(ui: &mut egui::Ui, v: &mut View) {
             let selected = v.state.screen == s && v.state.picking.is_none();
             if widgets::nav_tab(ui, icon, label, selected, labelled).clicked() {
                 v.state.press_tab(s);
-                if s == Screen::Nuvio {
+                if s == Screen::Nuvio && !v.state.nuvio_offline {
                     let current = v
                         .state
                         .source
@@ -583,7 +583,47 @@ fn home(ui: &mut egui::Ui, v: &mut View) {
         return;
     };
     page::scroll(ui, "home", |ui| {
-        ui.add_space(14.0);
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(tr!("nav-library"))
+                    .font(theme::font(Weight::Bold, 32.0))
+                    .color(theme::TEXT),
+            );
+        });
+        ui.add_space(8.0);
+        if v.state.nuvio_offline {
+            widgets::card(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 12.0;
+                    ui.label(
+                        RichText::new(icons::WARNING_CIRCLE)
+                            .font(theme::icon(22.0))
+                            .color(theme::WARN),
+                    );
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new(tr!("nuvio-offline-title"))
+                                .font(theme::font(Weight::SemiBold, 17.0))
+                                .color(theme::WARN),
+                        );
+                        ui.label(RichText::new(tr!("nuvio-offline-desc")).color(theme::TEXT_2));
+                    });
+                    if widgets::button(
+                        ui,
+                        Some(icons::BOOKS),
+                        tr!("nuvio-offline-browse"),
+                        Kind::Primary,
+                    )
+                    .clicked()
+                    {
+                        v.actions
+                            .push(Action::OpenSource(crate::services::LOCAL_HUB.into()));
+                    }
+                });
+            });
+            ui.add_space(14.0);
+        }
         let nothing = rows.continue_watching.is_empty()
             && rows.last_watched.is_none()
             && rows.favorites.is_empty();
@@ -615,8 +655,12 @@ fn filters(ui: &mut egui::Ui, g: &mut LibraryGrid) -> bool {
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
-        changed |= page::search_field(ui, &mut g.search, tr!("library-search"), 260.0);
-        ui.add_space(10.0);
+        let search_width = (ui.available_width() - 58.0).clamp(80.0, 440.0);
+        changed |= page::search_field(ui, &mut g.search, tr!("library-search"), search_width);
+    });
+    ui.add_space(8.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
         for (f, label) in [
             (FormatFilter::All, tr!("filter-all")),
             (FormatFilter::Flat, tr!("filter-flat")),
@@ -663,7 +707,8 @@ pub fn grid_page(
     ui.add_space(4.0);
     let mut changed = filters(ui, g);
     ui.add_space(6.0);
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
         let picked = page::sort_bar(ui, sorts, &mut g.sort);
         let again = g.sort == Sort::Random && page::shuffle_again(ui);
         if picked || again {
@@ -673,11 +718,15 @@ pub fn grid_page(
             }
             changed = true;
         }
-        page::count_and_view(
-            ui,
-            &tr!("count-videos", count = g.total),
-            &mut v.settings.list_view,
-        );
+    });
+    ui.horizontal(|ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            page::count_and_view(
+                ui,
+                &tr!("count-videos", count = g.total),
+                &mut v.settings.list_view,
+            );
+        });
     });
     ui.add_space(12.0);
     if changed {

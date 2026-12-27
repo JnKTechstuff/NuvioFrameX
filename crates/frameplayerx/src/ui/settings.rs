@@ -74,6 +74,38 @@ pub fn settings(ui: &mut egui::Ui, v: &mut View) {
         v.state.settings_tab = SettingsTab::General;
     }
     ui.add_space(12.0);
+    // The headset canvas can become narrow at higher interface scales. Keep
+    // every category one tap away instead of squeezing the page beside a
+    // permanently wide sidebar.
+    let compact = ui.available_width() < 900.0;
+    if compact {
+        let selected = v.state.settings_tab;
+        let selected_label = tabs()
+            .iter()
+            .find(|tab| tab.0 == selected)
+            .map(|tab| tab.2)
+            .unwrap_or("");
+        egui::ComboBox::from_id_salt("settings-category")
+            .selected_text(selected_label)
+            .width(ui.available_width().min(480.0))
+            .show_ui(ui, |ui| {
+                for (tab, _, label) in tabs() {
+                    if tab == SettingsTab::Haptics && !haptics_on {
+                        continue;
+                    }
+                    if ui
+                        .selectable_value(&mut v.state.settings_tab, tab, label)
+                        .changed()
+                    {
+                        v.state.remap_open = None;
+                        v.state.km_listening = None;
+                    }
+                }
+            });
+        ui.add_space(10.0);
+        settings_page(ui, v);
+        return;
+    }
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 28.0;
         ui.vertical(|ui| {
@@ -96,40 +128,44 @@ pub fn settings(ui: &mut egui::Ui, v: &mut View) {
                 });
         });
         ui.vertical(|ui| {
-            let tab = v.state.settings_tab;
-            egui::ScrollArea::vertical()
-                .id_salt(("settings", tab))
-                .show_list(ui, |ui| {
-                    ui.set_width(ui.available_width() - 8.0);
-                    ui.spacing_mut().item_spacing.y = 10.0;
-                    let title = tabs()
-                        .iter()
-                        .find(|t| t.0 == v.state.settings_tab)
-                        .map(|t| t.2)
-                        .unwrap_or("");
-                    ui.label(
-                        RichText::new(title)
-                            .font(theme::font(Weight::Bold, 30.0))
-                            .color(theme::TEXT),
-                    );
-                    match v.state.settings_tab {
-                        SettingsTab::General => general(ui, v),
-                        SettingsTab::Playback => playback(ui, v),
-                        SettingsTab::VideoPosition => video_position(ui, v),
-                        SettingsTab::Picture => picture(ui, v),
-                        SettingsTab::Sound => sound(ui, v),
-                        SettingsTab::Passthrough => passthrough(ui, v),
-                        SettingsTab::Controller => controller(ui, v),
-                        SettingsTab::BluetoothUsb => super::km_settings::keyboard_mouse(ui, v),
-                        SettingsTab::Haptics => haptics(ui, v),
-                        SettingsTab::Remote => remote(ui, v),
-                        SettingsTab::Updates => updates(ui, v),
-                        SettingsTab::About => about(ui, v),
-                    }
-                    ui.add_space(24.0);
-                });
+            settings_page(ui, v);
         });
     });
+}
+
+fn settings_page(ui: &mut egui::Ui, v: &mut View) {
+    let tab = v.state.settings_tab;
+    egui::ScrollArea::vertical()
+        .id_salt(("settings", tab))
+        .show_list(ui, |ui| {
+            ui.set_width(ui.available_width() - 8.0);
+            ui.spacing_mut().item_spacing.y = 10.0;
+            let title = tabs()
+                .iter()
+                .find(|t| t.0 == tab)
+                .map(|t| t.2)
+                .unwrap_or("");
+            ui.label(
+                RichText::new(title)
+                    .font(theme::font(Weight::Bold, 30.0))
+                    .color(theme::TEXT),
+            );
+            match tab {
+                SettingsTab::General => general(ui, v),
+                SettingsTab::Playback => playback(ui, v),
+                SettingsTab::VideoPosition => video_position(ui, v),
+                SettingsTab::Picture => picture(ui, v),
+                SettingsTab::Sound => sound(ui, v),
+                SettingsTab::Passthrough => passthrough(ui, v),
+                SettingsTab::Controller => controller(ui, v),
+                SettingsTab::BluetoothUsb => super::km_settings::keyboard_mouse(ui, v),
+                SettingsTab::Haptics => haptics(ui, v),
+                SettingsTab::Remote => remote(ui, v),
+                SettingsTab::Updates => updates(ui, v),
+                SettingsTab::About => about(ui, v),
+            }
+            ui.add_space(24.0);
+        });
 }
 
 /// A category in the sidebar: icon and label, filled when selected.
@@ -413,6 +449,43 @@ fn general(ui: &mut egui::Ui, v: &mut View) {
         } else {
             v.state.press_tab(Screen::Home);
         }
+    }
+    ui.add_space(6.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
+        if widgets::button(
+            ui,
+            Some(icons::ARROW_RIGHT),
+            tr!("nuvio-connect"),
+            Kind::Secondary,
+        )
+        .clicked()
+        {
+            if let Some(source) = v
+                .services
+                .source_configs
+                .iter()
+                .find(|config| config.kind() == fp_sources::SourceKind::Nuvio)
+            {
+                v.actions.push(Action::OpenSource(source.id().to_owned()));
+            } else {
+                v.state.press_tab(Screen::Nuvio);
+            }
+        }
+        if s.sports_visible
+            && widgets::button(
+                ui,
+                Some(icons::BROADCAST),
+                tr!("nav-sports"),
+                Kind::Secondary,
+            )
+            .clicked()
+        {
+            v.state.press_tab(Screen::Sports);
+        }
+    });
+    if s.sports_visible {
+        note(ui, tr!("sports-setup-desc"));
     }
     watch_history(ui, s, v.state, &v.services.library, v.actions);
     display(ui, &mut s.display);

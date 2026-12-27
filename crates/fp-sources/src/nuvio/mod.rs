@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use fp_core::source::{ByteSource, Entry};
 use serde::{Deserialize, Serialize};
@@ -24,6 +25,32 @@ const BASE: &str = "https://api.nuvio.tv";
 // Public client key published at https://nuvio.tv/docs/server-api.
 const API_KEY: &str = "sb_publishable_1Clq8rlTVACkdcZuqr6_AD__xUUC_EN";
 const MAX_RESPONSE: u64 = 1024 * 1024;
+
+/// Checks whether the Nuvio API can answer without account credentials.
+/// The short timeout keeps offline-first startup responsive.
+pub fn check_connectivity() -> Result<()> {
+    check_connectivity_at(BASE)
+}
+
+fn check_connectivity_at(base: &str) -> Result<()> {
+    let opts = HttpOptions {
+        connect_timeout: Duration::from_secs(3),
+        read_timeout: Duration::from_secs(3),
+        max_retries: 0,
+        ..Default::default()
+    };
+    let client = HttpClient::new(opts, None);
+    let url = format!("{base}/functions/v1/health-check");
+    let reply = client.request("GET", &url, &[], None, 64 * 1024)?;
+    if (200..500).contains(&reply.status) {
+        Ok(())
+    } else {
+        Err(Error::HttpStatus {
+            status: reply.status,
+            url,
+        })
+    }
+}
 
 #[derive(Clone)]
 pub struct Secret(pub String);
@@ -431,6 +458,23 @@ impl Source for NuvioSource {
 mod tests {
     use super::*;
     use crate::test_server::{TestServer, resp};
+
+    #[test]
+    fn connectivity_check_uses_no_account_credentials() {
+        let server = TestServer::start(|request| {
+            assert_eq!(request.path(), "/functions/v1/health-check");
+            assert_eq!(request.header("apikey"), None);
+            assert_eq!(request.header("Authorization"), None);
+            resp(200, "ok", &[])
+        });
+        check_connectivity_at(&server.base).unwrap();
+    }
+
+    #[test]
+    fn connectivity_check_treats_a_server_failure_as_offline() {
+        let server = TestServer::start(|_| resp(503, "", &[]));
+        assert!(check_connectivity_at(&server.base).is_err());
+    }
 
     #[test]
     fn signs_in_lists_profiles_and_rotates_an_expired_session() {

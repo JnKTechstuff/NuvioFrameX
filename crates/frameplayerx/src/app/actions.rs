@@ -311,6 +311,7 @@ impl App {
                 secret,
                 insecure_tls,
             } => self.quick_connect_poll(address, secret, insecure_tls),
+            Action::CheckNuvioConnectivity => self.begin_nuvio_startup_check(),
             Action::NuvioSignIn {
                 email,
                 password,
