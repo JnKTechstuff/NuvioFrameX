@@ -108,6 +108,7 @@ pub(super) enum Job {
     QuickConnectInitiated(u64, Result<fp_sources::QuickConnectState, String>),
     /// The answer to a poll with secret `.0`.
     QuickConnectPolled(String, Result<Option<(String, String)>, String>),
+    NuvioConnectivity(bool),
     NuvioProfiles(
         u64,
         Result<(fp_sources::nuvio::Session, Vec<fp_sources::nuvio::Profile>), String>,
@@ -631,6 +632,7 @@ impl App {
             }
             Job::QuickConnectInitiated(seq, r) => self.quick_connect_code(seq, r),
             Job::QuickConnectPolled(secret, r) => self.quick_connect_answer(&secret, r),
+            Job::NuvioConnectivity(online) => self.nuvio_connectivity_result(online),
             Job::NuvioProfiles(seq, result) => {
                 if let Some(form) = self.ui.source_form.as_mut()
                     && form.kind == fp_sources::SourceKind::Nuvio

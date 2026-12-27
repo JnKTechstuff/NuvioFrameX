@@ -487,6 +487,24 @@ panel main home-watched
 screen nuvio
 frames 6
 panel main nuvio-connect
+# First-run sign-in and offline fallback, both without network calls.
+screen nuvio-login
+frames 6
+panel main nuvio-login
+screen nuvio-offline
+frames 6
+panel main nuvio-offline
+# Deterministic native catalog states: profile Home, Discover filters/grid,
+# and series details with a long episode title. No Nuvio account is used.
+screen nuvio-home
+frames 6
+panel main nuvio-home
+screen nuvio-discover
+frames 6
+panel main nuvio-discover
+screen nuvio-series
+frames 6
+panel main nuvio-series
 # Deterministic native stream picker fixture; no Nuvio account or network.
 screen nuvio-picker
 frames 6

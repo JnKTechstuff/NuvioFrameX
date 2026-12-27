@@ -261,7 +261,7 @@ fn nav(ui: &mut egui::Ui, v: &mut View) {
             let selected = v.state.screen == s && v.state.picking.is_none();
             if widgets::nav_tab(ui, icon, label, selected, labelled).clicked() {
                 v.state.press_tab(s);
-                if s == Screen::Nuvio {
+                if s == Screen::Nuvio && !v.state.nuvio_offline {
                     let current = v
                         .state
                         .source
@@ -584,6 +584,24 @@ fn home(ui: &mut egui::Ui, v: &mut View) {
     };
     page::scroll(ui, "home", |ui| {
         ui.add_space(14.0);
+        if v.state.nuvio_offline {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(tr!("nuvio-offline-title")).color(theme::WARN));
+                ui.label(RichText::new(tr!("nuvio-offline-desc")).color(theme::TEXT_2));
+                if widgets::button(
+                    ui,
+                    Some(icons::BOOKS),
+                    tr!("nuvio-offline-library"),
+                    Kind::Primary,
+                )
+                .clicked()
+                {
+                    v.actions
+                        .push(Action::OpenSource(crate::services::LOCAL_HUB.into()));
+                }
+            });
+            ui.add_space(10.0);
+        }
         let nothing = rows.continue_watching.is_empty()
             && rows.last_watched.is_none()
             && rows.favorites.is_empty();

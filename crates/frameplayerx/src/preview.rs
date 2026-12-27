@@ -43,7 +43,7 @@
 //! | `shuffle` | shuffle Up next, keeping the current video first |
 //! | `shot NAME` | save the left eye as OUT_DIR/NAME.png |
 //! | `sbs NAME` | save both eyes side by side |
-//! | `screen NAME [TAB]` | show a browser screen (`nuvio`, `nuvio-picker`, `sports`, `home`, `history`, `sources`, `settings` and its tab) |
+//! | `screen NAME [TAB]` | show a browser screen (`nuvio`, `nuvio-picker`, `nuvio-home`, `nuvio-discover`, `nuvio-series`, `sports`, `home`, `history`, `sources`, `settings` and its tab) |
 //! | `enter NAME` | open a folder of the listing on screen, as pressing it does |
 //! | `tab NAME` | press a tab in the top bar (`home`, `history`, `sources`, `settings`, `playlists`) |
 //! | `adjust [TAB]` | open the adjustments panel (at tab TAB) |
@@ -120,10 +120,11 @@ fn screen_named(name: &str) -> Result<crate::ui::Screen, Error> {
     use crate::ui::Screen;
     Ok(match name {
         "home" => Screen::Home,
-        "nuvio" | "nuvio-picker" => Screen::Nuvio,
+        "nuvio" | "nuvio-picker" | "nuvio-home" | "nuvio-discover" | "nuvio-series"
+        | "nuvio-offline" => Screen::Nuvio,
+        "nuvio-login" | "sources" => Screen::Sources,
         "sports" => Screen::Sports,
         "history" => Screen::History,
-        "sources" => Screen::Sources,
         "settings" => Screen::Settings,
         "playlists" => Screen::Playlists,
         "upnext" => Screen::UpNext,
@@ -218,6 +219,158 @@ fn install_nuvio_picker_preview(app: &mut App) {
         name: "Nuvio preview".into(),
         page: SourcePage::Catalog(catalog),
     });
+}
+
+/// Installs a catalog fixture directly into the native Nuvio browser. This
+/// keeps Home, Discover and series previews deterministic and offline.
+fn install_nuvio_catalog_preview(app: &mut App, view: &str) -> Result<(), Error> {
+    use crate::ui::catalog::{Body, CatalogView, Facets, Grid};
+    use crate::ui::{Screen, SourcePage, SourceView};
+    use fp_sources::{
+        CatalogHome, CatalogItem, CatalogKind, CatalogQuery, NuvioConfig, SourceConfig,
+    };
+
+    let source_id = "preview-nuvio-catalog";
+    let config = SourceConfig::Nuvio(NuvioConfig {
+        id: source_id.into(),
+        name: "Nuvio preview".into(),
+        email: "preview@example.invalid".into(),
+        access_token: "preview-only".into(),
+        refresh_token: "preview-only".into(),
+        profile_index: 0,
+        profile_name: "Preview".into(),
+        skip_source_selection: false,
+    });
+    {
+        let services = app.services_mut();
+        let mut configs = services.source_configs.clone();
+        configs.retain(|existing| existing.id() != source_id);
+        configs.push(config);
+        services.opener.set_sources(&configs);
+        services.source_configs = configs;
+    }
+
+    let item = |id: &str, name: &str, kind: CatalogKind| CatalogItem {
+        id: id.into(),
+        name: name.into(),
+        kind,
+        year: Some(2026),
+        overview: Some(format!(
+            "A quiet mystery unfolds around {name}, as strangers discover the same signal beneath the ice."
+        )),
+        location: format!("nuvio-preview://{id}"),
+        ..Default::default()
+    };
+    let far_shore = item("far-shore", "Far Shore", CatalogKind::Movie);
+    let low_tide = CatalogItem {
+        position: 1_850.0,
+        runtime: Some(5_400.0),
+        ..item("low-tide", "Low Tide", CatalogKind::Movie)
+    };
+    let series = item("the-crossing", "The Crossing", CatalogKind::Series);
+    let episode_one = CatalogItem {
+        series_id: Some(series.id.clone()),
+        series_name: Some(series.name.clone()),
+        index: Some(1),
+        parent_index: Some(2),
+        runtime: Some(2_340.0),
+        ..item("crossing-s02e01", "The Signal", CatalogKind::Episode)
+    };
+    let episode_two = CatalogItem {
+        series_id: Some(series.id.clone()),
+        series_name: Some(series.name.clone()),
+        index: Some(2),
+        parent_index: Some(2),
+        runtime: Some(2_580.0),
+        ..item(
+            "crossing-s02e02",
+            "A Long Way Home Through the Snow",
+            CatalogKind::Episode,
+        )
+    };
+
+    let mut catalog = CatalogView::new(0);
+    let page = &mut catalog.pages[0];
+    page.loading = false;
+    page.body = match view {
+        "home" => Body::Home {
+            home: Some(CatalogHome {
+                resume: vec![low_tide.clone()],
+                next_up: vec![episode_two.clone()],
+                latest: vec![(
+                    item("trending", "Trending movies", CatalogKind::BoxSet),
+                    vec![
+                        far_shore.clone(),
+                        item("sundial", "Sundial", CatalogKind::Movie),
+                        item("relay", "Relay", CatalogKind::Movie),
+                        item("moss", "Moss", CatalogKind::Movie),
+                    ],
+                )],
+                ..Default::default()
+            }),
+            search: String::new(),
+            typed: None,
+        },
+        "discover" => {
+            let mut grid = Grid {
+                title: "Movies".into(),
+                query: CatalogQuery::default(),
+                items: vec![
+                    far_shore,
+                    item("sundial", "Sundial", CatalogKind::Movie),
+                    item("relay", "Relay", CatalogKind::Movie),
+                    item("moss", "Moss", CatalogKind::Movie),
+                    item("moon-pool", "Moon Pool", CatalogKind::Movie),
+                    item("archive", "The Archive", CatalogKind::Movie),
+                    item("starfall", "Starfall", CatalogKind::Movie),
+                    item("emberline", "Emberline", CatalogKind::Movie),
+                    item("drift-arc", "Drift Arc", CatalogKind::Movie),
+                    item("tidal-crown", "Tidal Crown", CatalogKind::Movie),
+                    item("vela-station", "Vela Station", CatalogKind::Movie),
+                    item("iron-orchid", "Iron Orchid", CatalogKind::Movie),
+                ],
+                total: 12,
+                next_start: None,
+                typed: None,
+                order: None,
+                facets: Facets::Unasked,
+                filters_open: false,
+                lists: Default::default(),
+                base_tags: Vec::new(),
+                to_top: false,
+            };
+            grid.query.search = "shore".into();
+            Body::Grid(Box::new(grid))
+        }
+        "series" => Body::Series {
+            series: Box::new(series),
+            seasons: vec![CatalogItem {
+                id: "crossing-season-2".into(),
+                name: "Season 2".into(),
+                kind: CatalogKind::Season,
+                index: Some(2),
+                child_count: Some(8),
+                location: "nuvio-preview://crossing-season-2".into(),
+                ..Default::default()
+            }],
+            season: Some("crossing-season-2".into()),
+            episodes: vec![episode_one, episode_two],
+            selected_episode: Some("crossing-s02e02".into()),
+            next_up: Some(Box::new(item(
+                "crossing-s02e02",
+                "A Long Way Home Through the Snow",
+                CatalogKind::Episode,
+            ))),
+        },
+        other => return Err(format!("no Nuvio catalog preview {other:?}").into()),
+    };
+    app.ui.screen = Screen::Nuvio;
+    app.ui.source = Some(SourceView {
+        source: source_id.into(),
+        name: "Nuvio preview".into(),
+        page: SourcePage::Catalog(catalog),
+    });
+    Ok(())
 }
 
 fn dir_quat(yaw: f32, pitch: f32) -> Quat {
@@ -525,6 +678,23 @@ impl Sim {
                 ui.source = None;
                 ui.source_form = None;
                 ui.pin_form = None;
+                ui.nuvio_offline = false;
+                ui.nuvio_connectivity_pending = false;
+                if parts.get(1) == Some(&"nuvio-login") {
+                    ui.source_form = Some(crate::ui::SourceForm {
+                        kind: fp_sources::SourceKind::Nuvio,
+                        name: "Nuvio".into(),
+                        ..Default::default()
+                    });
+                } else if parts.get(1) == Some(&"nuvio-offline") {
+                    ui.nuvio_offline = true;
+                    ui.screen = crate::ui::Screen::Sources;
+                    ui.source = Some(crate::ui::SourceView {
+                        source: crate::services::LOCAL_HUB.into(),
+                        name: tr!("sources-local").into(),
+                        page: crate::ui::SourcePage::Local(Default::default()),
+                    });
+                }
                 if let Some(tab) = parts.get(2) {
                     ui.settings_tab = match *tab {
                         "general" => SettingsTab::General,
@@ -571,8 +741,14 @@ impl Sim {
                         other => return Err(format!("no settings tab {other:?}").into()),
                     };
                 }
-                if parts.get(1) == Some(&"nuvio-picker") {
-                    install_nuvio_picker_preview(&mut self.app);
+                match parts.get(1).copied() {
+                    Some("nuvio-picker") => install_nuvio_picker_preview(&mut self.app),
+                    Some("nuvio-home") => install_nuvio_catalog_preview(&mut self.app, "home")?,
+                    Some("nuvio-discover") => {
+                        install_nuvio_catalog_preview(&mut self.app, "discover")?;
+                    }
+                    Some("nuvio-series") => install_nuvio_catalog_preview(&mut self.app, "series")?,
+                    _ => {}
                 }
                 self.app.repaint_all();
                 self.run_frames(3)?;

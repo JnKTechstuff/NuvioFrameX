@@ -197,6 +197,41 @@ fn rows(v: &mut View) -> Vec<Row> {
 }
 
 pub fn nuvio(ui: &mut egui::Ui, v: &mut View) {
+    if v.state.nuvio_offline {
+        page_header(ui, "Nuvio", Some(tr!("nuvio-offline-desc")), |_| {});
+        ui.add_space(12.0);
+        ui.label(RichText::new(tr!("nuvio-offline-title")).color(theme::WARN));
+        ui.horizontal(|ui| {
+            if widgets::button(
+                ui,
+                Some(icons::BOOKS),
+                tr!("nuvio-offline-library"),
+                Kind::Primary,
+            )
+            .clicked()
+            {
+                v.actions
+                    .push(Action::OpenSource(crate::services::LOCAL_HUB.into()));
+            }
+            let retry = widgets::button(
+                ui,
+                Some(icons::ARROWS_CLOCKWISE),
+                tr!("source-retry"),
+                Kind::Secondary,
+            );
+            if ui
+                .add_enabled_ui(!v.state.nuvio_connectivity_pending, |_| retry)
+                .inner
+                .clicked()
+            {
+                v.actions.push(Action::CheckNuvioConnectivity);
+            }
+            if v.state.nuvio_connectivity_pending {
+                ui.spinner();
+            }
+        });
+        return;
+    }
     let accounts: Vec<_> = v
         .services
         .source_configs
@@ -391,6 +426,29 @@ fn browse(ui: &mut egui::Ui, v: &mut View) {
     };
     if trail.is_empty() {
         trail.push("Nuvio".into());
+    }
+    if v.state.nuvio_offline && sv.source == crate::services::LOCAL_HUB {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(tr!("nuvio-offline-title")).color(theme::WARN));
+            ui.label(RichText::new(tr!("nuvio-offline-desc")).color(theme::TEXT_2));
+            let retry = widgets::button(
+                ui,
+                Some(icons::ARROWS_CLOCKWISE),
+                tr!("source-retry"),
+                Kind::Secondary,
+            );
+            if ui
+                .add_enabled_ui(!v.state.nuvio_connectivity_pending, |_| retry)
+                .inner
+                .clicked()
+            {
+                v.actions.push(Action::CheckNuvioConnectivity);
+            }
+            if v.state.nuvio_connectivity_pending {
+                ui.spinner();
+            }
+        });
+        ui.add_space(8.0);
     }
     let go = match &mut sv.page {
         SourcePage::Folders(b) => super::folders::page(ui, v, &trail, b),
@@ -761,6 +819,7 @@ fn form_header(
 ) -> (bool, bool) {
     let mut cancel = false;
     let mut remove = false;
+    let focused_nuvio_login = editing.is_none() && f.kind == SourceKind::Nuvio;
     ui.add_space(12.0);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 12.0;
@@ -772,6 +831,7 @@ fn form_header(
         }
         let title = match editing {
             Some(c) => tr!("source-edit-title", name = c.name()),
+            None if focused_nuvio_login => "Sign in to Nuvio".to_string(),
             None => tr!("sources-add-a-source").to_string(),
         };
         ui.label(
@@ -786,6 +846,15 @@ fn form_header(
         }
     });
     ui.add_space(12.0);
+    if focused_nuvio_login {
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new("Connect your Nuvio account to browse your content.")
+                .color(theme::TEXT_2),
+        );
+        ui.add_space(12.0);
+        return (cancel, remove);
+    }
     widgets::section_label(ui, tr!("source-type"));
     ui.add_space(4.0);
     if editing.is_some() {
@@ -1094,9 +1163,11 @@ fn nuvio_form(
 ) -> Option<SourceConfig> {
     let previous_email = f.username.clone();
     widgets::rows(ui, |r| {
-        r.row(tr!("source-name"), None, |ui| {
-            name_field(ui, &mut f.name, "Nuvio");
-        });
+        if f.editing.is_some() {
+            r.row(tr!("source-name"), None, |ui| {
+                name_field(ui, &mut f.name, "Nuvio");
+            });
+        }
         r.row("Email", None, |ui| {
             text_field(ui, &mut f.username, "user@example.com", false);
         });

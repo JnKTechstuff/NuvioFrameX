@@ -441,6 +441,8 @@ pub enum Action {
         secret: String,
         insecure_tls: bool,
     },
+    /// Rechecks the Nuvio API before opening sign-in or an account.
+    CheckNuvioConnectivity,
     NuvioSignIn {
         email: String,
         password: fp_sources::nuvio::Secret,
@@ -1079,6 +1081,10 @@ pub struct UiState {
     pub history_off_asked: bool,
     /// The Nuvio Home row editor is open for the current page.
     pub nuvio_home_editing: bool,
+    /// Nuvio's account API could not be reached at startup or on retry.
+    pub nuvio_offline: bool,
+    /// A bounded Nuvio connectivity check is in flight.
+    pub nuvio_connectivity_pending: bool,
     pub home: Option<HomeRows>,
     /// The video whose details page is open, and the tab it shows on.
     pub details: Option<(Screen, MediaId)>,
@@ -1221,6 +1227,8 @@ impl Default for UiState {
             clear_armed: None,
             history_off_asked: false,
             nuvio_home_editing: false,
+            nuvio_offline: false,
+            nuvio_connectivity_pending: false,
             home: None,
             details: None,
             format_drawer: None,

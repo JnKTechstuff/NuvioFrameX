@@ -475,6 +475,9 @@ fn run_xr(args: &Args) -> Result<(), Error> {
     fp_media::set_shared_frames(renderer.reads_decoder_buffers());
     let returning = fp_library::Library::exists_in(&fp_core::dirs::data_dir());
     let mut app = make_app(settings)?;
+    if app.settings.nuvio_home {
+        app.begin_nuvio_startup_check();
+    }
     app.enable_evdev();
     app.offer_whats_new(returning);
     app.set_about(vec![

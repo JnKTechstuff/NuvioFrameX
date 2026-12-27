@@ -627,6 +627,81 @@ impl App {
         app
     }
 
+    /// Starts a short, unauthenticated Nuvio reachability check for the real
+    /// headset launch. Preview and unit-test construction never probes the
+    /// network.
+    pub(crate) fn begin_nuvio_startup_check(&mut self) {
+        if self.ui.nuvio_connectivity_pending {
+            return;
+        }
+        if !self.ui.nuvio_offline
+            && !self
+                .services
+                .source_configs
+                .iter()
+                .any(|config| config.kind() == fp_sources::SourceKind::Nuvio)
+        {
+            self.ui.screen = Screen::Sources;
+            self.ui.source = None;
+            self.ui.source_form = Some(ui::SourceForm {
+                kind: fp_sources::SourceKind::Nuvio,
+                name: "Nuvio".into(),
+                ..Default::default()
+            });
+        }
+        self.ui.nuvio_connectivity_pending = true;
+        self.jobs.spawn("nuvio_connectivity", || {
+            Job::NuvioConnectivity(fp_sources::nuvio::check_connectivity().is_ok())
+        });
+    }
+
+    fn nuvio_connectivity_result(&mut self, online: bool) {
+        let was_offline = self.ui.nuvio_offline;
+        self.ui.nuvio_connectivity_pending = false;
+        self.ui.nuvio_offline = !online;
+        if online {
+            if let Some(config) = self
+                .services
+                .source_configs
+                .iter()
+                .find(|config| config.kind() == fp_sources::SourceKind::Nuvio)
+                && !self
+                    .ui
+                    .source
+                    .as_ref()
+                    .is_some_and(|source| source.source == config.id())
+            {
+                self.open_source(config.id().to_owned());
+            } else if self
+                .services
+                .source_configs
+                .iter()
+                .all(|config| config.kind() != fp_sources::SourceKind::Nuvio)
+                && (was_offline || matches!(self.ui.screen, Screen::Sources | Screen::Nuvio))
+            {
+                self.ui.screen = Screen::Sources;
+                self.ui.source = None;
+                if !self
+                    .ui
+                    .source_form
+                    .as_ref()
+                    .is_some_and(|form| form.kind == fp_sources::SourceKind::Nuvio)
+                {
+                    self.ui.source_form = Some(ui::SourceForm {
+                        kind: fp_sources::SourceKind::Nuvio,
+                        name: "Nuvio".into(),
+                        ..Default::default()
+                    });
+                }
+            }
+        } else {
+            self.open_source(crate::services::LOCAL_HUB.to_owned());
+            self.ui.source_form = None;
+            self.ui.home = None;
+        }
+        self.panels[MAIN].request_repaint();
+    }
+
     /// Starts reading physical keyboards and mice from `/dev/input/event*`
     /// (called in `run_xr`, left off in unit tests and `--preview` so host
     /// typing never leaks into scripted runs).
